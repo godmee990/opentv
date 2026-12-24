@@ -14,6 +14,9 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MIRROR="default"
 ENGINE="auto"
+if [[ -n "${RUNPOD_POD_ID:-}" ]]; then
+  source "$SCRIPT_DIR/runpod-volume.sh" --check
+fi
 INSTALL_DIR="${HOME}/.opentv/local-h3"
 PORT="8188"
 WAIT_SECONDS=45
@@ -70,6 +73,9 @@ if [[ "$MIRROR" == "cn" ]]; then
   log "Domestic mirror enabled: HF_ENDPOINT=${HF_ENDPOINT}"
 fi
 
+if [[ -n "${RUNPOD_POD_ID:-}" ]]; then
+  INSTALL_DIR=$(mounted_path "$INSTALL_DIR")
+fi
 LOG_DIR="${HOME}/.opentv/logs"
 mkdir -p "$LOG_DIR"
 ENGINE_LOG="${LOG_DIR}/local-h3-engine.log"

@@ -15,6 +15,9 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MIRROR="default"
 ENGINE="auto"
+if [[ -n "${RUNPOD_POD_ID:-}" ]]; then
+  source "$SCRIPT_DIR/runpod-volume.sh" --check
+fi
 INSTALL_DIR="${HOME}/.opentv/local-h3"
 PORT="8188"
 OFFLINE_DIR=""
@@ -86,6 +89,9 @@ if [[ "$MIRROR" == "cn" ]]; then
   log "Tip (CN): FreeVideo also supports ModelScope (https://modelscope.cn) and Quark offline weight packs via --offline-dir <path>."
 fi
 
+if [[ -n "${RUNPOD_POD_ID:-}" ]]; then
+  INSTALL_DIR=$(mounted_path "$INSTALL_DIR")
+fi
 mkdir -p "$INSTALL_DIR"
 
 # 1. Run doctor-h3.mjs first to inspect hardware and existing services

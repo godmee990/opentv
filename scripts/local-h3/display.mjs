@@ -32,3 +32,60 @@ export function describeDisplay(hardware, evalResult, safeExec) {
     evalResult.summary = `${hardware.gpuName} detected. ${evalResult.summary}`;
   }
 }
+
+export function printPretty(report, displayName) {
+  const c = process.stdout.isTTY
+    ? {
+        reset: '\x1b[0m',
+        bold: '\x1b[1m',
+        dim: '\x1b[2m',
+        green: '\x1b[32m',
+        yellow: '\x1b[33m',
+        cyan: '\x1b[36m',
+        red: '\x1b[31m',
+      }
+    : { reset: '', bold: '', dim: '', green: '', yellow: '', cyan: '', red: '' };
+
+  const hw = report.hardware;
+  console.log(`\n${c.bold}${c.cyan}${displayName} Local MiniMax H3 Doctor${c.reset}`);
+  console.log(`${c.dim}Checked at ${report.checkedAt}${c.reset}\n`);
+
+  console.log(`${c.bold}Hardware${c.reset}`);
+  console.log(`  Platform : ${hw.platform} (${hw.arch})`);
+  if (hw.cpuModel) console.log(`  CPU      : ${hw.cpuModel}`);
+  console.log(`  Memory   : ${hw.totalRamGb} GB RAM  |  Free Disk: ${hw.freeDiskGb} GB`);
+  if (hw.gpuVendor === 'nvidia') {
+    console.log(`  GPU      : ${hw.gpuName} (${hw.vramGb} GB VRAM, Compute ${hw.computeCapability || 'unknown'})`);
+  } else if (hw.appleSilicon) {
+    console.log(`  GPU      : ${hw.gpuName || 'Apple Silicon'} (Unified Memory ${hw.totalRamGb} GB)`);
+  } else {
+    console.log(`  GPU      : ${hw.gpuName || 'None / Unsupported GPU detected'}`);
+  }
+
+  console.log(`\n${c.bold}Local Services${c.reset}`);
+  for (const svc of report.services) {
+    const statusIcon = svc.running
+      ? `${c.green}● RUNNING${c.reset}`
+      : svc.installed
+        ? `${c.yellow}◐ INSTALLED${c.reset}`
+        : `${c.dim}○ NOT FOUND${c.reset}`;
+    const ep = svc.endpoint ? ` (${svc.endpoint})` : '';
+    console.log(`  ${svc.engine.padEnd(10)} ${statusIcon}${ep} ${c.dim}${svc.detail || ''}${c.reset}`);
+  }
+
+  console.log(`\n${c.bold}Recommendation${c.reset}`);
+  const badge = report.canRunLocally ? `${c.green}LOCAL READY${c.reset}` : `${c.yellow}CLOUD FALLBACK${c.reset}`;
+  console.log(`  Status   : ${badge}  (engine: ${report.recommendedEngine})`);
+  console.log(`  Summary  : ${report.summary}`);
+  if (report.canRunLocally) {
+    console.log(`\n${c.bold}Next Steps${c.reset}`);
+    if (report.activeEndpoint) {
+      console.log(`  Connect  : node scripts/local-h3/register-h3.mjs --base-url "${report.activeEndpoint}" --engine ${report.activeEngine}`);
+    } else {
+      console.log(`  Setup    : ${report.setupCommand}`);
+      console.log(`  CN Mirror: ${report.cnSetupCommand}`);
+      console.log(`  Start    : ${report.startCommand}`);
+    }
+  }
+  console.log('');
+}

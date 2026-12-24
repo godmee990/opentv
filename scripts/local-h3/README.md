@@ -15,6 +15,52 @@ Windows setup checks the pinned release size, SHA-256 and Windows Authenticode t
 
 Downloads are streamed into sibling partial files. After cancellation select the same folder and retry. A server that ignores Range restarts that file. A digest failure discards the bad partial. Existing versions remain until a verified replacement is ready. After stopping setup, remove only unwanted `.part` or `.part.exe` files to discard partial downloads. Avoid deleting shared model folders.
 
+## Ref2VA shot API
+
+Run this companion from the checkout with Node 22.19+ and a trusted local copy of the ComfyUI workflow `MiniMax H3/MiniMax - R2V - Auto Prompt.json`. The companion binds to loopback, accepts CLI clients and leaves the desktop FL2VA route unchanged. The selected ComfyUI server receives your prompt and files. Keep the workflow and output directory private.
+
+```powershell
+node scripts/local-h3/ref2va.mjs --base https://YOUR-COMFY-HOST --workflow E:/OpenTV-Exports/ref2va/workflow.json --output E:/OpenTV-Exports/ref2va --allow minimax_h3_lms_v1.0_r64.safetensors
+```
+
+Repeat `--allow` for each verified compatible model. The API checks installed filenames at submission. Omit the optional `loras` field for no additional adapters. Node 137 applies the ordered list with model-only weights. Node 158 always keeps the saved Ref2VA Turbo at 1.
+
+From the folder containing the attachments, use UTF-8 files without a BOM. Put the exact final prompt in `prompt.txt` (including any desired newlines). Node 185 passes it through with provider `none`. Set `refs.json` to the following shape. Each file is a multipart field name. The adapter substitutes the uploaded names in order, preserving crop and trim. Video sound defaults on. Soundtracks are numbered before standalone audio.
+
+```json
+{"references":[{"kind":"image","file":"boat.png"},{"kind":"video","file":"pond.mp4","use_soundtrack":true},{"kind":"audio","file":"pond.wav"}]}
+```
+
+For an additional LoRA put `[{"name":"minimax_h3_lms_v1.0_r64.safetensors","strength":0.25}]` in `loras.json`. Requests accept up to 9 images, 3 videos and 3 audio files within 256 MiB total.
+
+```powershell
+curl.exe -sS -i http://127.0.0.1:8199/api/ref2va/pond-01 -F 'prompt=<prompt.txt' -F 'references_json=<refs.json' -F 'loras=<loras.json' -F 'boat.png=@boat.png' -F 'pond.mp4=@pond.mp4' -F 'pond.wav=@pond.wav'
+curl.exe -sS http://127.0.0.1:8199/api/ref2va/pond-01
+# Once status returns HTTP 200 with a file path
+curl.exe -fS http://127.0.0.1:8199/api/ref2va/pond-01/result.mp4 -o shot.mp4
+```
+
+Use a new lowercase shot ID for each intentional generation. Poll the same GET while it returns 202. Polling also retrieves and caches the result under `jobs/<id>/result.mp4`. Retry transient failures with the same ID and unchanged multipart fields in the same order. If the queue response was lost, the adapter looks up the client ID in the queue and recent history. If unresolved it returns 409 and stops. Check `submission.json` and the upstream queue/history before considering another ID. The upstream server may retain uploaded files and history.
+
+### Desktop Ref2VA
+
+For the enabled `local-minimax-h3` provider, use the same ComfyUI origin as the companion and set provider notes to `engine=comfyui;ref2va=companion`. Keep the companion listening on 127.0.0.1:8199. Refresh Local H3 status after starting it. The doctor checks the upstream reference pack and compares origins before reporting readiness. A desktop restart retains the provider configuration. Removing the companion flag restores standard ComfyUI routing.
+
+Only `reference-to-video` with `local/minimax-h3-ref2va` uses this route. It passes images in canvas order and sends a JSON `settings` field with pixel width and height rounded to multiples of 32, duration in seconds and an optional seed. A unique script binding supplies the planned duration. Node 132 feeds the graph's frame rounding expression. The editor trims padded frames to the planned time and retains the measured source length. Explicitly disabling audio disconnects the output audio socket. FL2VA still uses the provider's original base URL.
+
+Use the same node run idempotency key for recovery. The desktop derives the companion ID from that key, endpoint, prompt, settings and ordered image contents. A new key requests a new take. After a lost response, check the existing job before requesting another take.
+
+### Restore a RunPod companion
+
+1. Attach the existing network volume at `/workspace`. Check `findmnt -T /workspace -o TARGET,SOURCE,FSROOT`, compare the network volume ID with `RUNPOD_VOLUME_ID`, then run `bash scripts/local-h3/runpod-volume.sh --check`. A Pod's local volume and its container filesystem cannot replace this network volume. Check the real paths of ComfyUI input, output, user data and model roots after changing templates.
+2. Keep workflow files, node archives, startup scripts and model path configuration in `/workspace/opentv`. Verify the saved manifest with `sha256sum -c SHA256SUMS` from that directory. Restore missing node packages under the mounted `/workspace/ComfyUI/custom_nodes` and register that directory with the template if necessary. Avoid loading a second copy of a built-in node. Use the same compatible template and Python environment for the core and its binary dependencies.
+3. For public downloads run `bash scripts/local-h3/runpod-volume.sh HTTPS_URL SHA256 /workspace/ComfyUI/models/.../filename`. The helper checks the mount and resolved destination, stages under the network volume, verifies the digest and refuses to replace files. On RunPod, `setup-h3.sh` also checks this mount and puts caches and its default install there. Keep credentials out of command lines and saved workflows.
+4. Start ComfyUI with the mounted model paths and input/output directories. Check `/prompt` and the required classes in `/object_info` on the new HTTPS origin. Wait for all existing jobs to settle before changing the companion. Restart it with the new `--base`, retaining `--workflow`, `--allow` and the local `--output` cache. Change the Local H3 provider base URL to that same origin. Verify `GET http://127.0.0.1:8199/api/ref2va` and refresh the desktop Local H3 status.
+
+### Script decisions
+
+Script generation, director breakdowns, script prompt edits and creative agent requests use [OpenRouter Decisions](https://openrouter.ai/docs/guides/features/decisions) with [Gemini Decision 2](https://aistudio.google.com/docs/decisions-api). Enable the OpenRouter provider at `https://openrouter.ai/api/v1` with its own key. The server sends the writing brief and relevant script context to this endpoint before authoring. The configured writer still generates the script. Both the winning probability and confidence must reach 0.8. An ambiguous, malformed or unavailable decision stops writing for review. Sensitive themes add non-explicit direction while retaining the output format.
+
 ## Interfaces
 
 - `POST /api/local-h3/start` accepts `engine` (auto, freevideo, comfyui, h3c or h3-ncnn), optional `port`, `mirror` (default or cn) and an optional absolute `modelFolder` for h3.c / h3-ncnn. `cn` tries hf-mirror.com before Hugging Face with identical pins.

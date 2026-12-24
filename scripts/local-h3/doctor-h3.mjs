@@ -14,7 +14,7 @@
  *   node scripts/local-h3/doctor-h3.mjs [--json] [--port 8188] [--install-dir ~/.opentv/local-h3]
  */
 
-import { describeDisplay } from './display.mjs';
+import { describeDisplay, printPretty } from './display.mjs';
 import { modelDirectory, verifiedWeights } from './weights.mjs';
 import { probeTelaService } from './tela-probe.mjs';
 import { execFileSync } from 'node:child_process';
@@ -705,61 +705,27 @@ function evaluateRecommendation(hardware, services) {
   };
 }
 
-function printPretty(report) {
-  const c = process.stdout.isTTY
-    ? {
-        reset: '\x1b[0m',
-        bold: '\x1b[1m',
-        dim: '\x1b[2m',
-        green: '\x1b[32m',
-        yellow: '\x1b[33m',
-        cyan: '\x1b[36m',
-        red: '\x1b[31m',
-      }
-    : { reset: '', bold: '', dim: '', green: '', yellow: '', cyan: '', red: '' };
-
-  const hw = report.hardware;
-  console.log(`\n${c.bold}${c.cyan}${displayName} Local MiniMax H3 Doctor${c.reset}`);
-  console.log(`${c.dim}Checked at ${report.checkedAt}${c.reset}\n`);
-
-  console.log(`${c.bold}Hardware${c.reset}`);
-  console.log(`  Platform : ${hw.platform} (${hw.arch})`);
-  if (hw.cpuModel) console.log(`  CPU      : ${hw.cpuModel}`);
-  console.log(`  Memory   : ${hw.totalRamGb} GB RAM  |  Free Disk: ${hw.freeDiskGb} GB`);
-  if (hw.gpuVendor === 'nvidia') {
-    console.log(`  GPU      : ${hw.gpuName} (${hw.vramGb} GB VRAM, Compute ${hw.computeCapability || 'unknown'})`);
-  } else if (hw.appleSilicon) {
-    console.log(`  GPU      : ${hw.gpuName || 'Apple Silicon'} (Unified Memory ${hw.totalRamGb} GB)`);
-  } else {
-    console.log(`  GPU      : ${hw.gpuName || 'None / Unsupported GPU detected'}`);
+async function checkRemote(services, recommendation) {
+  const config = environment.OPENTV_CONFIG_PATH || path.join(environment.OPENTV_HOME || path.join(os.homedir(), '.opentv'), 'config.json');
+  if (!existsSync(config)) return;
+  let provider;
+  try {
+    provider = JSON.parse(readFileSync(config, 'utf8')).providers?.find(p => p.id === 'local-minimax-h3' && p.enabled);
+  } catch (error) {
+    if (error instanceof SyntaxError || error.code === 'ENOENT') return;
+    throw error;
   }
-
-  console.log(`\n${c.bold}Local Services${c.reset}`);
-  for (const svc of report.services) {
-    const statusIcon = svc.running
-      ? `${c.green}● RUNNING${c.reset}`
-      : svc.installed
-        ? `${c.yellow}◐ INSTALLED${c.reset}`
-        : `${c.dim}○ NOT FOUND${c.reset}`;
-    const ep = svc.endpoint ? ` (${svc.endpoint})` : '';
-    console.log(`  ${svc.engine.padEnd(10)} ${statusIcon}${ep} ${c.dim}${svc.detail || ''}${c.reset}`);
-  }
-
-  console.log(`\n${c.bold}Recommendation${c.reset}`);
-  const badge = report.canRunLocally ? `${c.green}LOCAL READY${c.reset}` : `${c.yellow}CLOUD FALLBACK${c.reset}`;
-  console.log(`  Status   : ${badge}  (engine: ${report.recommendedEngine})`);
-  console.log(`  Summary  : ${report.summary}`);
-  if (report.canRunLocally) {
-    console.log(`\n${c.bold}Next Steps${c.reset}`);
-    if (report.activeEndpoint) {
-      console.log(`  Connect  : node scripts/local-h3/register-h3.mjs --base-url "${report.activeEndpoint}" --engine ${report.activeEngine}`);
-    } else {
-      console.log(`  Setup    : ${report.setupCommand}`);
-      console.log(`  CN Mirror: ${report.cnSetupCommand}`);
-      console.log(`  Start    : ${report.startCommand}`);
-    }
-  }
-  console.log('');
+  if (!/(?:^|[;\n])\s*ref2va=companion\s*(?:$|[;\n])/.test(provider?.notes)) return;
+  const service = services.find(s => s.engine === 'comfyui');
+  let issue = 'Ref2VA companion unavailable at 127.0.0.1:8199';
+  const response = await fetchJson('http://127.0.0.1:8199/api/ref2va', 5000);
+  if (response.status >= 500) issue = 'Remote ComfyUI Ref2VA unavailable';
+  if (response.ok) issue = response.data?.origin === provider.baseUrl?.replace(/\/+$/, '') ? '' : 'Ref2VA companion endpoint mismatch';
+  const summary = issue || 'Remote ComfyUI Ref2VA ready through 127.0.0.1:8199';
+  Object.assign(service, { running: !issue, installed: true, endpoint: provider.baseUrl, detail: summary });
+  Object.assign(recommendation, { summary, recommendedEngine: 'comfyui', canRunLocally: !issue,
+    recommendationCode: issue ? undefined : 'running_service_detected',
+    activeEndpoint: issue ? undefined : provider.baseUrl, activeEngine: issue ? undefined : 'comfyui' });
 }
 
 async function main() {
@@ -769,6 +735,7 @@ async function main() {
   const evalResult = evaluateRecommendation(hardware, services);
   const commands = buildCommands();
   describeDisplay(hardware, evalResult, safeExec);
+  await checkRemote(services, evalResult);
 
   const report = {
     checkedAt: new Date().toISOString(),
@@ -788,7 +755,7 @@ async function main() {
   if (json) {
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   } else {
-    printPretty(report);
+    printPretty(report, displayName);
   }
 }
 
