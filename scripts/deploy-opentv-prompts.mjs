@@ -1,7 +1,8 @@
+import { diagnosticBaseline, diagnosticFile, diagnosticModule, executorFile, patchExecutor, patchProvider, providers } from './opentv-diagnostics-build.mjs';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { launchEnvironment, desktopArchive, checkHealth, exportsDir } from './opentv-desktop-paths.mjs';
-import { statSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, statSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import ts from 'typescript';
@@ -27,7 +28,7 @@ const bundles = {
   'web/dist/assets/timelinePreflight-DzH7Kyuj.js': 'e2c1b29b846e29552fac0366d10c705d111d5bbccc5176c07af9d0912c04defe',
   'web/dist/assets/video-order-inputs-CFOLJwoB.js': '9a9133a292999ac05064f2c07031f200cb7781b9a3c26edc19a0879ce0d82470',
 };
-const hash = text => createHash('sha256').update(text).digest('hex');
+const hash = text => text === null ? null : createHash('sha256').update(text).digest('hex');
 const read = file => readFileSync(file, file.endsWith('.asar') ? undefined : 'utf8');
 const same = (a, b) => Buffer.isBuffer(a) ? a.equals(b) : a === b;
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
@@ -54,7 +55,7 @@ export function compilePrompt(name, source) {
 }
 
 function compileSources() {
-  const other = git('diff', '--name-only', baseline, '--', 'server', 'shared', 'web/src')
+  const other = git('diff', '--name-only', diagnosticBaseline, '--', 'server', 'shared', 'web/src')
     .split(/\r?\n/).filter(f => f && !Object.values(sources).includes(f));
   if (other.length) throw Error('Other source changes require a separate build: ' + other.join(', '));
   return Object.entries(sources).map(([name, file]) => {
@@ -87,11 +88,12 @@ export function patchBundle(input, file, prompts, fingerprint) {
     output = replace(output, value);
     count++;
   }
+  if (file === executorFile && count) return patchExecutor(normalized, output, fingerprint);
   if (!count || hash(normalized) !== fingerprint) throw Error('Unrecognized desktop bundle: ' + file);
   return output;
 }
 
-function plan() {
+export function plan() {
   const prompts = compileSources();
   const changes = Object.entries(bundles).map(([file, fingerprint]) => {
     const before = read(join(installed, 'app-server', file));
@@ -99,6 +101,15 @@ function plan() {
     if (patchBundle(after, file, prompts, fingerprint) !== after) throw Error('Unstable output: ' + file);
     return { file: 'app-server/' + file, before, after };
   });
+  for (const [file, spec] of Object.entries(providers)) {
+    const before = read(join(installed, 'app-server', file));
+    changes.push({ file: 'app-server/' + file, before, after: patchProvider(before, spec) });
+  }
+  const moduleFile = 'app-server/' + diagnosticFile;
+  const path = join(installed, moduleFile);
+  const compiled = diagnosticModule();
+  if (existsSync(path) && read(path) !== compiled) throw Error('Unrecognized diagnostic module');
+  if (!existsSync(path)) changes.unshift({ file: moduleFile, before: null, after: compiled });
   const before = read(join(installed, 'app.asar'));
   changes.push({ file: 'app.asar', before, after: desktopArchive(before) });
   return changes.filter(change => !same(change.before, change.after));
@@ -115,8 +126,12 @@ export function install(directory, changes) {
   try {
     for (const change of changes) {
       const target = join(directory, change.file);
+      if (change.before === null) {
+        save(target, change.after);
+        continue;
+      }
       if (!same(read(target), change.before)) throw Error('File changed during deployment: ' + target);
-      const temp = target + '.' + randomUUID() + '.tmp';
+      const temp = target + '.' + randomUUID() + (Buffer.isBuffer(change.after) ? '.asar' : '.tmp');
       save(temp, change.after);
       renameSync(temp, target);
       written.push(change);
@@ -191,7 +206,7 @@ async function deploy() {
     const dir = join(backups, new Date().toISOString().replaceAll(':', '-'));
     console.log('Backup:', dir);
     for (const { file, before, after } of changes) {
-      save(join(dir, 'before', file), before);
+      if (before !== null) save(join(dir, 'before', file), before);
       const stage = join(dir, 'stage', file);
       save(stage, after);
       if (!file.endsWith('.asar')) execFileSync(process.execPath, ['--check', stage]);
