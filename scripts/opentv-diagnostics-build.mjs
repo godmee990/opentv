@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 
-export const desktopBaseline = '4ac91887a6708710497c5ba108fe03802e7f7535';
+export const desktopBaseline = 'c0dc278ee6d97f213a6c147b7d648a4d22bed1bc';
 export const executorFile = 'chunks/chunk-BU3VDR2B.mjs';
 export const diagnosticFile = 'chunks/storyboard-diagnostic.mjs';
 const hash = data => createHash('sha256').update(data).digest('hex');

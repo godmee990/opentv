@@ -1,4 +1,5 @@
 import { desktopBaseline, diagnosticFile, diagnosticModule, executorFile, patchExecutor, patchProvider, providers } from './opentv-diagnostics-build.mjs';
+import { writerPicker } from './opentv-writer-picker.mjs';
 import { sensitiveWriter } from '../shared/treatment.ts';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
@@ -80,7 +81,7 @@ function writerVersion(source, original) {
 }
 
 export function patchBundle(input, file, prompts, fingerprint) {
-  input = writerVersion(input, true);
+  input = writerVersion(writerPicker(input, file, true), true);
   const sidecar = file === 'server/index.mjs' && input.includes(startupAnchor);
   if (sidecar) input = input.replace(startupPatch, startupAnchor);
   let normalized = input;
@@ -104,9 +105,10 @@ export function patchBundle(input, file, prompts, fingerprint) {
     output = replace(output, value);
     count++;
   }
-  if (file === executorFile && count) return writerVersion(patchExecutor(normalized, output, fingerprint), false);
+  const finish = source => writerPicker(writerVersion(source, false), file, false);
+  if (file === executorFile && count) return finish(patchExecutor(normalized, output, fingerprint));
   if (!count || hash(normalized) !== fingerprint) throw Error('Unrecognized desktop bundle: ' + file);
-  return writerVersion(sidecar ? output.replace(startupAnchor, () => startupPatch) : output, false);
+  return finish(sidecar ? output.replace(startupAnchor, () => startupPatch) : output);
 }
 
 export function plan() {

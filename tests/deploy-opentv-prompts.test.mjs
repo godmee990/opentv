@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { configureDesktopPaths, startupAnchor, startupPatch, launchEnvironment, checkHealth } from '../scripts/opentv-desktop-paths.mjs';
+import { writerPicker } from '../scripts/opentv-writer-picker.mjs';
 import { patchProvider, providers } from '../scripts/opentv-diagnostics-build.mjs';
 import { compilePrompt, install, patchBundle } from '../scripts/deploy-opentv-prompts.mjs';
 
@@ -45,6 +46,17 @@ test('sensitive writer and its display label upgrade together without changing t
   assert.ok(next.includes('flashWriter?"Gemini 3 Flash Preview":"Gemini 3.5 Flash"'));
   assert.equal(patch(next), next);
   assert.throws(() => patch(source.replace('3.5-flash', 'unknown')), /Unrecognized/);
+});
+
+test('desktop writer bindings survive another deploy and reject partial edits', () => {
+  const file = 'server/index.mjs';
+  const source = 'const sensitiveWriter = {}; ' +
+    'sensitive:body.sensitive===true, input2.sensitive?sensitiveWriter:{} '.repeat(2);
+  const next = writerPicker(source, file, false);
+  assert.equal(next.split('resolveSensitiveWriter(input2.sensitiveWriter)').length, 3);
+  assert.equal(writerPicker(next, file, false), next);
+  assert.equal(writerPicker(next, file, true), source);
+  assert.throws(() => writerPicker(next.replace('sensitiveWriter:body.sensitiveWriter,', ''), file, true));
 });
 
 test('failure during replacement restores earlier files and preserves an external edit', t => {
