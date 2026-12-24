@@ -1,6 +1,6 @@
 import type { CanvasDocument, CanvasNode } from './types.ts';
 
-export const sensitiveWriter = { providerId: 'openrouter', model: 'google/gemini-3.5-flash' } as const;
+export const sensitiveWriter = { providerId: 'openrouter', model: 'google/gemini-3-flash-preview' } as const;
 
 function choice(node: CanvasNode) {
   if (node.type === 'script' || node.type === 'director') return node.data.scriptTreatment ?? 'auto';

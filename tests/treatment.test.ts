@@ -52,6 +52,6 @@ test('sensitive video assistance uses Flash only on request', async () => {
   await optimizeNodePrompt(provider, input);
   await translateNodePrompt(provider, input);
   await optimizeNodePrompt(provider, { ...input, sensitive: false });
-  const flash = ['google/gemini-3.5-flash', 'openrouter'];
+  const flash = ['google/gemini-3-flash-preview', 'openrouter'];
   assert.deepEqual(calls, [flash, flash, [undefined, undefined]]);
 });

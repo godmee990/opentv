@@ -96,7 +96,7 @@ test('Director inherits sensitive writing and the per-shot controller assembles 
   const executor = new WorkflowExecutor(store, {
     generateImage: unexpected, generateAudio: unexpected, decideWriting: unexpected,
     async generateText(input) {
-      assert.equal(input.model, 'google/gemini-3.5-flash');
+      assert.equal(input.model, 'google/gemini-3-flash-preview');
       assert.equal(input.providerId, 'openrouter');
       assert.match(input.systemPrompt!, /Simplified Chinese/);
       return { model: input.model!, text: JSON.stringify({ plotPreserved: true, shots: shots.map(s => ({ ...s, storyEvent: 'Direct a scene' })), totalDurationSec: 7 }) };

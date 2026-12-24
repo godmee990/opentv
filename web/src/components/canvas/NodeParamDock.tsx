@@ -3475,7 +3475,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
               >
                 <ModelAvatar modelId={treatment.writer?.model ?? modelId ?? ''}
                   providerId={treatment.writer?.providerId ?? currentModel?.providerId} size="xs" preferMark />
-                <span className="otv-dock-inline-label">{treatment.flashWriter ? 'Gemini 3.5 Flash' : shortModelLabel}</span>
+                <span className="otv-dock-inline-label">{treatment.flashWriter ? 'Gemini 3 Flash Preview' : shortModelLabel}</span>
                 {effectiveModelPresentation?.tags[0] && (
                   <span
                     className="otv-dock-model-dot"

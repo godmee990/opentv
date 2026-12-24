@@ -61,7 +61,7 @@ test('manual storyboard routes skip Decisions, auto resolves once per run and fa
     },
     generateText: async input => {
       const sensitive = input.systemPrompt?.includes('Ref2VA');
-      assert.equal(input.model, sensitive ? 'google/gemini-3.5-flash' : 'selected-writer');
+      assert.equal(input.model, sensitive ? 'google/gemini-3-flash-preview' : 'selected-writer');
       assert.equal(input.providerId, sensitive ? 'openrouter' : undefined);
       assert.ok(input.model);
       prompts.push(input.systemPrompt ?? '');
