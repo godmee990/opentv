@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { eventBus } from '../server/events.ts';
+import { sensitiveGuidance } from '../server/creative-decision.ts';
 import { RUNTIME_SESSIONS } from '../server/projects/session-files.ts';
 import { loadLocalEnvOnce, type TextGenerationRequest } from '../server/providers/store.ts';
 import { describeAgentApproval, localizeAgentToolLabel } from '../shared/agent-utils.ts';
@@ -215,7 +216,7 @@ test('Studio sends the selected shot, local graph and prior user request to nati
     classify.mock.mockImplementation(async () => ({ route: 'sensitive', confidence: 0.95 } as const));
     const content = 'Rewrite this script about recovery';
     const saved = await agentRuntime.sendMessage(project.id, session.id, { content });
-    assert.match(messages.at(-1)?.content ?? '', /non-explicit/);
+    assert.ok(messages.at(-1)?.content?.includes(sensitiveGuidance.trim()));
     assert.equal(saved.messages.find(m => m.role === 'user')?.content, content);
     await agentRuntime.sendMessage(project.id, session.id, { content: 'What is the current aspect ratio?' });
     assert.equal(classify.mock.callCount(), 2);

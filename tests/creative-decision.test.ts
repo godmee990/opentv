@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { classifyWriting, decisionModel, requestsWriting, writingGuidance } from '../server/creative-decision.ts';
+import { classifyWriting, decisionModel, requestsWriting, sensitiveGuidance, writingGuidance } from '../server/creative-decision.ts';
+import { sensitiveFraming } from '../shared/storyboard-plan.ts';
 import { optimizeNodePrompt } from '../server/prompt-optimizer.ts';
 import { buildInitialTimelineFromCanvas } from '../web/src/components/workbenches/videoeditor/timelineUtils.ts';
 import type { CanvasDocument } from '../shared/types.ts';
@@ -17,7 +18,7 @@ test('video keeps manual treatment separate from current auto decisions and neve
   assert.equal(await render('letter'), 'letter');
   assert.equal(node.data.videoTreatment, undefined);
   node.data.videoTreatment = 'auto';
-  assert.match(await render('survivor'), /^survivor\nUse restrained/);
+  assert.equal(await render('survivor'), 'survivor\n' + sensitiveFraming);
   assert.deepEqual(seen.map(s => JSON.parse(s).prompt), ['letter', 'survivor']);
   assert.equal(node.data.videoTreatment, 'auto');
   await assert.rejects(videoGenerationPrompt({}, 'brief', 'text-to-video', node, [], 0), /Video review/);
@@ -26,7 +27,7 @@ test('video keeps manual treatment separate from current auto decisions and neve
   const quoted = 'A film critic discusses how to keep explicit sex acts off screen.';
   assert.equal(await render(quoted), quoted);
   node.data.videoTreatment = 'sensitive';
-  assert.match(await render('original'), /^original\nUse restrained/);
+  assert.equal(await render('original'), 'original\n' + sensitiveFraming);
   assert.equal(await render(quoted), quoted + (await render('original')).slice('original'.length));
   Object.assign(node.data, { videoTreatment: 'other' });
   await assert.rejects(render('invalid'), /Invalid video treatment/);
@@ -68,7 +69,7 @@ test('script rewrites check the edited prompt before writing and never fall back
   const input = { nodeType: 'script' as const, prompt: 'Rewrite a story about recovery' };
   const generateText = async ({ systemPrompt }: { systemPrompt?: string }) => {
     calls.push('write');
-    assert.match(systemPrompt ?? '', /non-explicit/);
+    assert.ok(systemPrompt?.includes(sensitiveGuidance.trim()));
     return { text: 'revised', model: 'fixture' };
   };
   const result = await optimizeNodePrompt({
