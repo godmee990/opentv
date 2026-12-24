@@ -1,3 +1,5 @@
+import { useI18n } from '@/store/useI18n';
+import { shotTiming, storyboardVideo } from '@shared/storyboard-video';
 import React, { useState } from 'react';
 import type { NodeProps } from '@xyflow/react';
 import RiAddLine from 'open-design-ui/icons/add-line';
@@ -37,7 +39,17 @@ export const ScriptNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [extracting, setExtracting] = useState(false);
   const isZh = locale === 'zh-CN';
 
+  const copy = useI18n().videoTreatment;
+  const canvas = useAppStore(s => s.getActiveCanvas());
   const shots = nodeData.scriptShots ?? [];
+  const totalSeconds = shots.reduce((sum, shot) => sum + shot.durationSec, 0);
+  const hasVideo = canvas?.edges.some(e => e.source === id && canvas.nodes.some(n => n.id === e.target && n.type === 'video'));
+  function createVideos() {
+    const store = useAppStore.getState();
+    const video = store.addNode('video', { data: { ...storyboardVideo(shots[0]), prompt: '', label: nodeData.label,
+      durationSec: totalSeconds, mode: 'text-to-video', model: 'local/minimax-h3-fl2va' } });
+    if (video) store.connectNodes(id, video.id);
+  }
   const entities = project?.entities ?? [];
   const promptTrim = (nodeData.prompt ?? '').trim();
   const outputTrim = (nodeData.outputText ?? '').trim();
@@ -105,10 +117,13 @@ export const ScriptNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       mediaFrameless={showEmptyTry}
       widthOverride={showEmptyTry ? 292 : undefined}
       layoutSignature={showEmptyTry ? 'empty' : shots.length > 0 ? `shots-${shots.length}` : 'text'}
-      eyebrowRight={shots.length > 0 ? (isZh ? `${shots.length} 镜` : `${shots.length} shots`) : undefined}
+      eyebrowRight={shots.length > 0 ? `${isZh ? `${shots.length} 镜` : `${shots.length} shots`} · ${totalSeconds}s` : undefined}
     >
       {shots.length > 0 ? (
         <div className="nodrag nowheel" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--od-space-6)', maxHeight: 224, overflowY: 'auto' }}>
+          {!hasVideo && shots.every(shot => !shot.videoNodeId) && (
+            <Button type="button" size="xs" disabled={nodeData.status === 'running' || nodeData.status === 'queued'} onClick={createVideos}>{copy.fast}</Button>
+          )}
           {shots.map((shot) => (
             <div key={shot.id} className="otv-shot-mini">
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--od-space-6)', minWidth: 0 }}>
@@ -129,8 +144,14 @@ export const ScriptNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                 </span>
               </div>
               <span className="otv-muted" style={{ fontSize: 'var(--od-text-xs)', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-                {shot.scene || shot.visualPrompt}
+                {shot.storyEvent || shot.scene || shot.visualPrompt}
               </span>
+              {shot.videoNodeId && (
+                <details>
+                  <summary>{copy.timing}</summary>
+                  {shotTiming(canvas, shot)}
+                </details>
+              )}
               {shot.dialogue && (
                 <span className="otv-subtle" style={{ fontSize: 'var(--od-text-xs)' }}>
                   “{shot.dialogue}”

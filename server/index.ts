@@ -848,6 +848,8 @@ export async function createServer(
   api.post('/prompt/optimize', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as {
       prompt?: string;
+      sensitive?: boolean;
+      manualTreatment?: boolean;
       nodeType?: NodeType;
       mode?: string;
       aspectRatio?: AspectRatio;
@@ -858,16 +860,7 @@ export async function createServer(
     if (!prompt) {
       return c.json({ error: 'Prompt is required' }, 400);
     }
-    const validNodeTypes: NodeType[] = [
-      'text',
-      'script',
-      'image',
-      'video',
-      'director',
-      'editor',
-      'audio',
-      'stage3d',
-    ];
+    const validNodeTypes: NodeType[] = ['text', 'script', 'image', 'video', 'director', 'editor', 'audio', 'stage3d'];
     const nodeType: NodeType = validNodeTypes.includes(body.nodeType as NodeType)
       ? (body.nodeType as NodeType)
       : 'text';
@@ -875,6 +868,7 @@ export async function createServer(
       createWorkflowProviderAdapter(providers),
       {
         prompt,
+        sensitive: body.sensitive === true, manualTreatment: body.manualTreatment === true,
         nodeType,
         mode: typeof body.mode === 'string' ? body.mode : undefined,
         aspectRatio: body.aspectRatio,
@@ -891,6 +885,7 @@ export async function createServer(
   api.post('/prompt/translate', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as {
       prompt?: string;
+      sensitive?: boolean;
       nodeType?: NodeType;
       targetLang?: 'zh' | 'en';
     };
@@ -902,6 +897,7 @@ export async function createServer(
       createWorkflowProviderAdapter(providers),
       {
         prompt,
+        sensitive: body.sensitive === true,
         nodeType: body.nodeType,
         targetLang: body.targetLang === 'zh' || body.targetLang === 'en' ? body.targetLang : undefined,
       },

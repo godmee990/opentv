@@ -1,4 +1,6 @@
 import { buildAssetUrl, isExternalAssetUrl, localAssetLocation, timelineThumbnailUrl } from '../../../../../shared/asset-urls.ts';
+import { storyboardPlan } from '../../../../../shared/storyboard-plan.ts';
+import { refDuration } from '../../../../../shared/ref2va-duration.ts';
 import type {
   AspectRatio,
   AssetRef,
@@ -286,14 +288,12 @@ export function buildInitialTimelineFromCanvas(
       clipCounter += 1;
       const isVideo = asset.kind === 'video';
       const rawDuration = isVideo
-        ? (asset.durationSec && asset.durationSec > 0
+        ? storyboardPlan(canvas, node)?.durationSec ?? refDuration(nodes, node) ?? (asset.durationSec && asset.durationSec > 0
             ? asset.durationSec
             : node.data.durationSec && node.data.durationSec > 0
               ? node.data.durationSec
               : DEFAULT_VIDEO_DURATION_SEC)
-        : (node.data.durationSec && node.data.durationSec > 0
-            ? node.data.durationSec
-            : DEFAULT_IMAGE_DURATION_SEC);
+        : (node.data.durationSec && node.data.durationSec > 0 ? node.data.durationSec : DEFAULT_IMAGE_DURATION_SEC);
       const durationSec = roundSec(Math.max(MIN_CLIP_DURATION_SEC, rawDuration));
       const thumbUrl = projectId ? buildAssetUrl(projectId, asset) : asset.url;
 

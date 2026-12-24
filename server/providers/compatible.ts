@@ -1,3 +1,4 @@
+import { chatOutput } from './chat-output.ts';
 import { runwayUrl } from '../../shared/runway.ts';
 import { readBoundedResponse } from '../projects/prism-templates.ts';
 import { isSyncHost, syncModelRows, syncModels } from './sync-catalog.ts';
@@ -406,10 +407,9 @@ export async function generateCompatibleText(opts: CompatibleTextOptions, reques
     const reasoning = choice?.message?.reasoning_content ?? choice?.message?.reasoning ?? undefined;
     const usage = parseCompatibleUsage(json?.usage);
     return {
-      content: choice?.message?.content ?? '',
+      ...chatOutput(choice),
       ...(reasoning ? { reasoning } : {}),
       toolCalls: Array.isArray(choice?.message?.tool_calls) ? choice.message.tool_calls : [],
-      finishReason: choice?.finish_reason,
       ...(usage ? { usage } : {}),
     };
   }

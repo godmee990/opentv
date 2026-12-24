@@ -1,3 +1,4 @@
+import { turnGuidance } from '../creative-decision.ts';
 import { isExcerptTextFile, isCodexLocalImageFile, sliceUtf8Bytes } from './attachment-excerpts.ts';
 import { BRAND } from '../../shared/brand.ts';
 import { codexBearer, registerTurn, turnEnvironment, turnHeaders } from '../local-auth.ts';
@@ -4627,11 +4628,9 @@ ${choiceHint}
     if (!session.textOnly && session.agentId === NATIVE_AGENT_ID && session.mode !== 'plan') {
       input = { ...input, content: await importTurnFiles(this.projectStore, projectId, input.content, abortController.signal) };
     }
-    const effectiveContent =
-      input.content.trim() ||
-      (input.attachments?.length
-        ? language.copy.files.replace('{files}', () => input.attachments!.map(a => a.name).join(language.copy.separator))
-        : '');
+    const guidance = await turnGuidance(this.providers, input.content, canvas.nodes, selected, resolved.contextLines, abortController.signal);
+    const effectiveContent = input.content.trim() || (input.attachments?.length
+      ? language.copy.files.replace('{files}', () => input.attachments!.map(a => a.name).join(language.copy.separator)) : '');
     const userMsg: AgentMessage = {
       id: `msg-${randomUUID().slice(0, 8)}`, role: 'user', content: effectiveContent,
       createdAt: new Date().toISOString(), status: 'completed',
@@ -4674,14 +4673,14 @@ ${choiceHint}
             .catch(() => ({ skills: [], promptBlock: '', enforcePlanOnly: false }));
     const effectiveMode: AgentExecutionMode = mountedSkills.enforcePlanOnly ? 'plan' : session.mode;
     const project = await this.projectStore.getProject(projectId);
-    const buildTurn = (canvas: CanvasDocument) => session.textOnly ? userMsg.content : buildTurnContext({
+    const buildTurn = (canvas: CanvasDocument) => session.textOnly ? userMsg.content + guidance : buildTurnContext({
       project, canvas, mode: effectiveMode, selectedNodeIds: selected, explicitSettings: input.explicitSettings,
       decisions, summary, choiceCardResponse: input.choiceCardResponse,
       previousMessages: stdinHistory && !session.threadId ? prior.filter(m => m.role === 'user') : undefined,
       recentHistory: oneShot || leadingReplies.length
         ? summarizeConversationDigest(oneShot ? prior : leadingReplies, 4) : undefined,
       skills: mountedSkills.promptBlock || undefined,
-      references: resolved.contextLines, query: userMsg.content,
+      references: resolved.contextLines, query: userMsg.content + guidance,
     });
     const turn = buildTurn(canvas);
     const identity = native ? await this.currentIdentity() : undefined;

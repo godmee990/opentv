@@ -687,6 +687,8 @@ export const api = {
   },
 
   async optimizePrompt(input: {
+    manualTreatment?: boolean;
+    sensitive?: boolean;
     prompt: string;
     nodeType: CanvasNode['type'];
     mode?: string;
@@ -694,13 +696,11 @@ export const api = {
     locale?: string;
     styleHints?: string[];
   }): Promise<{ optimizedPrompt: string; source: 'llm' | 'local'; model?: string }> {
-    return request('/prompt/optimize', {
-      method: 'POST',
-      body: JSON.stringify(input),
-    });
+    return request('/prompt/optimize', { method: 'POST', body: JSON.stringify(input) });
   },
 
   async translatePrompt(input: {
+    sensitive?: boolean;
     prompt: string;
     nodeType?: CanvasNode['type'];
     targetLang?: 'zh' | 'en';
@@ -710,10 +710,7 @@ export const api = {
     targetLang: 'zh' | 'en';
     model?: string;
   }> {
-    return request('/prompt/translate', {
-      method: 'POST',
-      body: JSON.stringify(input),
-    });
+    return request('/prompt/translate', { method: 'POST', body: JSON.stringify(input) });
   },
 
   async listTemplatesWithStatus(opts?: {

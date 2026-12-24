@@ -373,6 +373,7 @@ describe('server store & workflow executor integration for dropped assets', () =
 
     const textPrompts: string[] = [];
     const mockProviders: ProviderGatewayLike = {
+      async decideWriting() { return { route: 'general', confidence: 1 }; },
       async generateText(input) {
         textPrompts.push(input.prompt);
         return {
@@ -430,9 +431,10 @@ describe('server store & workflow executor integration for dropped assets', () =
         data: { label: 'Director', prompt: 'Chase', aspectRatio, autoCreateWorkflow: true },
       });
       const shots = ['Stop!', '', 'Go!'].map((dialogue, i) => ({
-        visualPrompt: `Scene ${i + 1}`, dialogue,
+        visualPrompt: `Scene ${i + 1}`, durationSec: 5, dialogue,
       }));
       const executor = new WorkflowExecutor(store, {
+        async decideWriting() { return { route: 'general', confidence: 1 }; },
         async generateText() { return { text: JSON.stringify({ shots }), model: 'mock' }; },
         async generateImage() { throw new Error('Unexpected image generation'); },
         async generateVideo() { throw new Error('Unexpected video generation'); },

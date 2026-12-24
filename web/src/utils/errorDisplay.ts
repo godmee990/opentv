@@ -1,4 +1,5 @@
 import { byok } from '../i18n/byok.ts';
+import { storyboardMessage } from '../i18n/storyboard.ts';
 import { localizeWorkflowSummary } from '../i18n/workflow-failure.ts';
 import { localImageMessage } from '../i18n/local-image.ts';
 import { extractRequiredCredits, localH3WeightMessage, requiredCreditsLabel } from '../../../shared/media-limit.ts';
@@ -213,6 +214,8 @@ export function formatUserError(
 ): string {
   const isZh = locale === 'zh-CN';
   const raw = localizeWorkflowSummary(extractRawMessage(input), locale);
+  const storyboard = storyboardMessage(raw, locale);
+  if (storyboard) return storyboard;
   if (opts?.errorCode === 'input_image_rejected' || isInputImageRejection(raw)) return inputImageNotice[locale];
   const issue = scultaSetupIssue(raw);
   if (issue) return scultaSetup[locale][issue];

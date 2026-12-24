@@ -9,6 +9,7 @@ declare module './types.ts' {
 }
 export interface VideoReferences {
   videos: string[];
+  soundtracks?: boolean[];
   audio: string[];
   links: ReferenceLink[];
 }

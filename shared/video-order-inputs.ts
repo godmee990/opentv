@@ -1,3 +1,5 @@
+import { storyboardPlan } from './storyboard-plan.ts';
+import { resolveTreatment } from './treatment.ts';
 import { videoUpscaleProtocol } from './video-upscale.ts';
 import { collectConsumedNodeMediaRefs } from './node-validation.ts';
 import type { CanvasDocument, CanvasNode, ProjectMetadata, VideoOrder } from './types.ts';
@@ -56,6 +58,8 @@ function modelKey(model?: string) {
 export function videoOrderInputKey(project: ProjectInputs, canvas: CanvasDocument | undefined, node: CanvasNode, edit = false): string {
   // A receipt identifies the original operation even if the catalog is now unavailable.
   if (edit && !node.data.mode?.trim()) node = { ...node, data: { ...node.data, mode: 'video-to-video' } };
+  const plan = storyboardPlan(canvas, node);
+  node = plan?.video ?? node;
   const { model, mode, durationSec, resolution, aspectRatio, generateAudio } = node.data;
   const media = collectConsumedNodeMediaRefs(canvas, node, { entities: edit ? undefined : project.entities })
     .map(ref => [ref.sourceProjectId ?? '', ref.kind, ref.relativePath]);
@@ -68,6 +72,7 @@ export function videoOrderInputKey(project: ProjectInputs, canvas: CanvasDocumen
     return JSON.stringify([node.data.providerId, protocol, model, mode, resolution, node.data.outscale, 'source', media, link]);
   }
   // Record the role and order without retaining signed links on the receipt.
+  const { treatment } = resolveTreatment(canvas, node);
   const links = Array.isArray(node.data.referenceLinks) ? node.data.referenceLinks.map((link, index) => {
     let hash = 2166136261;
     for (const c of String(link?.url)) hash = Math.imul(hash ^ c.charCodeAt(0), 16777619);
@@ -76,6 +81,9 @@ export function videoOrderInputKey(project: ProjectInputs, canvas: CanvasDocumen
   return JSON.stringify([
     modelKey(model) ?? '', mode?.trim().toLowerCase() ?? '', durationSec ?? 5, resolution?.trim().toLowerCase() ?? '',
     aspectRatio ?? project.aspectRatio ?? '9:16', media, generateAudio ?? false, ...(links.length ? [links] : []),
+    ...(plan?.local ? [plan.manifest.map(r => [r.kind, r.input.sourceProjectId, r.input.relativePath, r.kind === 'video' && r.soundtrack])] : []),
+    ...(plan ? [plan.mode, plan.segments.map(part => part.windows.map(w => w.end))] : []),
+    ...(treatment !== 'auto' ? [treatment] : []),
   ]);
 }
 

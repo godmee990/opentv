@@ -24,7 +24,7 @@ test('Studio sends the selected shot, local graph and prior user request to nati
   loadLocalEnvOnce(home);
   process.env = {
     HOME: home, USERPROFILE: home, PATH: home, OPENTV_HOME: home, OPENTV_TELEMETRY: '0', OPENTV_PI_AGENT: '0',
-    SystemRoot: env.SystemRoot,
+    SystemRoot: env.SystemRoot, TEMP: home, TMP: home,
   };
   t.after(async () => {
     process.env = env;
@@ -204,6 +204,21 @@ test('Studio sends the selected shot, local graph and prior user request to nati
     assert.ok(messages.at(-1)?.content?.includes(content));
     await agentRuntime.compactSession(project.id, session.id, 'ja-JP');
     assert.match(messages[0].content ?? '', /By default, respond in Japanese/);
+  });
+
+  await t.test('Studio routes writing before tools while preserving the user message', async t => {
+    const session = await agentRuntime.createSession(project.id);
+    const classify = t.mock.method(providers, 'decideWriting', async () => ({ route: 'review', reason: 'ambiguous' } as const));
+    const before = messages;
+    await assert.rejects(agentRuntime.sendMessage(project.id, session.id, { content: 'Write a screenplay' }), /review required/);
+    assert.equal(messages, before);
+    classify.mock.mockImplementation(async () => ({ route: 'sensitive', confidence: 0.95 } as const));
+    const content = 'Rewrite this script about recovery';
+    const saved = await agentRuntime.sendMessage(project.id, session.id, { content });
+    assert.match(messages.at(-1)?.content ?? '', /non-explicit/);
+    assert.equal(saved.messages.find(m => m.role === 'user')?.content, content);
+    await agentRuntime.sendMessage(project.id, session.id, { content: 'What is the current aspect ratio?' });
+    assert.equal(classify.mock.callCount(), 2);
   });
 
   for (const agentId of ['opentv-native', 'codex']) {

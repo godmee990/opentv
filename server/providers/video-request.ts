@@ -1,3 +1,4 @@
+import { localReferenceRequest } from './local-ref2va.ts';
 import { generationStep } from '../generation-tracking.ts';
 import { hasReferenceMedia, referenceProtocol } from '../../shared/video-references.ts';
 import { NodeValidationError } from '../../shared/node-validation.ts';
@@ -54,7 +55,8 @@ export interface VideoGenerationRequest {
 export async function validateVideoRequest(model: ModelDescriptor, provider: ProviderConfig, req: VideoGenerationRequest,
   edit: boolean, currentKey: () => Promise<string | undefined>): Promise<BeforeVideoDispatch | undefined> {
   const selfContained = referenceProtocol(model.compatible?.protocol);
-  if (selfContained || req.referenceReview || hasReferenceMedia(req.references)) {
+  const local = localReferenceRequest(provider, model.id, req.mode, req.references, req.referenceImages?.length);
+  if (selfContained || req.referenceReview || (!local && hasReferenceMedia(req.references))) {
     const { checkReferenceReview } = await import('./reference-inputs.ts');
     checkReferenceReview(model, provider, req.referenceImages?.length ?? 0, req.references, req.referenceReview);
   }
@@ -62,6 +64,10 @@ export async function validateVideoRequest(model: ModelDescriptor, provider: Pro
     if (req.image) await validateProviderMediaInput(req.image, 'image', { signal: req.signal });
     if (req.lastImage) await validateProviderMediaInput(req.lastImage, 'image', { signal: req.signal });
     for (const ref of req.referenceImages ?? []) await validateProviderMediaInput(ref, 'image', { signal: req.signal, selfContained });
+    if (local) {
+      for (const file of req.references?.videos ?? []) await validateProviderMediaInput(file, 'video', { signal: req.signal });
+      for (const file of req.references?.audio ?? []) await validateProviderMediaInput(file, 'audio', { signal: req.signal });
+    }
     if (req.video) await validateProviderMediaInput(req.video, 'video', { signal: req.signal });
     if (req.audio) await validateProviderMediaInput(req.audio, 'audio', { signal: req.signal });
   });

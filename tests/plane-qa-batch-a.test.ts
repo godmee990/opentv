@@ -367,6 +367,7 @@ describe('Plane QA Batch A Regressions (#7204, #7205, #7207, #7215, #7225, #7227
     const { project, canvas } = await store.createProject({ name: 'Director Binding Preservation' });
 
     const providers: ProviderGatewayLike = {
+      decideWriting: async () => ({ route: 'general', confidence: 1 }),
       generateText: async () => ({
         text: JSON.stringify({
           title: '都市悬疑',

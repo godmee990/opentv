@@ -44,6 +44,7 @@ export interface AssetRef {
   kind: AssetKind;
   category?: AssetCategory;
   role?: AssetRole;
+  useSoundtrack?: boolean;
   mimeType?: string;
   name: string;
   width?: number;

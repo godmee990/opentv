@@ -1,3 +1,5 @@
+import { storyboardPlan } from '@shared/storyboard-plan';
+import { dockTreatment, VideoTreatmentSelect, WriterHint } from './VideoTreatmentSelect';
 import { compatibleVideoModel } from '@shared/media-model';
 import { videoUpscaleProtocol } from '@shared/video-upscale';
 import { LipsyncService, lipsyncServicePatch } from './LipsyncService';
@@ -851,6 +853,8 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
   const translations = useI18n();
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   const canvas = useAppStore((s) => s.getActiveCanvas());
+  const renderPlan = storyboardPlan(canvas, node);
+  const treatment = dockTreatment(node, canvas);
   const models = useAppStore((s) => s.models);
   const defaultModels = useAppStore((s) => s.userSettings.defaultModels);
   const modelsStatus = useAppStore((s) => s.modelsStatus);
@@ -907,7 +911,6 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
   const pushHistorySnapshot = useAppStore((s) => s.pushHistorySnapshot);
   const requestFocusNode = useAppStore((s) => s.requestFocusNode);
   const portalContainer = use(PortalContainer);
-
   const [openPop, setOpenPop] = useState<DockPopover>(null);
   const [hoveredRef, setHoveredRef] = useState<{ id: string; rect: DOMRect } | null>(null);
   const hoverCloseTimerRef = useRef<number | null>(null);
@@ -1125,6 +1128,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
     if (node.type !== 'image' && node.type !== 'video') return;
     if (!effectiveModel && (node.type === 'image' || modelId)) return;
     const patch = reconcileDockParams(node.data, effectiveModel);
+    if (renderPlan) delete patch.durationSec;
     // Selecting a Director recording or its restyle node must preserve the cinema
     // frame. Explicit model/ratio changes still use the model's supported ratios.
     if (node.type === 'video' && node.data.aspectRatio === '2.39:1') {
@@ -1581,7 +1585,6 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
       if (node.type === 'editor') setStitching(false);
     });
   };
-
   const handleSelectTake = (index: number) => {
     trackUiClick('node_dock', 'select_take', {
       option_value: node.type,
@@ -1633,7 +1636,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
       new Set((canvas?.edges ?? []).filter((e) => e.target === node.id).map((e) => e.source)),
     [canvas?.edges, node.id],
   );
-  const selectedMode = activeVideoMode ?? node.data.mode;
+  const selectedMode = renderPlan?.video.data.mode ?? activeVideoMode ?? node.data.mode;
   const displayedMode = modeOptions.find((mode) => mode.id === selectedMode) ?? modeOptions[0];
   const followsFirstFrame = arkMode === 'image-to-video' || arkMode === 'first-last-frame';
   const followsSourceVideo = node.type === 'video' && effectiveModel?.capabilities?.supportsOmniReferenceExtend &&
@@ -2151,8 +2154,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
     setTranslating(true);
     try {
       const res = await api.translatePrompt({
-        prompt: rawPrompt,
-        nodeType: node.type,
+        prompt: rawPrompt, nodeType: node.type, sensitive: treatment.sensitive,
       });
       if (res.source === 'unavailable') {
         pushToast(
@@ -2210,8 +2212,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
         .filter((p): p is MaterialPreset => Boolean(p))
         .map((p) => (isZh ? p.name : p.nameEn));
       const res = await api.optimizePrompt({
-        prompt: rawPrompt,
-        nodeType: node.type,
+        prompt: rawPrompt, nodeType: node.type, sensitive: treatment.sensitive, manualTreatment: treatment.treatment !== 'auto',
         mode: node.data.mode,
         aspectRatio: node.data.aspectRatio,
         locale,
@@ -3455,9 +3456,9 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
         )}
 
         </div>
+        {treatment.sensitive && !sync && <WriterHint script={treatment.flashWriter} />}
         <div className="otv-dock-footer-bar">
           <div className="otv-dock-footer-controls">
-            {/* Model Picker */}
             <div className="otv-popover-anchor">
               <Button
                 ref={triggerRefHandlers.models}
@@ -3466,18 +3467,15 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
                 className="otv-dock-inline-btn"
                 aria-expanded={openPop?.kind === 'models'}
                 data-testid="dock-models-btn"
+                disabled={treatment.flashWriter}
                 onClick={() => {
                   setModelTab(getModalityForNode(node.type));
                   setOpenPop((prev) => (prev?.kind === 'models' ? null : { kind: 'models' }));
                 }}
               >
-                <ModelAvatar
-                  modelId={modelId ?? ''}
-                  providerId={currentModel?.providerId}
-                  size="xs"
-                  preferMark
-                />
-                <span className="otv-dock-inline-label">{shortModelLabel}</span>
+                <ModelAvatar modelId={treatment.writer?.model ?? modelId ?? ''}
+                  providerId={treatment.writer?.providerId ?? currentModel?.providerId} size="xs" preferMark />
+                <span className="otv-dock-inline-label">{treatment.flashWriter ? 'Gemini 3.5 Flash' : shortModelLabel}</span>
                 {effectiveModelPresentation?.tags[0] && (
                   <span
                     className="otv-dock-model-dot"
@@ -3595,12 +3593,13 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
                 className="otv-dock-inline-btn"
                 aria-expanded={openPop?.kind === 'modes'}
                 data-testid="dock-modes-btn"
+                disabled={renderPlan?.local}
                 onClick={() =>
                   setOpenPop((prev) => (prev?.kind === 'modes' ? null : { kind: 'modes' }))
                 }
               >
                 {displayedMode && <GenerationModeIcon mode={displayedMode.id} />}
-                <span>{displayedMode?.label}</span>
+                <span>{renderPlan?.local ? getGenerationModeLabel(renderPlan.video.data.mode === 'reference-to-video' ? 'reference-to-video' : 'text-to-video', isZh) : displayedMode?.label}</span>
                 <RiArrowDownSLine size={11} className="otv-subtle" aria-hidden="true" />
               </Button>
               {openPop?.kind === 'modes' && (
@@ -3679,7 +3678,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
                     const resText = (displayData.resolution ?? allowedResolutions[0] ?? (node.type === 'image' ? '2K' : '720p')).toUpperCase();
                     const arText = aspectLabel === 'auto' ? (isZh ? '自适应' : 'Auto') : aspectLabel;
                     if (node.type === 'video') {
-                      const durText = `${node.data.durationSec ?? allowedDurations[0] ?? 5}s`;
+                      const durText = `${renderPlan?.durationSec ?? node.data.durationSec ?? allowedDurations[0] ?? 5}s`;
                       return `${arText} · ${resText} · ${durText} · ${isZh ? `${countVal}个` : `${countVal}×`}`;
                     }
                     return `${arText}${autoSize ? '' : ` · ${resText}`} · ${isZh ? `${countVal}张` : `${countVal}×`}`;
@@ -3739,7 +3738,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
                       return (
                         <VideoSpecPopoverContent
                           isZh={isZh}
-                          node={node}
+                          node={renderPlan ? { ...node, data: { ...node.data, durationSec: renderPlan.durationSec } } : node}
                           effectiveModel={effectiveModel}
                           takes={takes}
                           currentTake={currentTake}
@@ -3754,7 +3753,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
                           upscaleWarning={upscaleWarning}
                           upscaler={upscaler}
                           takeSpecsContent={takeSpecsNode}
-                          allowedDurations={allowedDurations}
+                          allowedDurations={renderPlan ? [renderPlan.durationSec] : allowedDurations}
                           onUpdateNode={(patch) => updateNode(node.id, patch)}
                           onSelectAspectRatio={(nextAspect) => {
                             const reconciled = reconcileDockParams(
@@ -3948,6 +3947,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
             )}
           </div>
 
+          {(node.type === 'script' || node.type === 'director' || (node.type === 'video' && !sync)) && <VideoTreatmentSelect treatment={treatment} node={node} disabled={isRunning} />}
           <div className="otv-dock-footer-actions">
             {!sync && <>{preOptimizePrompt !== null && (
               <Button

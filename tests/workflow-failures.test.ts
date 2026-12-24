@@ -16,7 +16,7 @@ async function fixture(t: TestContext, type: 'image' | 'video', batchCount = 1) 
   const { project, canvas } = await store.createProject({ name: 'Station' });
   const ids = [project.id, canvas.id] as const;
   await store.addNode(...ids, { type, id: 'shot', data: {
-    batchCount, prompt: 'Train', mode: type === 'video' ? 'text-to-video' : 'text-to-image',
+    batchCount, videoTreatment: type === 'video' ? 'normal' : undefined, prompt: 'Train', mode: type === 'video' ? 'text-to-video' : 'text-to-image',
   } });
   const unexpected = async () => { throw new Error('Unexpected generation'); };
   const providers: ProviderGatewayLike = {

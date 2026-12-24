@@ -184,7 +184,7 @@ test('a successful video receipt retains its estimate if the download fails', as
   const model = 'opendesign:magi-2';
   await store.updateCanvas(project.id, canvas.id, {
     nodes: [{ id: 'clip', type: 'video', position: { x: 0, y: 0 },
-      data: { nodeType: 'video', label: 'clip', prompt: 'test', mode: 'text-to-video', model, status: 'idle' } }],
+      data: { nodeType: 'video', videoTreatment: 'normal', label: 'clip', prompt: 'test', mode: 'text-to-video', model, status: 'idle' } }],
     edges: [],
   });
   const unexpected = async (): Promise<never> => { throw new Error('unexpected provider'); };
@@ -225,6 +225,7 @@ for (const type of ['script', 'director', 'editor'] as const) {
     const unexpected = async (): Promise<never> => { throw new Error('unexpected provider'); };
     const executor = new WorkflowExecutor(store, {
       generateVideo: unexpected, generateImage: unexpected, generateAudio: unexpected,
+      decideWriting: async () => ({ route: 'general', confidence: 1 }),
       generateText: async () => ({ text: '{"shots":[]}', model: 'test', costUsd: 0.08 }),
     }, {}, tracker);
     await assert.rejects(executor.runNode(project.id, canvas.id, 'out'), type === 'editor' ? /asset save failed/ : /No shots/);

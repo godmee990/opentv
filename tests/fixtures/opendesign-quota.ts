@@ -355,6 +355,7 @@ export async function createQuotaFixture(t: TestContext, opts: QuotaFixtureOptio
   clearOpenDesignCaches();
 
   const studio = await createStudio({
+    jobLimits: { tempRoot: home },
     projectsDir: path.join(home, 'projects'),
     configPath: path.join(home, 'config.json'),
     enableWatcher: false,
@@ -374,6 +375,7 @@ export async function createQuotaFixture(t: TestContext, opts: QuotaFixtureOptio
     data: {
       label,
       nodeType: 'video',
+      videoTreatment: 'normal',
       status: 'idle',
       mode: 'text-to-video',
       model: 'opendesign:magi-2',

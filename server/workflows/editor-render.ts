@@ -4,6 +4,10 @@ export function editorDimensions(
   aspectRatio: AspectRatio,
   resolution: string,
 ): { width: number; height: number } {
+  if (resolution === '480p') {
+    const base = editorDimensions(aspectRatio, '720p');
+    return { width: Math.round(base.width / 3) * 2, height: Math.round(base.height / 3) * 2 };
+  }
   const is1080 = resolution === '1080p' || resolution === '2k' || resolution === '4k';
   switch (aspectRatio) {
     case '16:9':

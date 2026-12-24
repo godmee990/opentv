@@ -1,3 +1,4 @@
+import type { TreatmentSettings } from './storyboard-video.ts';
 import type { ModelPricing } from './model-pricing.ts';
 import type { AssetRef } from './asset-types.ts';
 import type { EditorSubtitleItem, SubtitleStyleKind } from './editor-subtitle.ts';
@@ -16,8 +17,7 @@ import type {
 import type { LinkBilling } from './link-billing.ts';
 import type { NodeStylePresets } from './node-presets.ts';
 import type {
-  UiCanvasInputMode,
-  UiCanvasScrollbarMode,
+  UiCanvasInputMode, UiCanvasScrollbarMode,
   UiLocale,
   UiThemeMode,
 } from './ui-preferences.ts';
@@ -159,6 +159,7 @@ export interface NodeTake {
 }
 
 export interface ScriptShot {
+  storyEvent?: string;
   handoff?: 'continue' | 'reverse' | 'reset';
   sceneId?: string;
   lines?: import('./scene-dialogue.ts').SceneLine[];
@@ -355,8 +356,7 @@ export interface AdaptProductionSettings {
   audioSyncMode: 'native' | 'tts';
   burnSubtitles: boolean;
 }
-
-export interface CanvasNodeData extends Record<string, unknown> {
+export interface CanvasNodeData extends Record<string, unknown>, TreatmentSettings {
   label: string;
   nodeType: NodeType;
   status: NodeStatus;

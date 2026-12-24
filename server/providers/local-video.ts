@@ -12,18 +12,11 @@ import { bundledH3, bundledMediaEnv, computeH3cDimensions, hasBundledH3, verifyB
 import { receiptPath, verifiedWeights } from '../../scripts/local-h3/weights.mjs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import {
-  buildH3NcnnArgs,
-  computeH3NcnnDimensions,
-  generateViaH3NcnnCli,
-  hasH3NcnnWeights,
-  resolveH3NcnnConfig,
-  testH3NcnnConnection,
-  verifyH3NcnnEngine,
+  buildH3NcnnArgs, computeH3NcnnDimensions, generateViaH3NcnnCli, hasH3NcnnWeights,
+  resolveH3NcnnConfig, testH3NcnnConnection, verifyH3NcnnEngine,
 } from './h3-ncnn.ts';
 import {
-  DEFAULT_TELA_URL,
-  generateViaTelaImage,
-  generateViaTelaVideo,
+  DEFAULT_TELA_URL, generateViaTelaImage, generateViaTelaVideo,
   isTelaEndpointUrl,
   pickTelaCheckpointId,
   testTelaConnection,
@@ -53,6 +46,7 @@ export interface LocalMediaOutput {
 }
 
 export interface LocalVideoGenerationOptions {
+  references?: import('../../shared/video-references.ts').VideoReferences;
   beforeDispatch?: () => Promise<void>;
   baseUrl?: string;
   apiKey?: string;
@@ -109,7 +103,7 @@ function buildAuthHeaders(apiKey?: string, extra: Record<string, string> = {}): 
   return headers;
 }
 
-function withTimeout(signal: AbortSignal | undefined, timeoutMs: number): AbortSignal {
+export function withTimeout(signal: AbortSignal | undefined, timeoutMs: number): AbortSignal {
   const t = AbortSignal.timeout(timeoutMs);
   return signal ? AbortSignal.any([signal, t]) : t;
 }
@@ -264,7 +258,7 @@ export async function testLocalVideoConnection(
   }
 }
 
-function computeDimensions(
+export function computeDimensions(
   aspectRatio?: string,
   resolution?: string, multiple: 16 | 32 = 16,
 ): { width: number; height: number } {
@@ -286,7 +280,7 @@ function computeDimensions(
   }
 }
 
-async function resolveInputMedia(
+export async function resolveInputMedia(
   input: string | Buffer,
   fallbackName: string,
   signal?: AbortSignal,
@@ -319,7 +313,12 @@ async function resolveInputMedia(
   // Local file path
   const buf = await readFile(trimmed).catch(localFileFailure('input'));
   const ext = path.extname(trimmed).toLowerCase();
-  const mimeType = ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : ext === '.webp' ? 'image/webp' : 'image/png';
+  const types: Record<string, string> = {
+    '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.mp4': 'video/mp4',
+    '.mov': 'video/quicktime', '.webm': 'video/webm', '.mkv': 'video/x-matroska',
+    '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.flac': 'audio/flac', '.m4a': 'audio/mp4', '.ogg': 'audio/ogg',
+  };
+  const mimeType = types[ext] ?? 'image/png';
   return {
     buffer: buf,
     filename: path.basename(trimmed) || fallbackName,

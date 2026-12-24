@@ -276,7 +276,7 @@ export const AllToolsDrawer: React.FC = () => {
       data: {
         label: isZh ? 'AI 分镜导演台' : 'AI Storyboard Director',
         model: 'deepseek-ai/deepseek-v4.1-flash',
-        autoCreateWorkflow: true,
+        autoCreateWorkflow: true, storyboardMode: 'whole',
       },
     });
     if (txt && dir) connectNodes(txt.id, dir.id);

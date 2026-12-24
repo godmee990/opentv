@@ -1,3 +1,4 @@
+import { refLimit, storyboardNode, storyboardPlan } from './storyboard-plan.ts';
 import { upscaleInputIssue, videoUpscaleProtocol } from './video-upscale.ts';
 import { workflowLevels, referencePlan, withReferenceDependencies, assetEntryKey, isFramePort, upstreamTextParts, connectedImageAssets, referenceRoleConflict } from './canvas-inputs.ts';
 export { upstreamTextParts, connectedImageAssets, referenceRoleConflict } from './canvas-inputs.ts';
@@ -811,9 +812,11 @@ export function validateResolvedNodeInputs(
         if (referenceProtocol(model?.compatible?.protocol) && unsupportedReferenceOptions(node.data)) {
           return makeIssue('video_ref_unsupported', videoMode);
         }
+        const local = node.data.model === 'local/minimax-h3-ref2va' && node.data.providerId === 'local-minimax-h3';
+        if (local && (links.length || refLimit(input.directImageCount, input.directVideoCount, input.directAudioCount))) return makeIssue('video_ref_invalid', videoMode);
         if (!validReferenceLinks(links)) return makeIssue(referenceLinkIssue(model), videoMode);
         if (input.directAudioCount || input.directVideoCount || links.length || referenceProtocol(model?.compatible?.protocol)) {
-          if (input.models) {
+          if (input.models && !local) {
             const issue = referenceIssue(model, input.directImageCount, {
               videos: Array(input.directVideoCount), audio: Array(input.directAudioCount), links,
             });
@@ -1005,7 +1008,7 @@ export function collectConsumedNodeMediaRefs(
     model?: ModelDescriptor;
   } = {},
 ): ConsumedMediaRef[] {
-  const effectiveNode = applyNodeOverrides(node, options.overrides);
+  const effectiveNode = storyboardNode(canvas, applyNodeOverrides(node, options.overrides));
   if (!['image', 'video', 'editor'].includes(effectiveNode.type)) return [];
 
   const incomingEntries = getOrderedIncomingEntries(canvas, effectiveNode.id);
@@ -1061,11 +1064,8 @@ export function collectConsumedNodeMediaRefs(
           videoEntries.push({ key, label: up.data.label || up.id, planned: true });
         }
       } else {
-        const refs = (
-          up.data.outputAssets?.length
-            ? up.data.outputAssets
-            : up.data.inputAssets ?? []
-        ).filter((r) => r.kind === 'video' && Boolean(assetEntryKey(r)));
+        const refs = (up.data.outputAssets?.length ? up.data.outputAssets : up.data.inputAssets ?? [])
+          .filter(r => r.kind === 'video' && assetEntryKey(r));
         for (const ref of refs) {
           const key = `${up.id}:${ref.id}:${ref.relativePath}`;
           if (!seenVideoKeys.has(key)) {
@@ -1083,11 +1083,8 @@ export function collectConsumedNodeMediaRefs(
           audioEntries.push({ key, label: up.data.label || up.id, planned: true });
         }
       } else {
-        const refs = (
-          up.data.outputAssets?.length
-            ? up.data.outputAssets
-            : up.data.inputAssets ?? []
-        ).filter((r) => r.kind === 'audio' && Boolean(assetEntryKey(r)));
+        const refs = (up.data.outputAssets?.length ? up.data.outputAssets : up.data.inputAssets ?? [])
+          .filter(r => r.kind === 'audio' && assetEntryKey(r));
         for (const ref of refs) {
           const key = `${up.id}:${ref.id}:${ref.relativePath}`;
           if (!seenAudioKeys.has(key)) {
@@ -1357,14 +1354,17 @@ export function validateCanvasNodeInputs(
   node: CanvasNode,
   options: NodeValidationOptions = {},
 ): NodeValidationIssue | null {
-  const effectiveNode = applyNodeOverrides(node, options.overrides);
+  const requested = applyNodeOverrides(node, options.overrides);
+  const plan = storyboardPlan(canvas, requested);
+  const effectiveNode = plan?.video ?? requested;
+  if (plan?.error) return { code: 'video_ref_invalid', message: plan.error, nodeId: node.id, nodeType: node.type };
   const conflict = lipsyncInputConflict(canvas, effectiveNode, options.locale, options.plannedUpstreamNodeIds);
   if (conflict) return conflict;
 
   const incomingEntries = getOrderedIncomingEntries(canvas, effectiveNode.id);
   const planned = options.plannedUpstreamNodeIds;
 
-  const promptParts = upstreamTextParts(incomingEntries, planned);
+  const promptParts = plan ? ['storyboard'] : upstreamTextParts(incomingEntries, planned);
   if (effectiveNode.data.prompt?.trim()) promptParts.unshift(effectiveNode.data.prompt.trim());
 
   const { imageEntries, directVideoCount, directAudioCount } = canvasMediaInputs(effectiveNode, incomingEntries, planned);

@@ -252,7 +252,12 @@ export async function runNode(
     false,
   );
   try {
-    const res = await api.runNode(activeProjectId, activeCanvasId, nodeId, overrides, revision, accountStatus?.accountScope, expectedVideoSpecs, ...confirmations);
+    const runOverrides = requestedNode?.type === 'video' && !confirmation
+      ? { ...overrides, videoTreatment: requestedNode.data.videoTreatment ?? 'auto' }
+      : requestedNode?.type === 'script'
+        ? { ...overrides, scriptTreatment: requestedNode.data.scriptTreatment ?? 'auto' }
+        : overrides;
+    const res = await api.runNode(activeProjectId, activeCanvasId, nodeId, runOverrides, revision, accountStatus?.accountScope, expectedVideoSpecs, ...confirmations);
     if (res.canvas) {
       applyRemoteCanvas(activeProjectId, activeCanvasId, res.canvas);
       const result = res.canvas.nodes.find(node => node.id === nodeId);

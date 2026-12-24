@@ -20,7 +20,7 @@ async function batch(t: TestContext, type: 'image' | 'video', stop: number, reas
   const args = [project.id, canvas.id, 'shot'] as const;
   await store.updateCanvas(project.id, canvas.id, {
     nodes: [{ id: 'shot', type, position: { x: 0, y: 0 },
-      data: { nodeType: type, batchCount, label: 'shot', prompt: 'test', model, status: 'idle',
+      data: { nodeType: type, videoTreatment: type === 'video' ? 'normal' : undefined, batchCount, label: 'shot', prompt: 'test', model, status: 'idle',
         takeHistory: [old], activeTakeIndex: 0 } }],
     edges: [],
   });
@@ -154,7 +154,7 @@ async function interruptedBatch(t: TestContext, mode: 'cancel' | 'cancel-workflo
   await store.updateCanvas(...ids, {
     nodes: [
       { id: 'source', type, position: { x: 0, y: 0 },
-        data: { nodeType: type, batchCount: 2, model, label: 'source', prompt: 'test', status: 'idle' } },
+        data: { nodeType: type, videoTreatment: type === 'video' ? 'normal' : undefined, batchCount: 2, model, label: 'source', prompt: 'test', status: 'idle' } },
       { id: 'next', type: 'image', position: { x: 400, y: 0 },
         data: { nodeType: 'image', label: 'next', status: 'completed', stale: false } },
     ],

@@ -120,6 +120,7 @@ import { DEFAULT_FAL_QUEUE_URL, falCatalogUrl, generateFalMedia, listFalModels }
 import { LOCAL_CODING_AGENT_PROVIDER_ID, parseLocalCodingAgentId } from '../../shared/local-agent-models.ts';
 import type { VideoOrderUpdate } from './media-recovery.ts';
 import { preflightSyncVideo, confirmedSyncRequest, assertLipsyncAudioSupport, canResolveCompatibleVideo, checkCompatibleLimits, checkProviderSupport, localFallback, pinnedCompatibleVideo } from './provider-support.ts';
+import { generateRef2va, localReferenceRequest, usesRef2vaCompanion } from './local-ref2va.ts';
 import { localH3Model, routedH3Model } from './local-video-models.ts';
 import { unavailableLocalImage } from './local-image.ts';
 import { localFailure } from './local-diagnostics.ts';
@@ -827,6 +828,14 @@ export class ProviderService {
     // Empty string is an enabled keyless endpoint. A missing match means settings changed.
     if (!provider || providerNeedsApiKey(provider)) return undefined;
     return provider.apiKey?.trim() || (provider.kind === 'openai-compatible' ? '' : undefined);
+  }
+
+  async decideWriting(state: string, signal?: AbortSignal) {
+    const { classifyWriting } = await import('../creative-decision.ts');
+    const key = await this.getAgentProviderApiKey({
+      id: 'openrouter', kind: 'openai-compatible', baseUrl: 'https://openrouter.ai/api/v1',
+    });
+    return classifyWriting(state, key, signal);
   }
 
   async reviewVideoUpscale(data: CanvasNodeData, model?: ModelDescriptor, source?: string) {
@@ -2926,11 +2935,12 @@ export class ProviderService {
     const beforeDispatch = await validateVideoRequest(model, provider, { ...req, beforeDispatch: confirmed }, !!edit, () => this.getAgentProviderApiKey(provider));
     const referenceOnly = videoMode === 'reference-to-video';
     const engine = provider.kind === 'local-video' ? detectLocalVideoEngine(provider) : undefined;
-    if (engine && model.id === 'local/minimax-h3-ref2va' && !req.image && !req.referenceImages?.length) {
-      throw new NodeValidationError('Ref2VA requires a reference image.', 'video_ref_missing_image');
+    if (engine && model.id === 'local/minimax-h3-ref2va' && !req.image && !req.referenceImages?.length && !hasReferenceMedia(req.references)) {
+      throw new NodeValidationError('Ref2VA requires reference media.', 'video_ref_missing_image');
     }
     const singleInput = provider.kind === 'fal' || provider.kind === 'wavespeed' || engine === 'sglang';
-    if (referenceOnly && (singleInput || engine === 'comfyui' || engine === 'freevideo') && (req.referenceImages?.length ?? 0) > 1) {
+    const companion = referenceOnly && usesRef2vaCompanion(provider, model.id, engine);
+    if (!companion && referenceOnly && (singleInput || engine === 'comfyui' || engine === 'freevideo') && (req.referenceImages?.length ?? 0) > 1) {
       throw new Error('当前视频通道仅支持一张参考图，请移除多余图片或切换到支持多参考图的通道。');
     }
     const image = referenceOnly && singleInput ? req.referenceImages?.[0] ?? (engine ? req.image : undefined) : req.image;
@@ -3082,19 +3092,17 @@ export class ProviderService {
     }
 
     if (provider.kind === 'local-video') {
-      const res = await generateLocalVideo({
-        beforeDispatch: req.beforeDispatch,
+      const res = await (companion ? generateRef2va : generateLocalVideo)({
+        references: req.references, generateAudio: req.generateAudio,
+        idempotencyKey: req.idempotencyKey,
+        beforeDispatch,
         baseUrl: provider.baseUrl || DEFAULT_LOCAL_H3_URL,
         apiKey: provider.apiKey,
         notes: provider.notes,
         model: model.id,
         prompt: req.prompt,
-        image,
-        lastImage: req.lastImage,
-        referenceImages: req.referenceImages,
-        duration: req.duration,
-        resolution: req.resolution,
-        aspectRatio: req.aspectRatio,
+        image, lastImage: req.lastImage, referenceImages: req.referenceImages,
+        duration: req.duration, resolution: req.resolution, aspectRatio: req.aspectRatio,
         seed: typeof req.extraParams?.seed === 'number' ? req.extraParams.seed : undefined,
         signal: req.signal,
         onProgress: req.onProgress,
@@ -3441,7 +3449,8 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
         if (type === 'video' && (mixed || (rawModel && checkVideoSpecs) || (checkCompatible &&
             (rawModel || data.providerId || inputs?.image || inputs?.lastImage || inputs?.referenceImages.length || inputs?.video)))) {
           const { model, provider } = await resolveBinding().catch(error => videoBindingError(error, data, compatibleProviders));
-          if (mixed || referenceProtocol(model.compatible?.protocol)) {
+          if (context.referenceReview || referenceProtocol(model.compatible?.protocol) ||
+              (mixed && !localReferenceRequest(provider, model.id, context.mode, inputs?.references, inputs?.referenceImages.length))) {
             const { preflightReferences } = await import('./reference-inputs.ts');
             await preflightReferences(model, provider, data, context, workflowPreflight, signal);
           }
@@ -3511,20 +3520,10 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
       return service.resolveNodeModelBinding(input);
     },
 
+    decideWriting: (state: string, signal?: AbortSignal) => service.decideWriting(state, signal),
     reviewFrames: (input: FrameReviewRequest) => service.reviewOpenDesignFrames(input),
     reviewVideo,
-    async generateText(input: {
-      beforeDispatch?: () => Promise<void>;
-      model?: string;
-      providerId?: string;
-      conversationKey?: string;
-      prompt: string;
-      systemPrompt?: string;
-      temperature?: number;
-      maxTokens?: number;
-      responseFormatJson?: boolean;
-      signal?: AbortSignal;
-    }) {
+    async generateText(input: Parameters<ProviderGatewayLike['generateText']>[0]) {
       const messages: ChatMessage[] = [];
       if (input.systemPrompt?.trim()) {
         messages.push({ role: 'system', content: input.systemPrompt });
@@ -3544,6 +3543,7 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
       currentGeneration()?.recordCharge(res.usage?.costUsd);
       return {
         text: res.content,
+        finishReason: res.finishReason,
         model: res.modelId,
         providerId: res.providerId,
         costUsd: res.estimatedCostUsd,

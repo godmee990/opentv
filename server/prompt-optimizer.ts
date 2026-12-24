@@ -1,6 +1,10 @@
+import { sensitiveWriter } from '../shared/treatment.ts';
+import { sensitiveGuidance, writingGuidance, type CreativeWriter } from './creative-decision.ts';
 import type { AspectRatio, NodeType } from '../shared/types.ts';
 
 export interface OptimizePromptInput {
+  sensitive?: boolean;
+  manualTreatment?: boolean;
   prompt: string;
   nodeType: NodeType;
   mode?: string;
@@ -15,7 +19,7 @@ export interface OptimizePromptResult {
   model?: string;
 }
 
-export interface TextGeneratorLike {
+export interface TextGeneratorLike extends CreativeWriter {
   generateText(input: {
     model?: string;
     providerId?: string;
@@ -256,7 +260,9 @@ export async function optimizeNodePrompt(
     return { optimizedPrompt: '', source: 'local' };
   }
 
-  const systemPrompt = buildOptimizeSystemPrompt(input);
+  const guidance = input.sensitive ? sensitiveGuidance : !input.manualTreatment && (input.nodeType === 'script' || input.nodeType === 'director')
+    ? await writingGuidance(providers ?? {}, raw, signal) : '';
+  const systemPrompt = buildOptimizeSystemPrompt(input) + guidance;
   const userPrompt = detectZh(raw, input.locale)
     ? `请优化以下提示词：\n${raw}`
     : `Optimize the following prompt:\n${raw}`;
@@ -264,6 +270,7 @@ export async function optimizeNodePrompt(
   if (providers) {
     try {
       const res = await providers.generateText({
+        ...(input.sensitive || guidance ? sensitiveWriter : {}),
         prompt: userPrompt,
         systemPrompt,
         temperature: 0.7,
@@ -290,6 +297,7 @@ export async function optimizeNodePrompt(
 }
 
 export interface TranslatePromptInput {
+  sensitive?: boolean;
   prompt: string;
   nodeType?: NodeType;
   targetLang?: 'zh' | 'en';
@@ -339,6 +347,7 @@ export async function translateNodePrompt(
   if (providers) {
     try {
       const res = await providers.generateText({
+        ...(input.sensitive ? sensitiveWriter : {}),
         prompt:
           targetLang === 'en'
             ? `Translate to English:\n${raw}`

@@ -20,8 +20,9 @@ test('OPEND-7199: rerunning a director preserves earlier edits but schedules onl
   assert.equal(getDirectorBranches(canvas.nodes, canvas.edges), undefined);
   let lastLine = '在码头';
   const executor = new WorkflowExecutor(store, {
+    async decideWriting() { return { route: 'general', confidence: 1 }; },
     async generateText() {
-      const shots = ['你在哪', '', lastLine].map((dialogue, i) => ({ visualPrompt: `Scene ${i + 1}`, dialogue }));
+      const shots = ['你在哪', '', lastLine].map((dialogue, i) => ({ durationSec: 5, visualPrompt: `Scene ${i + 1}`, dialogue }));
       return { text: JSON.stringify({ shots }), model: 'mock' };
     },
     async generateImage() { throw new Error('Unexpected generation'); },

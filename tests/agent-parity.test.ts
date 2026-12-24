@@ -384,6 +384,7 @@ describe('OpenDesign TV Super Agent performance regressions', () => {
 
     try {
       const { project } = await store.createProject({ name: 'Perf StartTurn Demo' });
+      providers.decideWriting = async () => ({ route: 'general', confidence: 1 });
       const session = await agentRuntime.createSession(project.id, {
         agentId: 'opentv-native',
         modelId: 'deepseek-chat',
@@ -917,6 +918,7 @@ describe('Native agent workflow completion & truncation recovery', () => {
 
       // Case A: auto mode premature commentary stop mid-plan -> nudged once -> creates workflow
       const { project: projA, canvas: canvasA } = await store.createProject({ name: 'Case A Nudge' });
+      providers.decideWriting = async () => ({ route: 'general', confidence: 1 });
       let callsA = 0;
       let continuation = '';
       type Request = { messages: Array<{ content: string | null }> };

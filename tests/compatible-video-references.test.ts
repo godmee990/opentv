@@ -226,7 +226,7 @@ async function confirmedRunway(t: TestContext) {
   const { project, canvas } = await store.createProject({ name: 'References' });
   const asset = await store.saveAssetBuffer(project.id, { filename: 'clip.mp4', kind: 'video', buffer: VALID_MP4_BUFFER, role: 'reference' });
   const { node } = await store.addNode(project.id, canvas.id, { type: 'video', data: {
-    model, mode, providerId: channel.providerId, prompt: 'Waves', inputAssets: [asset],
+    videoTreatment: 'normal', model, mode, providerId: channel.providerId, prompt: 'Waves', inputAssets: [asset],
   } });
   const ids = [project.id, canvas.id] as const;
   const current = await store.getCanvas(...ids);
@@ -431,7 +431,7 @@ test('review and workflow reject a batched reference producer before any upstrea
     prompt: 'Ocean', mode: 'text-to-image', batchCount: 2,
   } });
   const { node } = await store.addNode(...ids, { type: 'video', data: {
-    model, mode, providerId: provider.id, prompt: 'Waves',
+    videoTreatment: 'normal', model, mode, providerId: provider.id, prompt: 'Waves',
   } });
   const edge = { id: 'img', source: source.id, target: node.id, targetHandle: 'ref_image' };
   await store.updateCanvas(...ids, { edges: [edge] });
@@ -459,7 +459,7 @@ test('locked, wired and planned character images count once in review and workfl
   const { project, canvas } = await store.createProject({ name: 'Characters' });
   const ids = [project.id, canvas.id] as const;
   const { node: source } = await store.addNode(...ids, { type: 'image', data: { mode: 'text-to-image', prompt: 'Hero' } });
-  const { node } = await store.addNode(...ids, { type: 'video', data: { model, mode, providerId: provider.id, prompt: 'Waves' } });
+  const { node } = await store.addNode(...ids, { type: 'video', data: { videoTreatment: 'normal', model, mode, providerId: provider.id, prompt: 'Waves' } });
   const entities = [{ id: 'hero', name: 'Hero', kind: 'character' as const, description: '', visualPrompt: '', refNodeId: source.id }];
   await store.updateProject(project.id, { entities });
   await store.updateCanvas(...ids, { consistencyLock: { locked: true, characterIds: ['hero'] } });
@@ -544,7 +544,7 @@ for (const ext of ['bmp', 'gif', 'avif']) {
     const { project, canvas } = await store.createProject({ name: 'Image reference' });
     const image = await store.saveAssetBuffer(project.id, { filename, kind: 'image', buffer: await readFile(file), role: 'reference' });
     const { node } = await store.addNode(project.id, canvas.id, { type: 'video', data: {
-      mode, providerId: 'opendesign-account', prompt: 'Clouds', inputAssets: [image],
+      videoTreatment: 'normal', mode, providerId: 'opendesign-account', prompt: 'Clouds', inputAssets: [image],
     } });
     const sent: string[] = [];
     const executor = new WorkflowExecutor(store, {

@@ -205,7 +205,7 @@ test('guarded text retries definite Link rejections and keeps ambiguous dispatch
 test('OPEND-7249: Studio turns reuse an unchanged video after unrelated edits and reordered overrides', async t => {
   const { ids, store, providers, executor, calls } = await setup(t);
   const { canvas } = await store.addNode(...ids, {
-    id: 'clip', type: 'video', data: { prompt: 'red ball', mode: 'text-to-video' },
+    id: 'clip', type: 'video', data: { videoTreatment: 'normal', prompt: 'red ball', mode: 'text-to-video' },
   });
   const turn = new TurnGuard({
     projectId: ids[0], canvasId: ids[1], revision: canvas.revision!, mode: 'auto',
@@ -311,6 +311,7 @@ test('a paid provider prefix cannot override a confirmed billing route', async t
 test('limited permissions do not let a director create a graph outside the selection', async t => {
   const { ids, store, executor, providers } = await setup(t);
   await store.addNode(...ids, { id: 'director', type: 'director', data: { prompt: 'scene' } });
+  providers.decideWriting = async () => ({ route: 'general', confidence: 1 });
   providers.generateText = async () => ({ text: '{"shots":[{"title":"First"}]}', model: 'mock' });
   const result = await executor.runNode(...ids, 'director', { authorizedNodeIds: ['director'] });
   assert.equal(result.canvas.nodes.length, 4);
@@ -357,7 +358,7 @@ test('unsupported local and compatible routes fail before dispatch without locki
     ['video', 'clip', 'compatible'], ['video', 'alibaba/happywan/image-to-video', local],
   ] as const) {
     const id = 'test-' + type + '-' + requiredProviderId;
-    await store.addNode(...ids, { id, type, data: { prompt: 'test', model, inputAssets: type === 'video' ? [frame] : [] } });
+    await store.addNode(...ids, { id, type, data: { videoTreatment: type === 'video' ? 'normal' : undefined, prompt: 'test', model, inputAssets: type === 'video' ? [frame] : [] } });
     await assert.rejects(restricted.runNode(...ids, id, { requiredProviderId }), type === 'image'
       ? { code: 'local_image_endpoint_unsupported', message: "This endpoint doesn't support images. Switch to an engine that does." }
       : /does not support|not available|incompatible/i);
