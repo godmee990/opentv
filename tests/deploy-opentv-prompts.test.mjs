@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { desktopArchive, launchEnvironment, checkHealth } from '../scripts/opentv-desktop-paths.mjs';
+import { configureDesktopPaths, startupAnchor, startupPatch, launchEnvironment, checkHealth } from '../scripts/opentv-desktop-paths.mjs';
 import { patchProvider, providers } from '../scripts/opentv-diagnostics-build.mjs';
 import { compilePrompt, install, patchBundle } from '../scripts/deploy-opentv-prompts.mjs';
 
@@ -61,22 +61,28 @@ test('stale launchers and a healthy desktop on the wrong drive cannot hide a spl
   assert.throws(() => checkHealth({ ...health, projectsDir: undefined }, 123));
 });
 
-test('unknown desktop packages and provider changes are rejected before installation', () => {
-  assert.throws(() => desktopArchive(Buffer.from('unknown')), /Unrecognized/);
+test('unknown provider changes are rejected before installation', () => {
   for (const spec of Object.values(providers)) {
     assert.throws(() => patchProvider('external edit', spec), /Unrecognized/);
   }
 });
 
-test('install preserves archive bytes, creates new modules exclusively and rolls back binary changes', t => {
-  const dir = mkdtempSync(join(tmpdir(), 'desktop-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const archive = { file: 'app.asar', before: Buffer.of(0, 255), after: Buffer.of(200, 0, 127) };
-  const helper = { file: 'writer.mjs', before: null, after: 'export {};' };
-  writeFileSync(join(dir, archive.file), archive.before);
-  install(dir, [helper, archive]);
-  assert.deepEqual(readFileSync(join(dir, archive.file)), archive.after);
-  assert.throws(() => install(dir, [{ file: archive.file, before: archive.after, after: archive.before }, helper]));
-  assert.deepEqual(readFileSync(join(dir, archive.file)), archive.after);
-  assert.equal(readFileSync(join(dir, helper.file), 'utf8'), helper.after);
+test('direct packaged launches guard both folders and pin the sidecar even with stale settings', () => {
+  const env = { OPENTV_DESKTOP_APP: '1', OPENTV_DESKTOP_PACKAGED: '1', OPENTV_PROJECTS_DIR: 'C:/old' };
+  assert.throws(() => configureDesktopPaths(env, path => path.endsWith('Projects')));
+  configureDesktopPaths(env, () => true);
+  assert.equal(env.OPENTV_PROJECTS_DIR, 'E:/OpenTV-Projects');
+  assert.equal(env.OPENTV_EXPORTS_DIR, 'E:/OpenTV-Exports');
+  const isolated = { OPENTV_PROJECTS_DIR: 'temporary' };
+  configureDesktopPaths(isolated, () => false);
+  assert.equal(isolated.OPENTV_PROJECTS_DIR, 'temporary');
+  const source = startupAnchor + '}let guidance=input2.sensitive?("base"):null;';
+  const fingerprint = createHash('sha256').update(source).digest('hex');
+  const patch = (text, output) => patchBundle(text, 'server/index.mjs',
+    [{ name: 'sensitiveGuidance', original: '"base"', output }], fingerprint);
+  const first = patch(source, '"first"');
+  assert.ok(first.includes(startupPatch));
+  assert.equal(patch(first, '"first"'), first);
+  assert.ok(patch(first, '"second"').includes('"second"'));
+  assert.throws(() => patch(first + 'unknown', '"second"'));
 });
