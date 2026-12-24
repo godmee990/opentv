@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { launchEnvironment, checkHealth } from '../scripts/opentv-desktop-paths.mjs';
 import { compilePrompt, install, patchBundle } from '../scripts/deploy-opentv-prompts.mjs';
 
 test('compile literal prompts without evaluating expressions', () => {
@@ -44,4 +45,17 @@ test('failure during replacement restores earlier files and preserves an externa
   writeFileSync(join(dir, 'b'), 'original');
   install(dir, changes);
   for (const { file } of changes) assert.equal(readFileSync(join(dir, file), 'utf8'), 'current');
+});
+
+test('stale launchers and a healthy desktop on the wrong drive cannot hide a split library', () => {
+  const env = launchEnvironment({ opentv_projects_dir: 'C:/old', Path: 'keep' }, 'E:/OpenTV-Projects');
+  assert.equal(env.Path, 'keep');
+  assert.equal(env.opentv_projects_dir, undefined);
+  assert.equal(env.OPENTV_PROJECTS_DIR, 'E:/OpenTV-Projects');
+  assert.throws(() => launchEnvironment({}, 'C:/old'));
+  const health = { ok: true, version: '0.1.13', pid: 123, projectsDir: 'E:/OpenTV-Projects' };
+  checkHealth(health, 123);
+  assert.throws(() => checkHealth(health, 124));
+  assert.throws(() => checkHealth({ ...health, projectsDir: 'C:/old' }, 123));
+  assert.throws(() => checkHealth({ ...health, projectsDir: undefined }, 123));
 });

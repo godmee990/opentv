@@ -15,8 +15,12 @@
 
 只预检时在仓库根目录执行 `node scripts/deploy-opentv-prompts.mjs --check`。正常部署会检查语法、备份、替换并回读文件，然后启动桌面版并核对本机服务的进程和版本。如果没有变化，会跳过写入。
 
+## 项目和导出目录
+
+部署前确认 Windows 用户变量 `OPENTV_PROJECTS_DIR` 指向 `E:\OpenTV-Projects`，并检查该目录与 `E:\OpenTV-Exports` 是否可用。脚本显式传入项目目录。桌面快捷方式直接启动时也使用同一项目目录，媒体另存为默认打开导出目录。即使文件没变，脚本仍验证监听进程、版本和已认证的项目目录。发现旧进程仍在使用 C 盘时，保存并退出后重试。
+
 ## 恢复
 
 每次实际写入前，脚本在 `E:\OpenTV-Exports\desktop-deploy\<UTC时间>\` 保存 `before` 原件、`stage` 新文件和 `manifest.json` 文件清单。写入过程中报错会尝试还原已替换文件。启动检查超时不会覆盖已部署的文件。
 
-手动恢复时先退出桌面版，确认安装版本未升级，按时间从最近一次开始，核对清单中的 `after` 哈希与安装文件一致后，将该次 `before` 内的文件按原相对路径复制回 `E:\Apps\OpenTV\resources\app-server\`，核对 `before` 哈希后重新打开 OpenTV。源码不会跟随恢复，下次运行部署脚本仍会使用当前源码。
+手动恢复时先退出桌面版，确认安装版本未升级，按时间从最近一次开始，核对清单中的 `after` 哈希与安装文件一致后，将该次 `before` 内的文件按原相对路径复制回 `E:\Apps\OpenTV\resources\`（旧清单没有 app-server 前缀时，恢复到 resources 下的 app-server 目录），核对 `before` 哈希后重新打开 OpenTV。源码不会跟随恢复，下次运行部署脚本仍会使用当前源码。

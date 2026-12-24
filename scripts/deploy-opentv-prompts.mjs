@@ -1,13 +1,14 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { launchEnvironment, desktopArchive, checkHealth, exportsDir } from './opentv-desktop-paths.mjs';
+import { statSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import ts from 'typescript';
 
 const root = resolve(import.meta.dirname, '..');
 const desktop = 'E:/Apps/OpenTV';
-const installed = join(desktop, 'resources/app-server');
+const installed = join(desktop, 'resources');
 const backups = 'E:/OpenTV-Exports/desktop-deploy';
 const baseline = 'd009654a69d3fd478a411d7b1dffd69ec2b7511d';
 const sources = {
@@ -27,7 +28,8 @@ const bundles = {
   'web/dist/assets/video-order-inputs-CFOLJwoB.js': '9a9133a292999ac05064f2c07031f200cb7781b9a3c26edc19a0879ce0d82470',
 };
 const hash = text => createHash('sha256').update(text).digest('hex');
-const read = file => readFileSync(file, 'utf8');
+const read = file => readFileSync(file, file.endsWith('.asar') ? undefined : 'utf8');
+const same = (a, b) => Buffer.isBuffer(a) ? a.equals(b) : a === b;
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
 
 export function compilePrompt(name, source) {
@@ -91,18 +93,21 @@ export function patchBundle(input, file, prompts, fingerprint) {
 
 function plan() {
   const prompts = compileSources();
-  return Object.entries(bundles).map(([file, fingerprint]) => {
-    const before = read(join(installed, file));
+  const changes = Object.entries(bundles).map(([file, fingerprint]) => {
+    const before = read(join(installed, 'app-server', file));
     const after = patchBundle(before, file, prompts, fingerprint);
     if (patchBundle(after, file, prompts, fingerprint) !== after) throw Error('Unstable output: ' + file);
-    return { file, before, after };
-  }).filter(change => change.before !== change.after);
+    return { file: 'app-server/' + file, before, after };
+  });
+  const before = read(join(installed, 'app.asar'));
+  changes.push({ file: 'app.asar', before, after: desktopArchive(before) });
+  return changes.filter(change => !same(change.before, change.after));
 }
 
 function save(file, data) {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, data, { flag: 'wx' });
-  if (read(file) !== data) throw Error('Write verification failed: ' + file);
+  if (!same(read(file), data)) throw Error('Write verification failed: ' + file);
 }
 
 export function install(directory, changes) {
@@ -110,12 +115,12 @@ export function install(directory, changes) {
   try {
     for (const change of changes) {
       const target = join(directory, change.file);
-      if (read(target) !== change.before) throw Error('File changed during deployment: ' + target);
+      if (!same(read(target), change.before)) throw Error('File changed during deployment: ' + target);
       const temp = target + '.' + randomUUID() + '.tmp';
       save(temp, change.after);
       renameSync(temp, target);
       written.push(change);
-      if (read(target) !== change.after) throw Error('Read-back failed: ' + target);
+      if (!same(read(target), change.after)) throw Error('Read-back failed: ' + target);
     }
   } catch (error) {
     const failures = [error];
@@ -123,7 +128,7 @@ export function install(directory, changes) {
       try {
         const target = join(directory, file);
         writeFileSync(target, before);
-        if (read(target) !== before) throw Error('Restore failed: ' + target);
+        if (!same(read(target), before)) throw Error('Restore failed: ' + target);
       } catch (restoreError) {
         failures.push(restoreError);
       }
@@ -141,31 +146,46 @@ function desktopRunning() {
   return status === 'running';
 }
 
+function launchSettings() {
+  const configured = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+    "[Environment]::GetEnvironmentVariable('OPENTV_PROJECTS_DIR','User')",
+  ], { encoding: 'utf8', windowsHide: true }).trim();
+  const env = launchEnvironment({}, configured);
+  for (const dir of [env.OPENTV_PROJECTS_DIR, exportsDir]) {
+    if (!statSync(dir).isDirectory()) throw Error('Unavailable directory: ' + dir);
+  }
+  return env;
+}
+
 function checkStartup() {
   const probe = String.raw`
+    $ErrorActionPreference = 'Stop'
     $deadline = (Get-Date).AddSeconds(45)
     do {
-      $app = Get-Process OpenTV -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq 'E:\Apps\OpenTV\OpenTV.exe' }
-      $ports = Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -ErrorAction SilentlyContinue
-      foreach ($port in $ports | Where-Object { $_.OwningProcess -in $app.Id }) {
-        try {
-          $reply = Invoke-RestMethod -TimeoutSec 2 -Uri ("http://127.0.0.1:" + $port.LocalPort + "/api/health?media=0")
-          if ($reply.ok -and $reply.pid -eq $port.OwningProcess -and $reply.version -eq '0.1.13') { exit 0 }
-        } catch { $reason = $_.Exception.Message }
-      }
+      try {
+        $rt = Get-Content -Raw -Encoding utf8 "$HOME/.opentv/runtime.json" | ConvertFrom-Json
+        $owner = (Get-NetTCPConnection -State Listen -LocalAddress 127.0.0.1 -LocalPort $rt.port).OwningProcess
+        if ($owner -eq $rt.pid -and (Get-Process -Id $owner).Path -eq 'E:\Apps\OpenTV\OpenTV.exe') {
+          $reply = Invoke-RestMethod -TimeoutSec 2 -MaximumRedirection 0 -Headers @{'X-OpenTV-Token'=$rt.apiToken} -Uri ("http://127.0.0.1:" + $rt.port + "/api/health?media=0")
+          $reply | Select-Object ok,pid,projectsDir,version,@{n='owner';e={$owner}} | ConvertTo-Json -Compress
+          exit 0
+        }
+      } catch { $reason = $_.Exception.Message }
       Start-Sleep -Seconds 1
     } while ((Get-Date) -lt $deadline)
-    throw "OpenTV startup not confirmed. Files on disk already verified. $reason"
+    throw "OpenTV startup not confirmed. $reason"
   `;
-  execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', probe], {
-    windowsHide: true, stdio: 'inherit', timeout: 60000,
-  });
-  console.log('OpenTV 0.1.13 desktop API is healthy.');
+  const reply = JSON.parse(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', probe], {
+    encoding: 'utf8', windowsHide: true, timeout: 60000,
+  }));
+  checkHealth(reply, reply.owner);
+  console.log('OpenTV', reply.version, 'PID', reply.pid, reply.projectsDir);
 }
 
 async function deploy() {
+  const env = launchSettings();
   const changes = plan();
-  console.log('Checked 7 desktop bundles. Files to update:', changes.length);
+  console.log('Checked desktop files. Files to update:', changes.length);
   if (process.argv.includes('--check')) return;
   if (changes.length) {
     const dir = join(backups, new Date().toISOString().replaceAll(':', '-'));
@@ -174,7 +194,7 @@ async function deploy() {
       save(join(dir, 'before', file), before);
       const stage = join(dir, 'stage', file);
       save(stage, after);
-      execFileSync(process.execPath, ['--check', stage]);
+      if (!file.endsWith('.asar')) execFileSync(process.execPath, ['--check', stage]);
     }
     save(join(dir, 'manifest.json'), JSON.stringify(changes.map(({ file, before, after }) =>
       ({ file, before: hash(before), after: hash(after) })), null, 2));
@@ -188,15 +208,17 @@ async function deploy() {
     }
     const latest = plan();
     if (changes.length !== latest.length || changes.some(({ file, before, after }, i) =>
-      file !== latest[i].file || before !== latest[i].before || after !== latest[i].after)) {
+      file !== latest[i].file || !same(before, latest[i].before) || !same(after, latest[i].after))) {
       throw Error('Source or installation changed. Run again.');
     }
     install(installed, changes);
     console.log('Installed and verified', changes.length, 'files.');
   }
   if (!desktopRunning()) {
-    const child = spawn(join(desktop, 'OpenTV.exe'), [], { cwd: desktop, detached: true, stdio: 'ignore' });
-    child.unref();
+    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      "$ErrorActionPreference='Stop'; $env:OPENTV_PROJECTS_DIR='" + env.OPENTV_PROJECTS_DIR +
+      "'; Start-Process -FilePath 'E:/Apps/OpenTV/OpenTV.exe' -WorkingDirectory 'E:/Apps/OpenTV'",
+    ], { windowsHide: true });
   }
   checkStartup();
 }
