@@ -1,3 +1,5 @@
+import { useRef } from 'react';
+import { Button } from 'open-design-ui/button';
 import { storyboardPlan, storyboardPreview } from '@shared/storyboard-plan';
 import { resolveTreatment, sensitiveWriter } from '@shared/treatment';
 import type { CanvasNode } from '@shared/types';
@@ -22,7 +24,8 @@ export function WriterHint({ script }: { script: boolean }) {
 export function VideoTreatmentSelect({ node, disabled, treatment }: { treatment: ReturnType<typeof resolveTreatment>; node: CanvasNode; disabled: boolean }) {
   const script = node.type === 'script' || node.type === 'director';
   const field = script ? 'scriptTreatment' : 'videoTreatment';
-  const copy = useI18n().videoTreatment;
+  const { videoTreatment: copy, app } = useI18n();
+  const preview = useRef<HTMLDialogElement>(null);
   const updateNode = useAppStore(s => s.updateNode);
   const autoLabel = treatment.inherited ? copy.inherited : treatment.sensitive && treatment.treatment === 'auto' ? copy.resolved : copy.auto;
   const canvas = useAppStore(s => s.getActiveCanvas());
@@ -36,12 +39,20 @@ export function VideoTreatmentSelect({ node, disabled, treatment }: { treatment:
     </select>}
     {plan && <span data-testid="storyboard-spec">{plan.error ?? [plan.durationSec + 's', plan.video.data.model,
       plan.segments.map(s => s.durationSec + 's').join(' + ')].join(' · ')}</span>}
-    {plan?.local && !plan.error && <details data-testid="storyboard-preview">
-      <summary>{copy.preview}</summary>
-      <pre className="nowheel nodrag" style={{ maxHeight: 240, maxWidth: 520, overflow: 'auto', whiteSpace: 'pre-wrap' }}>
-        {storyboardPreview(plan, treatment.treatment === 'sensitive')}
-      </pre>
-    </details>}
+    {plan?.local && !plan.error && <>
+      <Button type="button" size="xs" variant="plain" data-testid="storyboard-preview-open"
+        onClick={() => preview.current?.showModal()}>{copy.preview}</Button>
+      <dialog ref={preview} data-testid="storyboard-preview" aria-label={copy.preview}
+        className="nowheel nodrag" style={{ width: 'min(680px, 88vw)', color: 'var(--otv-text-1)', background: 'var(--otv-surface-1)' }}>
+        <Button type="button" size="xs" variant="plain" onClick={() => preview.current?.close()}>{app.close}</Button>
+        {plan.manifest.map(ref => <div key={ref.label}>
+          {ref.label} {ref.kind === 'video' && ref.soundtrack} {ref.input.name}
+        </div>)}
+        <pre style={{ maxHeight: '65vh', overflow: 'auto', whiteSpace: 'pre-wrap', userSelect: 'text', lineHeight: 1.6 }}>
+          {storyboardPreview(plan, treatment.treatment === 'sensitive')}
+        </pre>
+      </dialog>
+    </>}
     <select
       className="otv-chip"
       aria-label={script ? copy.scriptLabel : copy.label}
