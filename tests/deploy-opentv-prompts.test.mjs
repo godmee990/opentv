@@ -34,6 +34,19 @@ test('a repeated deploy updates both prompts, including inline optimizer code, a
   }
 });
 
+test('sensitive writer and its display label upgrade together without changing the normal model', () => {
+  const source = "const sensitiveWriter = { providerId: 'openrouter', model: 'google/gemini-3.5-flash' }; " +
+    'const sensitiveFraming = "base"; const name = flashWriter?"Gemini 3.5 Flash":"Gemini 3.5 Flash";';
+  const fingerprint = createHash('sha256').update(source).digest('hex');
+  const patch = input => patchBundle(input, 'dock.js',
+    [{ name: 'sensitiveFraming', original: '"base"', output: '"updated"' }], fingerprint);
+  const next = patch(source);
+  assert.ok(next.includes("model: 'google/gemini-3-flash-preview'"));
+  assert.ok(next.includes('flashWriter?"Gemini 3 Flash Preview":"Gemini 3.5 Flash"'));
+  assert.equal(patch(next), next);
+  assert.throws(() => patch(source.replace('3.5-flash', 'unknown')), /Unrecognized/);
+});
+
 test('failure during replacement restores earlier files and preserves an external edit', t => {
   const dir = mkdtempSync(join(tmpdir(), 'opentv-deploy-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

@@ -1,4 +1,5 @@
-import { diagnosticBaseline, diagnosticFile, diagnosticModule, executorFile, patchExecutor, patchProvider, providers } from './opentv-diagnostics-build.mjs';
+import { desktopBaseline, diagnosticFile, diagnosticModule, executorFile, patchExecutor, patchProvider, providers } from './opentv-diagnostics-build.mjs';
+import { sensitiveWriter } from '../shared/treatment.ts';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { launchEnvironment, startupAnchor, startupPatch, checkHealth, exportsDir } from './opentv-desktop-paths.mjs';
@@ -54,7 +55,7 @@ export function compilePrompt(name, source) {
 }
 
 function compileSources() {
-  const other = git('diff', '--name-only', diagnosticBaseline, '--', 'server', 'shared', 'web/src')
+  const other = git('diff', '--name-only', desktopBaseline, '--', 'server', 'shared', 'web/src')
     .split(/\r?\n/).filter(f => f && !Object.values(sources).includes(f));
   if (other.length) throw Error('Other source changes require a separate build: ' + other.join(', '));
   return Object.entries(sources).map(([name, file]) => {
@@ -65,7 +66,21 @@ function compileSources() {
   });
 }
 
+function writerVersion(source, original) {
+  const declaration = model => "const sensitiveWriter = { providerId: 'openrouter', model: '" + model + "' }";
+  const oldWriter = declaration('google/gemini-3.5-flash');
+  const newWriter = declaration(sensitiveWriter.model);
+  const from = original ? newWriter : oldWriter;
+  if (!source.includes(from)) return source;
+  const previous = original ? 'Gemini 3 Flash Preview' : 'Gemini 3.5 Flash';
+  const current = original ? 'Gemini 3.5 Flash' : 'Gemini 3 Flash Preview';
+  return source.replace(from, original ? oldWriter : newWriter)
+    .replaceAll('OpenRouter ' + previous, 'OpenRouter ' + current)
+    .replace('flashWriter?"' + previous + '"', 'flashWriter?"' + current + '"');
+}
+
 export function patchBundle(input, file, prompts, fingerprint) {
+  input = writerVersion(input, true);
   const sidecar = file === 'server/index.mjs' && input.includes(startupAnchor);
   if (sidecar) input = input.replace(startupPatch, startupAnchor);
   let normalized = input;
@@ -89,9 +104,9 @@ export function patchBundle(input, file, prompts, fingerprint) {
     output = replace(output, value);
     count++;
   }
-  if (file === executorFile && count) return patchExecutor(normalized, output, fingerprint);
+  if (file === executorFile && count) return writerVersion(patchExecutor(normalized, output, fingerprint), false);
   if (!count || hash(normalized) !== fingerprint) throw Error('Unrecognized desktop bundle: ' + file);
-  return sidecar ? output.replace(startupAnchor, () => startupPatch) : output;
+  return writerVersion(sidecar ? output.replace(startupAnchor, () => startupPatch) : output, false);
 }
 
 export function plan() {

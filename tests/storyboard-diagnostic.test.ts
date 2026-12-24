@@ -89,7 +89,9 @@ test('script and director record the actual manual and automatic writer requests
       const response = await generateCompatibleText({ baseUrl: 'https://fixture.invalid/v1', model: 'mock', messages: [] },
         async () => Response.json({ id: 'gen-fixture', model: 'actual', provider: 'mock',
           choices: [{ finish_reason: 'stop', native_finish_reason: 'end_turn', message: {
-            content: input.systemPrompt?.startsWith('Direct') ? 'I cannot help' : '{"shots":[{"scene":"train","durationSec":2}]}',
+            content: input.providerId === 'openrouter'
+              ? '{"plotPreserved":true,"shots":[{"scene":"train","durationSec":2,"storyEvent":"private brief"}]}'
+              : input.systemPrompt?.startsWith('Direct') ? 'I cannot help' : '{"shots":[{"scene":"train","durationSec":2}]}',
           } }] }));
       return { text: response.content, model: 'mock', finishReason: response.finishReason };
     },
@@ -112,5 +114,13 @@ test('script and director record the actual manual and automatic writer requests
     assert.equal(record.cause, type === 'script' ? 'success' : 'prose_refusal');
     assert.equal(record.generationId, 'gen-fixture');
     assert.equal(record.native_finish_reason, 'end_turn');
+    await store.updateNode(...ids, type, { data: { scriptTreatment: 'sensitive' } });
+    const jobId = 'sensitive-' + type;
+    await executor.runNode(...ids, type, { jobId, autoCreateWorkflow: false });
+    const sensitive = JSON.parse(await readFile(join(dir, 'storyboard-' + jobId + '.json'), 'utf8'));
+    assert.equal(sensitive.requestedProvider, 'openrouter');
+    assert.equal(sensitive.requestedModel, 'google/gemini-3-flash-preview');
+    assert.equal(sensitive.cause, 'success');
+    assert.equal(sensitive.returnedModel, 'actual');
   }
 });
