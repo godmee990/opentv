@@ -1,3 +1,4 @@
+import { storyboardResolved } from '../storyboard-diagnostic.ts';
 import { videoUpscaleProtocol } from '../../shared/video-upscale.ts';
 import { runwayModel, runwayVideoModel, runwayProviderId, runwayUrl, usesRunway, type UpscaleReview } from '../../shared/runway.ts';
 import type { ProviderGatewayLike } from '../workflows/executor.ts';
@@ -2641,6 +2642,7 @@ export class ProviderService {
       throw new MissingProviderCredentialsError('The selected provider is unavailable.');
     }
     currentGeneration()?.resolved(model.id, provider.id, provider.kind);
+    storyboardResolved(model.id, provider.id);
     checkProviderSupport(provider, 'text');
     if (req.authorizeText && provider.kind !== 'opendesign-account') {
       const baseUrl = provider.kind === 'atlascloud'
@@ -3525,9 +3527,7 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
     reviewVideo,
     async generateText(input: Parameters<ProviderGatewayLike['generateText']>[0]) {
       const messages: ChatMessage[] = [];
-      if (input.systemPrompt?.trim()) {
-        messages.push({ role: 'system', content: input.systemPrompt });
-      }
+      if (input.systemPrompt?.trim()) messages.push({ role: 'system', content: input.systemPrompt });
       messages.push({ role: 'user', content: input.prompt });
       const res = await service.generateText({
         beforeDispatch: input.beforeDispatch,

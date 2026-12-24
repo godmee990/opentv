@@ -19,6 +19,12 @@
 
 部署前确认 Windows 用户变量 `OPENTV_PROJECTS_DIR` 指向 `E:\OpenTV-Projects`，并检查该目录与 `E:\OpenTV-Exports` 是否可用。脚本显式传入项目目录。桌面快捷方式直接启动时也使用同一项目目录，媒体另存为默认打开导出目录。即使文件没变，脚本仍验证监听进程、版本和已认证的项目目录。发现旧进程仍在使用 C 盘时，保存并退出后重试。
 
+## 查看最近一次分镜请求
+
+在仓库根目录用 PowerShell 运行 `node scripts/latest-storyboard.mjs`。第一行是最近完成的请求文件路径，第二行是中文结果。按任务查找时，在 `E:\OpenTV-Exports\storyboard-diagnostics` 打开 `storyboard-<任务 ID>.json`。文件包含最终系统提示词，请保留在本机。
+
+`mode` 表示手动或自动选择，`route` 是实际写作路线。`requested`、`resolved`、`returned` 分别表示请求值、本地路由结果和服务返回值。服务没有返回的字段显示为 `null`。时间使用 UTC。只记录启用后的分镜和导演写作请求。自动判定未通过、未调用写作模型时没有记录。诊断不会触发生成重试，也不会写进项目包。
+
 ## 恢复
 
 每次实际写入前，脚本在 `E:\OpenTV-Exports\desktop-deploy\<UTC时间>\` 保存 `before` 原件、`stage` 新文件和 `manifest.json` 文件清单。写入过程中报错会尝试还原已替换文件。启动检查超时不会覆盖已部署的文件。

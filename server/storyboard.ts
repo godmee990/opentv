@@ -1,3 +1,4 @@
+import { storyboardCause } from './storyboard-diagnostic.ts';
 import { NodeValidationError } from '../shared/node-validation.ts';
 import type { CanvasNodeData, ScriptShot } from '../shared/types.ts';
 import { requireDecision, sensitiveGuidance, type CreativeWriter } from './creative-decision.ts';
@@ -5,7 +6,7 @@ import { requireDecision, sensitiveGuidance, type CreativeWriter } from './creat
 export async function storyboardWriting(
   writer: CreativeWriter, treatment: CanvasNodeData['scriptTreatment'] = 'auto',
   brief: string, imageCount: number, signal?: AbortSignal,
-) {
+): Promise<{ route: 'general' | 'sensitive'; guidance: string }> {
   if (treatment !== 'normal' && treatment !== 'sensitive' && treatment !== 'auto') {
     throw new NodeValidationError('Invalid storyboard treatment.');
   }
@@ -30,6 +31,7 @@ export function shotSeconds(item: Record<string, unknown>) {
   const value = item.durationSec ?? item.duration;
   const seconds = typeof value === 'string' ? Number(value) : value;
   if (typeof seconds !== 'number' || !Number.isInteger(seconds) || seconds < 1 || seconds > 15) {
+    storyboardCause('local_validation');
     throw new NodeValidationError('Each storyboard shot needs an integer duration from 1 to 15 seconds.');
   }
   return seconds;
@@ -47,11 +49,13 @@ export function checkPlan(brief: string, shots: Pick<ScriptShot, 'durationSec'>[
   for (const [, zh, en, duration] of numbered) {
     const index = Number(en ?? zh) || (/十/.test(zh) ? 10 : shots.findIndex((_, i) => ordinal.format(i + 1) === zh) + 1);
     if (shots[index - 1]?.durationSec !== Number(duration)) {
+      storyboardCause('local_validation');
       throw new NodeValidationError('Storyboard timing does not match shot ' + index + '.');
     }
   }
   if ((declared !== undefined && Number(declared) !== sum) || (total && Number(total[1]) !== sum) ||
       (plan?.length && (plan.length !== shots.length || plan.some((sec, i) => shots[i].durationSec !== sec)))) {
+    storyboardCause('local_validation');
     throw new NodeValidationError('Storyboard timing does not match the specified plan. Regenerate or revise the timing.');
   }
   return sum;

@@ -1,3 +1,4 @@
+import { diagnoseStoryboard, storyboardDirectory, storyboardRequest } from '../storyboard-diagnostic.ts';
 import { storyboardPlan, storyboardNode, storyboardDirections } from '../../shared/storyboard-plan.ts';
 import { decisionKey, resolveTreatment, sensitiveWriter } from '../../shared/treatment.ts';
 import { parseShotsFromLlm } from '../storyboard-parser.ts';
@@ -396,6 +397,7 @@ export class WorkflowExecutor {
 
   private store: ProjectStore;
   private providers: ProviderGatewayLike;
+  private readonly diagnosticDirectory?: string;
   private tracker?: OpenTvTracker;
   private readonly onFailure?: (error: unknown) => void;
   private jobs: Map<string, WorkflowJob> = new Map();
@@ -413,7 +415,9 @@ export class WorkflowExecutor {
     retention: JobRetention = {},
     tracker?: OpenTvTracker,
     onFailure?: (error: unknown) => void,
+    diagnosticDirectory = storyboardDirectory(store.projectsRoot),
   ) {
+    this.diagnosticDirectory = diagnosticDirectory;
     this.onFailure = onFailure;
     this.retention = retention;
     this.store = store;
@@ -2472,31 +2476,29 @@ export class WorkflowExecutor {
           const writing = await storyboardWriting(this.providers, treatment,
             combinedPrompt, upstream.referenceImagePaths.length, controller.signal);
           dispatched = !this.providers.checksDispatch;
-          const res = await this.providers.generateText({
-            beforeDispatch,
-            ...(writing.route === 'sensitive' ? sensitiveWriter : {
-              model: effectiveNode.data.model?.trim() || undefined, providerId: effectiveNode.data.providerId,
-            }),
-            conversationKey: options.conversationKey,
-            prompt: `请把以下故事或创意按要求的镜数和时长拆解为分镜 JSON（未指定时建议 3-5 镜）：\n\n${combinedPrompt}\n\n严格返回 JSON 格式：{"title":"剧名","totalDurationSec":7,"shots":[{"index":1,"title":"镜头标题","scene":"中文场景描述","camera":"运镜","visualPrompt":"${writing.route === 'sensitive' ? '首帧画面描述' : 'detailed English visual prompt for keyframe image generation'}","motionPrompt":"${writing.route === 'sensitive' ? '逐秒描述人物动作与运镜' : 'camera and subject motion prompt for I2V'}","dialogue":"中文台词","durationSec":2}]}`,
-            systemPrompt:
-              '你是专业短剧与漫剧分镜编剧。只输出合法 JSON，不要多余解释。' + writing.guidance,
-            responseFormatJson: true,
-            signal: controller.signal,
+          const parsed = await diagnoseStoryboard(this.diagnosticDirectory, {
+            jobId, projectId: project.id, canvasId: canvas.id, nodeId, treatment, route: writing.route,
+          }, async () => {
+            const res = await this.providers.generateText(storyboardRequest({
+              beforeDispatch,
+              ...(writing.route === 'sensitive' ? sensitiveWriter : {
+                model: effectiveNode.data.model?.trim() || undefined, providerId: effectiveNode.data.providerId,
+              }),
+              conversationKey: options.conversationKey,
+              prompt: `请把以下故事或创意按要求的镜数和时长拆解为分镜 JSON（未指定时建议 3-5 镜）：\n\n${combinedPrompt}\n\n严格返回 JSON 格式：{"title":"剧名","totalDurationSec":7,"shots":[{"index":1,"title":"镜头标题","scene":"中文场景描述","camera":"运镜","visualPrompt":"${writing.route === 'sensitive' ? '首帧画面描述' : 'detailed English visual prompt for keyframe image generation'}","motionPrompt":"${writing.route === 'sensitive' ? '逐秒描述人物动作与运镜' : 'camera and subject motion prompt for I2V'}","dialogue":"中文台词","durationSec":2}]}`,
+              systemPrompt: '你是专业短剧与漫剧分镜编剧。只输出合法 JSON，不要多余解释。' + writing.guidance,
+              responseFormatJson: true, signal: controller.signal,
+            }));
+            usedModel = res.model;
+            usedProviderId = res.providerId ?? usedProviderId;
+            costUsd = res.costUsd ?? computeEstimatedCostUsd(res.model);
+            trace.move('save');
+            return parseShotsFromLlm(res.text, shotName, combinedPrompt, res.finishReason, writing.route === 'sensitive');
           });
-          usedModel = res.model;
-          usedProviderId = res.providerId ?? usedProviderId;
-          costUsd = res.costUsd ?? computeEstimatedCostUsd(res.model);
-          trace.move('save');
-          const parsed = parseShotsFromLlm(res.text, shotName, combinedPrompt, res.finishReason, writing.route === 'sensitive');
           updatePatch.scriptDurationSec = parsed.totalDurationSec;
           updatePatch.scriptDecision = writing.route;
           updatePatch.decisionKey = treatment === 'auto' ? decisionKey(canvas, effectiveNode) : 'manual';
-          updatePatch.scriptShots = preserveShotNodeBindings(
-            effectiveNode.data.scriptShots,
-            parsed.shots,
-            canvas.nodes,
-          );
+          updatePatch.scriptShots = preserveShotNodeBindings(effectiveNode.data.scriptShots, parsed.shots, canvas.nodes);
           updatePatch.outputText = parsed.shots
             .map(
               (s) =>
@@ -2517,18 +2519,22 @@ export class WorkflowExecutor {
         const { treatment } = resolveTreatment(canvas, effectiveNode);
         const writing = await storyboardWriting(this.providers, treatment, combinedPrompt, upstream.referenceImagePaths.length, controller.signal);
         dispatched = !this.providers.checksDispatch;
-        const res = await this.providers.generateText({
-          beforeDispatch, conversationKey: options.conversationKey,
-          ...(writing.route === 'sensitive' ? sensitiveWriter : { model: effectiveNode.data.model, providerId: effectiveNode.data.providerId }),
-          prompt: combinedPrompt + refNote,
-          systemPrompt: 'Direct a compact storyboard. Default to Chinese unless requested otherwise. Return JSON with title, totalDurationSec, shots containing index, title, scene, camera, visualPrompt, motionPrompt, dialogue and durationSec.' + writing.guidance,
-          responseFormatJson: true, signal: controller.signal,
+        const parsed = await diagnoseStoryboard(this.diagnosticDirectory, {
+          jobId, projectId: project.id, canvasId: canvas.id, nodeId, treatment, route: writing.route,
+        }, async () => {
+          const res = await this.providers.generateText(storyboardRequest({
+            beforeDispatch, conversationKey: options.conversationKey,
+            ...(writing.route === 'sensitive' ? sensitiveWriter : { model: effectiveNode.data.model, providerId: effectiveNode.data.providerId }),
+            prompt: combinedPrompt + refNote,
+            systemPrompt: 'Direct a compact storyboard. Default to Chinese unless requested otherwise. Return JSON with title, totalDurationSec, shots containing index, title, scene, camera, visualPrompt, motionPrompt, dialogue and durationSec.' + writing.guidance,
+            responseFormatJson: true, signal: controller.signal,
+          }));
+          usedModel = res.model;
+          usedProviderId = res.providerId ?? usedProviderId;
+          costUsd = res.costUsd ?? computeEstimatedCostUsd(res.model);
+          trace.move('save');
+          return parseShotsFromLlm(res.text, shotName, combinedPrompt, res.finishReason, writing.route === 'sensitive');
         });
-        usedModel = res.model;
-        usedProviderId = res.providerId ?? usedProviderId;
-        costUsd = res.costUsd ?? computeEstimatedCostUsd(res.model);
-        trace.move('save');
-        const parsed = parseShotsFromLlm(res.text, shotName, combinedPrompt, res.finishReason, writing.route === 'sensitive');
         updatePatch.scriptDurationSec = parsed.totalDurationSec;
         updatePatch.scriptDecision = writing.route;
         updatePatch.decisionKey = treatment === 'auto' ? decisionKey(canvas, effectiveNode) : 'manual';

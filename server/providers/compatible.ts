@@ -1,3 +1,4 @@
+import { storyboardCause, storyboardResponse } from '../storyboard-diagnostic.ts';
 import { chatOutput } from './chat-output.ts';
 import { runwayUrl } from '../../shared/runway.ts';
 import { readBoundedResponse } from '../projects/prism-templates.ts';
@@ -377,6 +378,7 @@ export async function generateCompatibleText(opts: CompatibleTextOptions, reques
   }));
   const isOpenCodeGo = applyOpenCodeSession(url, headers, opts.conversationKey);
 
+  storyboardCause('network');
   const response = await request(url, {
     method: 'POST',
     headers,
@@ -393,6 +395,7 @@ export async function generateCompatibleText(opts: CompatibleTextOptions, reques
     signal: opts.signal ?? AbortSignal.timeout(120_000),
   });
 
+  storyboardCause(response.ok ? 'invalid_json' : 'http_error');
   currentGeneration()?.textResponse(response.status);
   if (!response.ok) {
     if (opts.httpError) throw opts.httpError(response.status, await readErrorBody(response));
@@ -402,6 +405,8 @@ export async function generateCompatibleText(opts: CompatibleTextOptions, reques
 
   if (!useStream) {
     const json = (await response.json()) as any;
+    storyboardCause(json?.error != null ? 'provider_error' : 'local_validation');
+    storyboardResponse(json);
     if (json?.error != null && opts.httpError) throw opts.httpError(undefined, json);
     const choice = json?.choices?.[0];
     const reasoning = choice?.message?.reasoning_content ?? choice?.message?.reasoning ?? undefined;
