@@ -3,6 +3,7 @@ import type { CanvasDocument, CanvasNode, ScriptShot } from './types.ts';
 export interface TreatmentSettings {
   storyboardMode?: 'whole' | 'per-shot';
   scriptTreatment?: 'auto' | 'normal' | 'sensitive';
+  sensitiveWriter?: { model: string; providerId: string };
   scriptDecision?: 'general' | 'sensitive';
   videoDecision?: 'general' | 'sensitive';
   decisionKey?: string;

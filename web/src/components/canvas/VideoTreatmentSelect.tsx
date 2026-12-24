@@ -1,22 +1,45 @@
 import { useRef } from 'react';
 import { Button } from 'open-design-ui/button';
 import { storyboardPlan, storyboardPreview } from '@shared/storyboard-plan';
-import { resolveTreatment, sensitiveWriter } from '@shared/treatment';
-import type { CanvasNode } from '@shared/types';
+import { resolveTreatment, resolveSensitiveWriter, sensitiveWriter } from '@shared/treatment';
+import { isModelAvailable } from '@shared/model-capabilities';
+import type { CanvasNode, ModelDescriptor } from '@shared/types';
 import { useAppStore } from '@/store/useAppStore';
 import { useI18n } from '@/store/useI18n';
 
 export function dockTreatment(node: CanvasNode, canvas: Parameters<typeof resolveTreatment>[0]) {
   const state = resolveTreatment(canvas, node);
-  const flashWriter = (node.type === 'script' || node.type === 'director') && state.sensitive;
-  return { ...state, flashWriter, writer: flashWriter ? sensitiveWriter : undefined };
+  const script = node.type === 'script' || node.type === 'director';
+  return { ...state, writer: script && state.sensitive ? resolveSensitiveWriter(node.data.sensitiveWriter) : undefined };
 }
 
-export function WriterHint({ script }: { script: boolean }) {
+export function writerPresentation(writer: ReturnType<typeof dockTreatment>['writer'], models: ModelDescriptor[]) {
+  const selectedWriter = writer && models.find(m => m.id === writer.model && m.providerId === writer.providerId);
+  const writerLabel = writer?.model === sensitiveWriter.model ? 'Gemini 3 Flash Preview' : selectedWriter?.displayName || writer?.model;
+  return { selectedWriter, writerLabel };
+}
+
+export function WriterHint({ node, models }: { node: CanvasNode; models: ModelDescriptor[] }) {
   const copy = useI18n().videoTreatment;
+  const update = useAppStore(s => s.updateNode);
+  const active = resolveSensitiveWriter(node.data.sensitiveWriter);
+  const choices = models.filter(m => isModelAvailable(m) &&
+    (m.id !== sensitiveWriter.model || m.providerId !== sensitiveWriter.providerId));
+  const index = choices.findIndex(m => m.id === active.model && m.providerId === active.providerId);
+  const missing = index < 0 && (active.model !== sensitiveWriter.model || active.providerId !== sensitiveWriter.providerId);
   return (
     <div className="otv-subtle" data-testid="dock-writer" style={{ padding: '0 var(--od-space-12)', fontSize: 'var(--od-text-sm)' }}>
-      {script ? copy.writer : copy.assistant}
+      {node.type !== 'video' ? copy.writer + ' · ' + active.providerId + ' / ' + active.model :
+        <label>{copy.assistant} <select className="otv-chip" data-testid="dock-assistant-model"
+          value={missing ? -2 : index} disabled={['running', 'queued'].includes(node.data.status ?? '')}
+          onChange={event => {
+            const m = choices[Number(event.target.value)];
+            update(node.id, { sensitiveWriter: m ? { model: m.id, providerId: m.providerId } : sensitiveWriter });
+          }}>
+          <option value={-1}>OpenRouter · Gemini 3 Flash Preview</option>
+          {missing && <option value={-2} disabled>{active.providerId} · {active.model}</option>}
+          {choices.map((m, i) => <option key={m.providerId + ':' + m.id} value={i}>{m.providerId} · {m.displayName || m.id}</option>)}
+        </select></label>}
     </div>
   );
 }

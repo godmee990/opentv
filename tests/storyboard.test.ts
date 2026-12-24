@@ -50,6 +50,7 @@ test('manual storyboard routes skip Decisions, auto resolves once per run and fa
   } });
   let decisions = 0;
   const prompts: string[] = [];
+  let writer = 'google/gemini-3-flash-preview';
   let plan = [2, 3, 2];
   let declined = false;
   const unexpected = async () => { throw new Error('Unexpected generation'); };
@@ -61,7 +62,7 @@ test('manual storyboard routes skip Decisions, auto resolves once per run and fa
     },
     generateText: async input => {
       const sensitive = input.systemPrompt?.includes('Ref2VA');
-      assert.equal(input.model, sensitive ? 'google/gemini-3-flash-preview' : 'selected-writer');
+      assert.equal(input.model, sensitive ? writer : 'selected-writer');
       assert.equal(input.providerId, sensitive ? 'openrouter' : undefined);
       assert.ok(input.model);
       prompts.push(input.systemPrompt ?? '');
@@ -76,6 +77,10 @@ test('manual storyboard routes skip Decisions, auto resolves once per run and fa
   assert.equal(decisions, 1);
   assert.equal((await get()).scriptTreatment, undefined);
   for (const scriptTreatment of ['normal', 'sensitive', 'auto'] as const) {
+    if (scriptTreatment === 'auto') {
+      writer = 'chosen-writer';
+      await store.updateNode(...ids, 'script', { data: { sensitiveWriter: { model: writer, providerId: 'openrouter' } } });
+    }
     await store.updateNode(...ids, 'script', { data: { scriptTreatment } });
     await run();
     const data = await get();

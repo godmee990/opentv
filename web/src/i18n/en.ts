@@ -100,7 +100,7 @@ export const en = {
     saveFirst: 'Save the provider settings first.', changeUrl: 'Saving a new address removes the model overrides for this provider.',
   },
   localMediaLabel: 'Local',
-  videoTreatment: { preview: 'Preview six sections', renderMode: 'Render storyboard', whole: 'Whole storyboard', perShot: 'Per shot', inherited: 'Inherited · Sensitive', resolved: 'Auto · Sensitive', writer: 'Storyboard writer · OpenRouter Gemini 3 Flash Preview', assistant: 'Optimize and translate · OpenRouter Gemini 3 Flash Preview. The model below renders video.', fast: 'Create silent video · 480p Fast', timing: 'Plan / Submitted / Raw / Timeline', scriptLabel: 'Storyboard treatment', auto: 'Auto', label: 'Video treatment', normal: 'Normal', sensitive: 'Sensitive' },
+  videoTreatment: { preview: 'Preview six sections', renderMode: 'Render storyboard', whole: 'Whole storyboard', perShot: 'Per shot', inherited: 'Inherited · Sensitive', resolved: 'Auto · Sensitive', writer: 'Storyboard writer', assistant: 'Optimize and translate', fast: 'Create silent video · 480p Fast', timing: 'Plan / Submitted / Raw / Timeline', scriptLabel: 'Storyboard treatment', auto: 'Auto', label: 'Video treatment', normal: 'Normal', sensitive: 'Sensitive' },
   review: { captions: 'Subtitles', version: 'Version', download: 'Download' },
   exportTask: enExportTask, editorSave: enEditorSave, stageActors: enStageActors,
   editorCaptions: { applyAll: 'Apply to all subtitles', burnHint: 'Burn subtitles into MP4 and save a separate .srt' },

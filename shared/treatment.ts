@@ -2,6 +2,15 @@ import type { CanvasDocument, CanvasNode } from './types.ts';
 
 export const sensitiveWriter = { providerId: 'openrouter', model: 'google/gemini-3-flash-preview' } as const;
 
+export function resolveSensitiveWriter(value: unknown) {
+  if (value && typeof value === 'object' && 'model' in value && 'providerId' in value &&
+      typeof value.model === 'string' && value.model.trim() &&
+      typeof value.providerId === 'string' && value.providerId.trim()) {
+    return { model: value.model.trim(), providerId: value.providerId.trim() };
+  }
+  return sensitiveWriter;
+}
+
 function choice(node: CanvasNode) {
   if (node.type === 'script' || node.type === 'director') return node.data.scriptTreatment ?? 'auto';
   if (node.type === 'video') return node.data.videoTreatment ?? 'auto';

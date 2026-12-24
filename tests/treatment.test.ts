@@ -53,5 +53,10 @@ test('sensitive video assistance uses Flash only on request', async () => {
   await translateNodePrompt(provider, input);
   await optimizeNodePrompt(provider, { ...input, sensitive: false });
   const flash = ['google/gemini-3-flash-preview', 'openrouter'];
-  assert.deepEqual(calls, [flash, flash, [undefined, undefined]]);
+  const custom = { ...input, sensitiveWriter: { model: 'my-writer', providerId: 'my-provider' } };
+  await optimizeNodePrompt(provider, custom);
+  await translateNodePrompt(provider, custom);
+  await translateNodePrompt(provider, { ...custom, sensitive: false });
+  const selected = ['my-writer', 'my-provider'];
+  assert.deepEqual(calls, [flash, flash, [undefined, undefined], selected, selected, [undefined, undefined]]);
 });

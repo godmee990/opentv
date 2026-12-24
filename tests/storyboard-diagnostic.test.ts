@@ -89,7 +89,7 @@ test('script and director record the actual manual and automatic writer requests
       const response = await generateCompatibleText({ baseUrl: 'https://fixture.invalid/v1', model: 'mock', messages: [] },
         async () => Response.json({ id: 'gen-fixture', model: 'actual', provider: 'mock',
           choices: [{ finish_reason: 'stop', native_finish_reason: 'end_turn', message: {
-            content: input.providerId === 'openrouter'
+            content: input.providerId === 'openrouter' || input.providerId === 'alternate'
               ? '{"plotPreserved":true,"shots":[{"scene":"train","durationSec":2,"storyEvent":"private brief"}]}'
               : input.systemPrompt?.startsWith('Direct') ? 'I cannot help' : '{"shots":[{"scene":"train","durationSec":2}]}',
           } }] }));
@@ -122,5 +122,17 @@ test('script and director record the actual manual and automatic writer requests
     assert.equal(sensitive.requestedModel, 'google/gemini-3-flash-preview');
     assert.equal(sensitive.cause, 'success');
     assert.equal(sensitive.returnedModel, 'actual');
+    const override = { model: 'alternate-writer', providerId: 'alternate' };
+    await store.updateNode(...ids, type, { data: { sensitiveWriter: override } });
+    const reopened = new ProjectStore(store.projectsRoot);
+    const saved = (await reopened.getCanvas(...ids)).nodes.find(n => n.id === type)!;
+    assert.deepEqual(saved.data.sensitiveWriter, override);
+    assert.equal(saved.data.model, 'mock');
+    const next = new WorkflowExecutor(reopened, providers, {}, undefined, undefined, dir);
+    await next.runNode(...ids, type, { jobId: 'override-' + type, autoCreateWorkflow: false });
+    const choice = JSON.parse(await readFile(join(dir, 'storyboard-override-' + type + '.json'), 'utf8'));
+    assert.equal(choice.requestedProvider, override.providerId);
+    assert.equal(choice.requestedModel, override.model);
+    assert.equal(choice.cause, 'success');
   }
 });

@@ -849,6 +849,7 @@ export async function createServer(
     const body = (await c.req.json().catch(() => ({}))) as {
       prompt?: string;
       sensitive?: boolean;
+      sensitiveWriter?: unknown;
       manualTreatment?: boolean;
       nodeType?: NodeType;
       mode?: string;
@@ -868,6 +869,7 @@ export async function createServer(
       createWorkflowProviderAdapter(providers),
       {
         prompt,
+        sensitiveWriter: body.sensitiveWriter,
         sensitive: body.sensitive === true, manualTreatment: body.manualTreatment === true,
         nodeType,
         mode: typeof body.mode === 'string' ? body.mode : undefined,
@@ -886,6 +888,7 @@ export async function createServer(
     const body = (await c.req.json().catch(() => ({}))) as {
       prompt?: string;
       sensitive?: boolean;
+      sensitiveWriter?: unknown;
       nodeType?: NodeType;
       targetLang?: 'zh' | 'en';
     };
@@ -897,6 +900,7 @@ export async function createServer(
       createWorkflowProviderAdapter(providers),
       {
         prompt,
+        sensitiveWriter: body.sensitiveWriter,
         sensitive: body.sensitive === true,
         nodeType: body.nodeType,
         targetLang: body.targetLang === 'zh' || body.targetLang === 'en' ? body.targetLang : undefined,

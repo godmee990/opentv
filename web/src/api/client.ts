@@ -689,6 +689,7 @@ export const api = {
   async optimizePrompt(input: {
     manualTreatment?: boolean;
     sensitive?: boolean;
+    sensitiveWriter?: CanvasNode['data']['sensitiveWriter'];
     prompt: string;
     nodeType: CanvasNode['type'];
     mode?: string;
@@ -701,6 +702,7 @@ export const api = {
 
   async translatePrompt(input: {
     sensitive?: boolean;
+    sensitiveWriter?: CanvasNode['data']['sensitiveWriter'];
     prompt: string;
     nodeType?: CanvasNode['type'];
     targetLang?: 'zh' | 'en';

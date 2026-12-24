@@ -1,9 +1,10 @@
-import { sensitiveWriter } from '../shared/treatment.ts';
+import { resolveSensitiveWriter } from '../shared/treatment.ts';
 import { sensitiveGuidance, writingGuidance, type CreativeWriter } from './creative-decision.ts';
 import type { AspectRatio, NodeType } from '../shared/types.ts';
 
 export interface OptimizePromptInput {
   sensitive?: boolean;
+  sensitiveWriter?: unknown;
   manualTreatment?: boolean;
   prompt: string;
   nodeType: NodeType;
@@ -270,7 +271,7 @@ export async function optimizeNodePrompt(
   if (providers) {
     try {
       const res = await providers.generateText({
-        ...(input.sensitive || guidance ? sensitiveWriter : {}),
+        ...(input.sensitive || guidance ? resolveSensitiveWriter(input.sensitiveWriter) : {}),
         prompt: userPrompt,
         systemPrompt,
         temperature: 0.7,
@@ -298,6 +299,7 @@ export async function optimizeNodePrompt(
 
 export interface TranslatePromptInput {
   sensitive?: boolean;
+  sensitiveWriter?: unknown;
   prompt: string;
   nodeType?: NodeType;
   targetLang?: 'zh' | 'en';
@@ -347,7 +349,7 @@ export async function translateNodePrompt(
   if (providers) {
     try {
       const res = await providers.generateText({
-        ...(input.sensitive ? sensitiveWriter : {}),
+        ...(input.sensitive ? resolveSensitiveWriter(input.sensitiveWriter) : {}),
         prompt:
           targetLang === 'en'
             ? `Translate to English:\n${raw}`

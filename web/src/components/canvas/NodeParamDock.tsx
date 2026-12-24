@@ -1,5 +1,5 @@
 import { storyboardPlan } from '@shared/storyboard-plan';
-import { dockTreatment, VideoTreatmentSelect, WriterHint } from './VideoTreatmentSelect';
+import { dockTreatment, VideoTreatmentSelect, WriterHint, writerPresentation } from './VideoTreatmentSelect';
 import { compatibleVideoModel } from '@shared/media-model';
 import { videoUpscaleProtocol } from '@shared/video-upscale';
 import { LipsyncService, lipsyncServicePatch } from './LipsyncService';
@@ -1205,6 +1205,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
     modelsStatus,
   });
 
+  const { selectedWriter, writerLabel } = writerPresentation(treatment.writer, [...textModels, ...allLocalAgentTextModels]);
   const shortModelLabel = dockModelLabel(currentModel, modelId, translations.localMediaLabel, formatShortModelName) || (isZh ? '选择模型' : 'Model');
 
   const filteredLocalAgentModels = useMemo(() => {
@@ -2154,7 +2155,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
     setTranslating(true);
     try {
       const res = await api.translatePrompt({
-        prompt: rawPrompt, nodeType: node.type, sensitive: treatment.sensitive,
+        prompt: rawPrompt, nodeType: node.type, sensitiveWriter: node.data.sensitiveWriter, sensitive: treatment.sensitive,
       });
       if (res.source === 'unavailable') {
         pushToast(
@@ -2212,7 +2213,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
         .filter((p): p is MaterialPreset => Boolean(p))
         .map((p) => (isZh ? p.name : p.nameEn));
       const res = await api.optimizePrompt({
-        prompt: rawPrompt, nodeType: node.type, sensitive: treatment.sensitive, manualTreatment: treatment.treatment !== 'auto',
+        prompt: rawPrompt, nodeType: node.type, sensitiveWriter: node.data.sensitiveWriter, sensitive: treatment.sensitive, manualTreatment: treatment.treatment !== 'auto',
         mode: node.data.mode,
         aspectRatio: node.data.aspectRatio,
         locale,
@@ -3456,7 +3457,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
         )}
 
         </div>
-        {treatment.sensitive && !sync && <WriterHint script={treatment.flashWriter} />}
+        {treatment.sensitive && !sync && <WriterHint node={node} models={textModels} />}
         <div className="otv-dock-footer-bar">
           <div className="otv-dock-footer-controls">
             <div className="otv-popover-anchor">
@@ -3467,7 +3468,6 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
                 className="otv-dock-inline-btn"
                 aria-expanded={openPop?.kind === 'models'}
                 data-testid="dock-models-btn"
-                disabled={treatment.flashWriter}
                 onClick={() => {
                   setModelTab(getModalityForNode(node.type));
                   setOpenPop((prev) => (prev?.kind === 'models' ? null : { kind: 'models' }));
@@ -3475,7 +3475,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
               >
                 <ModelAvatar modelId={treatment.writer?.model ?? modelId ?? ''}
                   providerId={treatment.writer?.providerId ?? currentModel?.providerId} size="xs" preferMark />
-                <span className="otv-dock-inline-label">{treatment.flashWriter ? 'Gemini 3 Flash Preview' : shortModelLabel}</span>
+                <span className="otv-dock-inline-label">{treatment.writer ? writerLabel : shortModelLabel}</span>
                 {effectiveModelPresentation?.tags[0] && (
                   <span
                     className="otv-dock-model-dot"
@@ -3520,7 +3520,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
                         : undefined
                     }
                     localAgentModels={filteredLocalAgentModels}
-                    currentModel={currentModel}
+                    currentModel={treatment.writer ? selectedWriter : currentModel}
                     canLogin={canLogin}
                     providers={providers}
                     accountStatus={accountStatus}
@@ -3574,7 +3574,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
                         Object.assign(nextPatch, reconcileDockParams({ ...node.data, ...nextPatch }, m));
                       }
                       if (m.compatible?.protocol === 'sync-lipsync') Object.assign(nextPatch, { batchCount: 1, generateAudio: false });
-                      selectModel(m, nextPatch);
+                      selectModel(m, treatment.writer ? { sensitiveWriter: { model: m.id, providerId: m.providerId } } : nextPatch);
                       if (crossModeToast) pushToast(crossModeToast, 'info');
                     }}
                   />

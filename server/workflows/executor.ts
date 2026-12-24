@@ -1,6 +1,6 @@
 import { diagnoseStoryboard, storyboardDirectory, storyboardRequest } from '../storyboard-diagnostic.ts';
 import { storyboardPlan, storyboardNode, storyboardDirections } from '../../shared/storyboard-plan.ts';
-import { decisionKey, resolveTreatment, sensitiveWriter } from '../../shared/treatment.ts';
+import { decisionKey, resolveTreatment, resolveSensitiveWriter } from '../../shared/treatment.ts';
 import { parseShotsFromLlm } from '../storyboard-parser.ts';
 import { storyboardWriting } from '../storyboard.ts';
 import { videoGenerationPrompt } from '../video-treatment.ts';
@@ -2481,7 +2481,7 @@ export class WorkflowExecutor {
           }, async () => {
             const res = await this.providers.generateText(storyboardRequest({
               beforeDispatch,
-              ...(writing.route === 'sensitive' ? sensitiveWriter : {
+              ...(writing.route === 'sensitive' ? resolveSensitiveWriter(effectiveNode.data.sensitiveWriter) : {
                 model: effectiveNode.data.model?.trim() || undefined, providerId: effectiveNode.data.providerId,
               }),
               conversationKey: options.conversationKey,
@@ -2524,7 +2524,7 @@ export class WorkflowExecutor {
         }, async () => {
           const res = await this.providers.generateText(storyboardRequest({
             beforeDispatch, conversationKey: options.conversationKey,
-            ...(writing.route === 'sensitive' ? sensitiveWriter : { model: effectiveNode.data.model, providerId: effectiveNode.data.providerId }),
+            ...(writing.route === 'sensitive' ? resolveSensitiveWriter(effectiveNode.data.sensitiveWriter) : { model: effectiveNode.data.model, providerId: effectiveNode.data.providerId }),
             prompt: combinedPrompt + refNote,
             systemPrompt: 'Direct a compact storyboard. Default to Chinese unless requested otherwise. Return JSON with title, totalDurationSec, shots containing index, title, scene, camera, visualPrompt, motionPrompt, dialogue and durationSec.' + writing.guidance,
             responseFormatJson: true, signal: controller.signal,
