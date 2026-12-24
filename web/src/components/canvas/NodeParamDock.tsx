@@ -3503,7 +3503,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
                   <DockModelPickerContent
                     isZh={isZh}
                     modelTab={modelTab}
-                    onModelTabChange={(tab) => {
+                    onModelTabChange={treatment.writer ? undefined : (tab) => {
                       setModelTab(tab);
                       trackUiClick('node_dock', 'switch_model_tab', {
                         option_value: tab,

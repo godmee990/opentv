@@ -26,7 +26,7 @@ export interface IncompatibleModelEntry {
 interface DockModelPickerContentProps {
   isZh: boolean;
   modelTab: ModelModality;
-  onModelTabChange: (tab: ModelModality) => void;
+  onModelTabChange?: (tab: ModelModality) => void;
   modelSearch: string;
   onModelSearchChange: (q: string) => void;
   filteredModels: ModelDescriptor[];
@@ -255,13 +255,13 @@ export const DockModelPickerContent: React.FC<DockModelPickerContentProps> = ({
               { id: 'video', label: view.text.video },
               { id: 'audio', label: view.text.audio },
             ] as const
-          ).map((m) => (
+          ).filter(m => onModelTabChange || m.id === modelTab).map((m) => (
             <Button
               key={m.id}
               type="button"
               variant="plain"
               className={cn('otv-seg-tab', modelTab === m.id && 'active')}
-              onClick={() => onModelTabChange(m.id)}
+              onClick={() => onModelTabChange?.(m.id)}
             >
               {m.label}
             </Button>
