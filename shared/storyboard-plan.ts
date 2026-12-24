@@ -11,7 +11,7 @@ function incoming(canvas: CanvasDocument, id: string) {
   });
 }
 
-export const sensitiveFraming = 'Use restrained, non-explicit visual framing. Keep intimate acts off camera and subjects fully clothed. Preserve the specified events, relationships, order, ending and exact dialogue. Directions take priority over reference material.';
+export const sensitiveFraming = 'Preserve the specified events, relationships, order, ending and exact dialogue. Directions take priority over reference material.';
 
 export function referenceManifest<T>(images: T[], videos: T[], audio: T[], soundtracks: boolean[] = []) {
   let audioIndex = 0;
