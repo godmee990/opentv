@@ -11,7 +11,7 @@ import { WorkflowExecutor } from '../server/workflows/executor.ts';
 import { resolveMediaBinaries } from '../server/media/ffmpeg.ts';
 import { buildInitialTimelineFromCanvas } from '../web/src/components/workbenches/videoeditor/timelineUtils.ts';
 import type { CanvasDocument } from '../shared/types.ts';
-import { VALID_PNG_BUFFER } from './fixtures/media.ts';
+import { VALID_PNG_BUFFER, VALID_MP4_BUFFER, VALID_WAV_BUFFER } from './fixtures/media.ts';
 
 const shots = (times: number[]) => times.map((durationSec, i) => ({
   id: 's' + i, index: i + 1, durationSec, title: 'View ' + i, scene: 'Lake', camera: 'Pan ' + i,
@@ -91,9 +91,11 @@ test('scoped workflow trims, orders, reopens and replaces just one edited clip',
   const { project, canvas } = await store.createProject({ name: 'Lake', aspectRatio: '16:9' });
   const ids = [project.id, canvas.id] as const;
   await writeFile(join(project.rootDir, 'assets/images/lake.png'), VALID_PNG_BUFFER);
+  const clip = await store.saveAssetBuffer(project.id, { filename: 'waves.mp4', kind: 'video', buffer: VALID_MP4_BUFFER });
+  const sound = await store.saveAssetBuffer(project.id, { filename: 'waves.wav', kind: 'audio', buffer: VALID_WAV_BUFFER });
   await store.addNode(...ids, { type: 'script', id: 'story', data: {
     scriptTreatment: 'normal', storyboardMode: 'independent', scriptShots: shots([1, 2]), aspectRatio: '16:9',
-    inputAssets: [{ id: 'lake', name: 'lake', kind: 'image', relativePath: 'assets/images/lake.png', createdAt: '' }],
+    inputAssets: [clip, sound, { id: 'lake', name: 'lake', kind: 'image', relativePath: 'assets/images/lake.png', createdAt: '' }],
   } });
   const group = independentStoryboard(await store.getCanvas(...ids), 'story');
   const { videoIds, editorId } = group;
@@ -110,9 +112,13 @@ test('scoped workflow trims, orders, reopens and replaces just one edited clip',
       const i = input.durationSec! - 1;
       assert.equal(input.model, 'local/minimax-h3-ref2va');
       assert.equal(input.referenceImagePaths?.length, 1);
+      assert.equal(input.references?.videos.length, 1);
+      assert.equal(input.references?.audio.length, 1);
+      assert.match(input.prompt, /<Picture 1>[\s\S]*<Video 1>[\s\S]*<Audio 2>/);
       for (const field of ['Pine ', 'Wind ', 'Pan ', 'Hello ']) assert.ok(input.prompt.includes(field + i));
-      if (calls.length === 2) assert.match(input.prompt, /Evening/);
+      if (calls.length >= 2) assert.match(input.prompt, /Evening/);
       calls.push(input.durationSec!);
+      if (calls.length === 3) throw Error('Synthetic shot failure');
       return { model: input.model!, outputs: [{ buffer: clips[i], mimeType: 'video/mp4' }] };
     },
   });
@@ -137,8 +143,14 @@ test('scoped workflow trims, orders, reopens and replaces just one edited clip',
   await store.updateNode(...ids, videoIds[1], { data: { prompt: 'Evening', stale: true } });
   const scope = independentScope(independentStoryboard(await store.getCanvas(...ids), 'story'));
   assert.deepEqual(scope, [videoIds[1], editorId]);
-  const edited = await run(scope);
-  assert.equal(calls.length, 3);
+  await assert.rejects(executor.runNode(...ids, videoIds[1]), /Synthetic shot failure/);
+  const failed = await new ProjectStore(root).getCanvas(...ids);
+  assert.deepEqual(failed.nodes.find(n => n.id === videoIds[1])?.data.outputAssets,
+    saved.nodes.find(n => n.id === videoIds[1])?.data.outputAssets);
+  const retry = independentScope(independentStoryboard(failed, 'story'));
+  assert.deepEqual(retry, [videoIds[1], editorId]);
+  const edited = await run(retry);
+  assert.deepEqual(calls.slice(2), [2, 2]);
   assert.equal(edited.nodes.find(n => n.id === videoIds[0])?.data.takeHistory?.length, 1);
   await store.updateCanvas(...ids, { edges: edited.edges.filter(e => e.source !== videoIds[0]) });
   await assert.rejects(executor.runNode(...ids, editorId), /Missing storyboard clip/);
