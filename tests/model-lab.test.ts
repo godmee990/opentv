@@ -98,3 +98,23 @@ test('model lab lists text models, forwards explicit zeros, omits defaults and b
     assert.deepEqual(await (await post(input)).json(), { error });
   }
 });
+
+test('premature EOF preserves the visible answer exactly once after reopening', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'lab-eof-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const routes = modelLabRoutes({ getAgentProviderApiKey: async () => 'fixture' }, root);
+  const sessionId = crypto.randomUUID();
+  t.mock.method(globalThis, 'fetch', async (url: URL | string) => String(url) === base + '/models'
+    ? Response.json({ data: [{ id: model, name: 'Demo',
+      architecture: { input_modalities: ['text'], output_modalities: ['text'] } }] })
+    : new Response('data: {"choices":[{"delta":{"content":"partial","reasoning":"PRIVATE"}}]}\n'));
+  const response = await routes.request('/chat', { method: 'POST',
+    body: JSON.stringify({ sessionId, model, messages: messages.slice(0, 1), system: '' }) });
+  const events = await response.text();
+  assert.match(events, /partial/);
+  assert.match(events, /interrupted/);
+  const turns = labHistory(root).read(sessionId);
+  assert.deepEqual(turns.map(turn => turn.answer), ['partial']);
+  assert.equal(turns[0].status, 'interrupted');
+  assert.doesNotMatch(events + JSON.stringify(turns), /PRIVATE/);
+});
