@@ -2013,7 +2013,7 @@ ${choiceHint}
     const { projectId, id } = session;
     const key = runKey(projectId, id);
     return authorizeRun(this.projectStore, this.providers, this.production, turnCanvas, guard, tool, args, explicit, turnScope,
-      () => this.promptModels(), key => this.grants.get(runKey(projectId, id))?.has(key),
+      () => this.promptModels(), token => this.grants.get(key)?.has(token),
       token => {
         if (this.activeRuns.get(key)?.stopped !== false) return;
         const grants = this.grants.get(key) ?? new Set<string>();
@@ -2162,6 +2162,7 @@ ${choiceHint}
     const session = active.session;
     const tool = session.approvals?.find((a) => a.id === approvalId)?.target;
     const approved = decision === 'approve' || (decision === 'session' && !!tool);
+    if (approved && mayUseCredits(tool)) this.production.approved(projectId);
     if (!approved && tool) {
       const paid = mayUseCredits(tool);
       if (decision === 'expired' && paid) this.production.pause(projectId, 'approval');

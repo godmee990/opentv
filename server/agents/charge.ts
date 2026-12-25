@@ -40,6 +40,7 @@ export function chargeSnapshot(
 }
 
 export type ChargeSnapshot = ReturnType<typeof chargeSnapshot> & {
+  nodeId?: string;
   prepareRun?: (args: Record<string, unknown>) => Promise<{
     referenceReviews?: Map<string, import('../../shared/video-references.ts').ReferenceReview>;
     nodeIds: string[];
@@ -69,6 +70,11 @@ export function chargeDetail(snapshot: ChargeSnapshot, models: ModelDescriptor[]
 
 // Carries only the current tool's approval through the write queue and nested workflow calls.
 export const activeCharge = new AsyncLocalStorage<ChargeSnapshot>();
+
+export function withChargeNode<T>(nodeId: string, execute: () => T) {
+  const charge = activeCharge.getStore();
+  return charge?.production ? activeCharge.run({ ...charge, nodeId }, execute) : execute();
+}
 
 export function checkChargeAccount(account: AccountStatus | undefined, workspaceId: string | undefined) {
   const approved = activeCharge.getStore();

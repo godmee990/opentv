@@ -63,6 +63,7 @@ function ProductionMode({ settings, enabled }: { settings: Settings; enabled: bo
     setBusy(true);
     try {
       await save(choice, catalog?.targets ?? []);
+      if (!choice && !catalog) setCatalog(await api.production(projectId, true));
       setError(false);
       select([]);
       setBudget('0');

@@ -3,7 +3,7 @@ import type { ModelDescriptor } from '../../shared/types.ts';
 import { CanvasRevisionConflictError, computeCanvasRevision } from '../projects/store.ts';
 import { chargeDetail, chargeSnapshot, withOriginalSettings, type ChargeSnapshot } from './charge.ts';
 import type { Production } from './production.ts';
-import { storyboardNode } from '../../shared/storyboard-plan.ts';
+import { storyboardNode, storyboardPlan } from '../../shared/storyboard-plan.ts';
 import { parseWorkflowScope } from '../../shared/workflow-scope.ts';
 import type { CanvasDocument } from '../../shared/types.ts';
 import { NodeValidationError } from '../../shared/node-validation.ts';
@@ -31,6 +31,7 @@ export async function agentReview(store: ProjectStore, service: ProviderService,
     if (node.data.providerId && node.data.providerId !== bound.data.providerId) {
       throw new NodeValidationError('Review the selected media provider on the canvas.');
     }
+    if (production && node.data.scriptShots?.length && (node.type === 'director' || node.type === 'script')) continue;
     if (row.state === 'reuse' || (production && node.data.status === 'completed' && !node.data.stale &&
         (node.type === 'editor' || node.type === 'audio' || node.data.outputText))) continue;
     if (row.state === 'blocked' || row.state === 'confirm' && !row.references) {
@@ -50,9 +51,14 @@ export async function checkedRun(store: ProjectStore, service: ProviderService, 
   const canvas = await store.getCanvas(projectId, canvasId);
   const current = await agentReview(store, service, canvas, guard, tool, args);
   if (current.signature !== prior.signature) throw new NodeValidationError('The inputs or destination changed. Review again.');
+  const segments = new Map<string, number>();
+  for (const node of current.nodes) {
+    const plan = storyboardPlan(canvas, node);
+    if (plan?.local && plan.segments.length > 1) segments.set(node.id, plan.segments.length);
+  }
   const referenceReviews = current.description ? confirmRun(current.review,
     { signature: prior.signature, selections: {} }, canvas, current.models, await store.getProject(projectId)).referenceReviews : undefined;
-  return { referenceReviews, nodes: current.nodes };
+  return { referenceReviews, nodes: current.nodes, segments };
 }
 
 export async function authorizeRun(store: ProjectStore, service: ProviderService, production: Production,
@@ -84,9 +90,9 @@ export async function authorizeRun(store: ProjectStore, service: ProviderService
     }
     approved.prepareRun = async actual => {
       if (actual.overrides || actual.autoCreateWorkflow) throw new NodeValidationError('Review the node settings again.');
-      const { nodes, referenceReviews } = await checkedRun(store, service, guard, tool, actual, review);
+      const { nodes, referenceReviews, segments } = await checkedRun(store, service, guard, tool, actual, review);
       if (grant && nodes.length) approved.production = await production.reserve(
-        service, projectId, original.id, nodes, grant);
+        service, projectId, original.id, nodes, grant, segments);
       return { referenceReviews, nodeIds: nodes.map(n => n.id) };
     };
     return approved;

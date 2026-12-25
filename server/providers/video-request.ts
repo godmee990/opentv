@@ -53,7 +53,7 @@ export interface VideoGenerationRequest {
 }
 
 export async function validateVideoRequest(model: ModelDescriptor, provider: ProviderConfig, req: VideoGenerationRequest,
-  edit: boolean, currentKey: () => Promise<string | undefined>): Promise<BeforeVideoDispatch | undefined> {
+  edit: boolean, currentKey: () => Promise<string | undefined>, currentProviders?: () => Promise<ProviderConfig[]>): Promise<BeforeVideoDispatch | undefined> {
   const selfContained = referenceProtocol(model.compatible?.protocol);
   const local = localReferenceRequest(provider, model.id, req.mode, req.references, req.referenceImages?.length);
   if (selfContained || req.referenceReview || (!local && hasReferenceMedia(req.references))) {
@@ -74,7 +74,12 @@ export async function validateVideoRequest(model: ModelDescriptor, provider: Pro
 
   if (!req.referenceReview) return req.beforeDispatch;
   return async (submission, spec) => {
-    if (await currentKey() !== provider.apiKey?.trim()) throw new NodeValidationError('Review the destination again.');
+    if (req.referenceReview?.protocol === 'h3-companion') {
+      const live = (await currentProviders?.())?.find(p => p.id === provider.id);
+      if (!live) throw new NodeValidationError('Review the H3 destination again.');
+      const { checkReferenceReview } = await import('./reference-inputs.ts');
+      checkReferenceReview(model, live, req.referenceImages?.length ?? 0, req.references, req.referenceReview);
+    } else if (await currentKey() !== provider.apiKey?.trim()) throw new NodeValidationError('Review the destination again.');
     await req.beforeDispatch?.(submission, spec);
   };
 }

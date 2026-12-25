@@ -1,3 +1,4 @@
+import { withChargeNode } from '../agents/charge.ts';
 import { diagnoseStoryboard, storyboardDirectory, storyboardRequest } from '../storyboard-diagnostic.ts';
 import { storyboardPlan, storyboardNode, storyboardDirections } from '../../shared/storyboard-plan.ts';
 import { decisionKey, resolveTreatment, resolveSensitiveWriter } from '../../shared/treatment.ts';
@@ -2062,16 +2063,14 @@ export class WorkflowExecutor {
     workflowRevision?: ExecutionRevision,
     trace = new GenerationTrace(this.tracker),
   ): Promise<{ node: CanvasNode; canvas: CanvasDocument; job: WorkflowJob }> {
-    const run = () => trace.run(() => this.executeNode(trace, projectId, canvasId, nodeId, options, workflowRevision));
+    const execute = () => this.executeNode(trace, projectId, canvasId, nodeId, options, workflowRevision);
+    const run = () => withChargeNode(nodeId, () => trace.run(execute));
     if (workflowRevision) return run();
     return this.providers.withWorkflowAccount?.(run) ?? run();
   }
 
   private async executeNode(
-    trace: GenerationTrace,
-    projectId: string,
-    canvasId: string | undefined,
-    nodeId: string,
+    trace: GenerationTrace, projectId: string, canvasId: string | undefined, nodeId: string,
     options: RunNodeOptions = {},
     workflowRevision?: ExecutionRevision,
   ): Promise<{ node: CanvasNode; canvas: CanvasDocument; job: WorkflowJob }> {

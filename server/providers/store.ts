@@ -2925,7 +2925,8 @@ export class ProviderService {
     const videoMode = normalizeVideoMode(req.mode, model.id);
     if (req.audio && videoMode === 'lipsync') assertLipsyncAudioSupport(model, provider);
     const confirmed = confirmedSyncRequest(req, model, provider, () => this.listProviders());
-    const beforeDispatch = await validateVideoRequest(model, provider, { ...req, beforeDispatch: confirmed }, !!edit, () => this.getAgentProviderApiKey(provider));
+    const beforeDispatch = await validateVideoRequest(model, provider, { ...req, beforeDispatch: confirmed }, !!edit,
+      () => this.getAgentProviderApiKey(provider), () => this.listProviders());
     const referenceOnly = videoMode === 'reference-to-video';
     const engine = provider.kind === 'local-video' ? detectLocalVideoEngine(provider) : undefined;
     if (engine && model.id === 'local/minimax-h3-ref2va' && !req.image && !req.referenceImages?.length && !hasReferenceMedia(req.references)) {

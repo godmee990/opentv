@@ -4,7 +4,7 @@ import type { ProductionChoice, ProductionStatus, ProductionTarget } from '../..
 import type { CanvasNode, ModelDescriptor, ProviderConfig } from '../../shared/types.ts';
 import { usesRef2vaCompanion } from '../providers/local-ref2va.ts';
 import type { ProviderService } from '../providers/store.ts';
-import { chargeScope } from './charge.ts';
+import { activeCharge, chargeScope } from './charge.ts';
 
 type Grant = NonNullable<ProductionStatus['active']> & { account: string; routes: ProductionTarget[] };
 type Pause = NonNullable<ProductionStatus['pause']>;
@@ -15,7 +15,7 @@ function target(model: ModelDescriptor, provider: ProviderConfig, account: strin
   const companion = usesRef2vaCompanion(provider, model.id);
   const h3 = companion || (provider.kind === 'local-video' && provider.id === 'local-minimax-h3' &&
     model.id === 'local/minimax-h3-fl2va');
-  if (!provider.enabled || model.available === false || model.providerId !== provider.id ||
+  if (model.providerKind !== provider.kind || !provider.enabled || model.available === false || model.providerId !== provider.id ||
       !['image', 'video'].includes(model.modality)) return;
   const url = URL.parse(provider.baseUrl ?? '');
   if (!url || !['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) return;
@@ -23,7 +23,7 @@ function target(model: ModelDescriptor, provider: ProviderConfig, account: strin
       !provider.apiKey || !['image', 'request', 'second'].includes(model.priceUnit ?? '') ||
       !quoteModelGenerationCostUsd(model))) return;
   const token = createHmac('sha256', secret).update(JSON.stringify([
-    account, provider.id, provider.kind, provider.apiKey?.trim(), url.href, provider.notes, model.id, model.modality,
+    account, provider.id, provider.kind, h3 ? undefined : provider.apiKey?.trim(), url.href, provider.notes, model.id, model.modality,
     model.priceUnit, model.priceUsd, model.priceUsdByResolution, model.compatible?.protocol,
   ])).digest('hex');
   return { token, provider: provider.id, model: model.id, endpoint: url.href, companion };
@@ -33,9 +33,17 @@ export class Production {
   private grants = new Map<string, Grant>();
   private pauses = new Map<string, Pause>();
   private running = new Set<string>();
+  private revisions = new Map<string, number>();
   private uncertain = new Set<string>();
 
-  clear() { this.grants.clear(); }
+  clear() {
+    for (const id of this.grants.keys()) this.pause(id, 'changed');
+    this.grants.clear();
+  }
+
+  approved(id: string) {
+    if (this.pauses.get(id) === 'approval') this.pauses.delete(id);
+  }
   current(id: string) { return this.grants.get(id); }
   pause(id: string, reason: Pause) { this.pauses.set(id, reason); }
 
@@ -61,13 +69,18 @@ export class Production {
   }
 
   async status(service: ProviderService, id: string, choice?: ProductionChoice | null): Promise<ProductionStatus> {
+    const revision = this.revisions.get(id) ?? 0;
+    if (choice !== undefined) this.revisions.set(id, revision + 1);
     if (choice === null) {
       this.grants.delete(id);
       this.pauses.delete(id);
       return { targets: [] };
     }
+    const prior = this.grants.get(id);
     const { account, targets } = await this.catalog(service);
+    if (prior !== this.grants.get(id) || choice && this.revisions.get(id) !== revision + 1) throw new Error('Production authorization changed.');
     if (choice !== undefined) {
+      if (prior) throw new Error('Revoke the active production grant before replacing it.');
       const { budgetUsd, targets: tokens } = choice;
       if (!Number.isFinite(budgetUsd) || budgetUsd < 0 || budgetUsd > 1_000_000 ||
           !Array.isArray(tokens) || !tokens.length || !tokens.every(t => targets.some(item => item.token === t))) {
@@ -93,7 +106,8 @@ export class Production {
     if (grant) return { targets: grant.targets, budgetUsd: grant.budgetUsd, reservedUsd: grant.reservedUsd };
   }
 
-  async reserve(service: ProviderService, id: string, canvas: string, nodes: CanvasNode[], grant: Grant) {
+  async reserve(service: ProviderService, id: string, canvas: string, nodes: CanvasNode[], grant: Grant,
+    segments = new Map<string, number>()) {
     const { account, targets, models } = await this.catalog(service);
     if (!grant || grant !== this.grants.get(id) || account !== grant.account) this.stop(id, 'changed');
     if (this.running.has(id)) this.stop(id, 'busy');
@@ -116,23 +130,26 @@ export class Production {
       });
       if (cost === undefined || (!cost && model.providerKind !== 'local-video')) this.stop(id, 'budget');
       total += cost * batches;
-      allocations.push({ key, route, cost, remaining: batches });
+      allocations.push({ key, route, cost, remaining: model.providerKind === 'local-video' ? segments.get(node.id) ?? batches : batches });
     }
-    const reserved = Math.ceil((grant.reservedUsd + total) * 1e6 - 1e-7) / 1e6;
+    const reserved = Math.round((grant.reservedUsd + total) * 1e6) / 1e6;
     if (!Number.isFinite(reserved) || reserved > grant.budgetUsd) this.stop(id, 'budget');
     grant.reservedUsd = reserved;
     this.running.add(id);
     this.pauses.delete(id);
+    let closed = false;
     const check = async () => {
       const current = chargeScope(await service.getAccountStatus());
-      if (grant !== this.grants.get(id) || account !== current) this.stop(id, 'changed');
+      if (closed || grant !== this.grants.get(id) || account !== current) this.stop(id, 'changed');
     };
     return {
       check,
       dispatch: async (model: ModelDescriptor, provider: ProviderConfig, request: Dispatch) => {
         await check();
         const actual = target(model, provider, account);
-        const part = allocations.find(a => a.remaining && a.route.token === actual?.token);
+        const nodeId = activeCharge.getStore()?.nodeId;
+        const key = JSON.stringify([id, canvas, nodeId]);
+        const part = allocations.find(a => a.key === key && a.remaining && a.route.token === actual?.token);
         if (!part || request.hasInputs && !part.route.companion) this.stop(id, 'scope');
         const cost = model.providerKind === 'local-video' ? 0 : quoteModelGenerationCostUsd(model, {
           durationSec: request.duration, resolution: request.resolution, count: request.count,
@@ -142,8 +159,15 @@ export class Production {
         this.uncertain.add(part.key);
       },
       finish: (completed: string[]) => {
+        if (closed) return;
+        closed = true;
         this.running.delete(id);
-        for (const nodeId of completed) this.uncertain.delete(JSON.stringify([id, canvas, nodeId]));
+        const unused = allocations.reduce((sum, a) => sum + a.remaining * a.cost, 0);
+        grant.reservedUsd = Math.max(0, Math.round((grant.reservedUsd - unused) * 1e6) / 1e6);
+        for (const nodeId of completed) {
+          const key = JSON.stringify([id, canvas, nodeId]);
+          if (allocations.some(a => a.key === key)) this.uncertain.delete(key);
+        }
         if (allocations.some(a => this.uncertain.has(a.key))) this.pause(id, 'uncertain');
       },
     };

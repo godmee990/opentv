@@ -1,3 +1,5 @@
+import { createServer } from './fixtures/server.ts';
+import { manageOpenDesignFixture } from './opendesign-fixture.ts';
 import { Production } from '../server/agents/production.ts';
 import { authorizeRun } from '../server/agents/run-approval.ts';
 import { TurnGuard } from '../server/agents/turn-guard.ts';
@@ -13,7 +15,7 @@ import { ProviderService, createWorkflowProviderAdapter } from '../server/provid
 import { checkReferenceReview } from '../server/providers/reference-inputs.ts';
 import { WorkflowExecutor } from '../server/workflows/executor.ts';
 import { confirmRun, reviewRun } from '../server/workflows/run-review.ts';
-import { VALID_MP4_BUFFER, VALID_PNG_BUFFER } from './fixtures/media.ts';
+import { VALID_MP4_BUFFER, VALID_PNG_BUFFER, VALID_WAV_BUFFER } from './fixtures/media.ts';
 
 const provider = { id: 'local-minimax-h3', kind: 'local-video' as const, name: 'H3', enabled: true,
   baseUrl: 'https://bridge.example.test', notes: 'engine=comfyui;ref2va=companion' };
@@ -126,12 +128,114 @@ test('batch reservation is atomic, project-bound and invalidated by account chan
   assert.equal(success.length, 1);
   const lease = success[0].value;
   assert.equal(production.summary('a').active?.reservedUsd, 0.75);
-  await assert.rejects(lease.dispatch(m, { ...p, apiKey: 'wrong' }, {}), /scope/);
-  await assert.rejects(lease.dispatch(m, { ...p, apiKey: 'private-test-key' }, { hasInputs: true }), /scope/);
+  const charge = { tool: 'opentv_run_node', scope: null, canvasId: 'c', nodes: [], nodeId: image.id };
+  const actual = { ...p, apiKey: 'private-test-key' };
+  await activeCharge.run(charge, async () => {
+    await assert.rejects(lease.dispatch(m, { ...p, apiKey: 'wrong' }, {}), /scope/);
+    await assert.rejects(lease.dispatch(m, actual, { hasInputs: true }), /scope/);
+  });
   lease.finish([]);
-  await assert.rejects(reserve(), /budget/);
+  assert.equal(production.summary('a').active?.reservedUsd, 0);
+  const next = await reserve();
+  await activeCharge.run(charge, async () => {
+    for (let index = 0; index < 3; index++) await next.dispatch(m, actual, {});
+    await assert.rejects(next.dispatch(m, actual, {}), /scope/);
+  });
+  next.finish([]);
+  await assert.rejects(reserve(), /uncertain/);
+  await assert.rejects(production.reserve(service, 'a', 'c', [{ ...image, id: 'other' }], grant), /budget/);
+  await assert.rejects(production.status(service, 'a', choice), /Revoke/);
   await production.status(service, 'a', null);
-  await assert.rejects(lease.check(), /changed/);
+  await assert.rejects(next.check(), /changed/);
   userId = 'two';
   await assert.rejects(production.status(service, 'a', choice));
+});
+
+test('storyboard inherits all three media kinds and invalidates approval on an endpoint edit', async t => {
+  const { store, service, ids, models, current, node } = await fixture(t);
+  const video = await store.saveAssetBuffer(ids[0], { filename: 'clip.mp4', kind: 'video', buffer: VALID_MP4_BUFFER, role: 'reference' });
+  const audio = await store.saveAssetBuffer(ids[0], { filename: 'sound.wav', kind: 'audio', buffer: VALID_WAV_BUFFER, role: 'reference' });
+  const { node: director } = await store.addNode(...ids, { type: 'director', data: {
+    scriptShots: [{ id: 'one', index: 1, title: 'shot', scene: 'shore', visualPrompt: 'ocean', durationSec: 5, videoNodeId: node.id }],
+    inputAssets: [video, audio],
+  } });
+  await store.updateCanvas(...ids, { edges: [{ id: 'photo', source: current.nodes[0].id, target: director.id }] });
+  const canvas = await store.getCanvas(...ids);
+  const review = () => reviewRun(store, ...ids, { nodeIds: [node.id] }, canvas.revision!, models, () => true, service);
+  const first = await review();
+  const ref = first.rows[0].references!;
+  assert.deepEqual([ref.images, ref.videos, ref.audio], [1, 1, 1]);
+  await service.upsertProvider({ ...provider, baseUrl: 'https://changed.test' });
+  assert.notEqual((await review()).signature, first.signature);
+});
+
+test('native continue runs a reviewed workflow through the H3 adapter once without a selected node or execution scope', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'production-agent-'));
+  const env = manageOpenDesignFixture(t, home);
+  env.setEnvironment({ HOME: home, USERPROFILE: home, TMP: home, TEMP: home, OPENTV_HOME: home,
+    OPENTV_PROJECTS_DIR: home, OPENTV_TELEMETRY: '0', OPENTV_PI_AGENT: '0' });
+  const server = await createServer({ projectsDir: home, configPath: join(home, 'config.json'), templatesPath: join(home, 'templates.json'),
+    enableWatcher: false, writeRuntimeState: false });
+  env.trackStudio(server);
+  const { store, providers, agentRuntime } = server;
+  await providers.upsertProvider({ id: 'opendesign-account', enabled: false });
+  await providers.upsertProvider(provider);
+  const models = await providers.listModels({ providerId: provider.id });
+  t.mock.method(providers, 'listModels', async () => models);
+  t.mock.method(providers, 'listProviders', async () => [provider]);
+  t.mock.method(providers, 'getAccountStatus', async () => ({ signedIn: false, mode: 'byok' }));
+  const { project, canvas } = await store.createProject({ name: 'Auto' });
+  const ids = [project.id, canvas.id] as const;
+  const image = await store.saveAssetBuffer(project.id, { filename: 'hero.png', kind: 'image', buffer: VALID_PNG_BUFFER, role: 'reference' });
+  const { node } = await store.addNode(...ids, { type: 'video', data: { model, mode: 'reference-to-video', inputAssets: [image],
+    providerId: provider.id, prompt: 'Waves', videoTreatment: 'normal' } });
+  const session = await agentRuntime.createSession(project.id, { agentId: 'opentv-native', modelId: 'test', mode: 'auto', permissionMode: 'auto' });
+  const { targets } = await agentRuntime.production.catalog(providers);
+  let turns = 0, submissions = 0;
+  let manual = true;
+  let expiredId: string | undefined;
+  const unsubscribe = agentRuntime.subscribeSession(project.id, session.id, value => {
+    if (value.approvals?.length) expiredId = value.approvals[0].id;
+  });
+  t.after(unsubscribe);
+  const timer = globalThis.setTimeout;
+  const clock = t.mock.method(globalThis, 'setTimeout', (cb: () => void, ms: number, ...args: unknown[]) =>
+    timer(cb, ms === 120_000 ? 100 : ms, ...args));
+  t.mock.method(providers, 'generateText', async () => {
+    if (++turns % 2 === 0) return { modelId: 'test', content: 'done', toolCalls: [] };
+    return { modelId: 'test', content: '', toolCalls: [{ id: 'run-' + turns, type: 'function',
+      function: { name: manual ? 'run_node' : 'run_workflow', arguments: JSON.stringify(manual ? { nodeId: node.id } : { all: true }) } }] };
+  });
+  t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+    const url = String(input);
+    assert.ok(url.startsWith('http://127.0.0.1:8199/api/ref2va'));
+    if (url.endsWith('/ref2va')) return Response.json({ origin: provider.baseUrl });
+    if (url.endsWith('.mp4')) return new Response(VALID_MP4_BUFFER, { headers: { 'content-type': 'video/mp4' } });
+    assert.equal(init?.method, 'POST');
+    submissions++;
+    return Response.json({ id: url.split('/').at(-1), prompt_id: 'offline' });
+  });
+  const send = () => server.app.request('/api/projects/' + project.id + '/agent/sessions/' + session.id + '/messages?wait=1', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: '继续', canvasId: canvas.id }),
+  });
+  assert.equal((await send()).status, 200);
+  clock.mock.restore();
+  assert.ok(expiredId);
+  assert.equal(agentRuntime.production.summary(project.id).pause, 'approval');
+  assert.equal(submissions, 0);
+  assert.equal(await agentRuntime.approveAction(project.id, session.id, expiredId, 'approve'), null);
+  await agentRuntime.production.status(providers, project.id, { budgetUsd: 0, targets: [targets.find(t => t.model === model)!.token] });
+  manual = false;
+  turns = 0;
+  for (let i = 0; i < 3; i++) {
+    if (i === 2) {
+      await store.addNode(...ids, { type: 'video', data: { ...node.data, prompt: 'Next shot', status: 'error' } });
+    }
+    const response = await send();
+    const result = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(result));
+    assert.equal(submissions, i === 2 ? 2 : 1, JSON.stringify(result.session.messages.slice(-3)));
+    const output = (await store.getCanvas(...ids)).nodes.find(n => n.id === node.id)!;
+    assert.equal(output.data.takeHistory?.length, 1);
+  }
 });

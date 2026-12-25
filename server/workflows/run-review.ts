@@ -33,6 +33,8 @@ export async function captureRunInputs(store: ProjectStore, project: ProjectMeta
   model?: ModelDescriptor) {
   const { status, stale, staleSince, staleReason, errorMessage, errorCode, takeHistory, activeTakeIndex,
     lastJobId, lastCostUsd, lastDurationMs, outputAssets, outputText, ...inputs } = node.data;
+  delete inputs.decisionKey;
+  delete inputs.videoDecision;
   delete inputs.rejectedImage;
   delete inputs.batchWarning;
   const incoming = canvas.edges.filter(edge => edge.target === node.id).map(edge => {
