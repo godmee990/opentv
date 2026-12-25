@@ -31,3 +31,34 @@ test('missing proof, absent shots, mismatched events and bad timing identify the
     [{ ...valid, shots: [{ ...shot, durationSec: 20 }] }, /第 1 镜.*时长/],
   ] as const) assert.throws(() => parse(value), error => expected.test(formatUserError(error, 'zh-CN')));
 });
+
+const timed = '**【场景1：晨，3秒】**\r\n\r\n列车到站。\r\n司机：“早！”\r\n\r\n## **【场景2：午，12秒】**\r\n灯灭。\r\n【场景3：夜，15秒】\r\n雨停。';
+const staged = [3, 12, 15].map((durationSec, i) => ({
+  sourceIndex: i + 1, scene: '站台', camera: '推近', visualPrompt: '<Picture 1>', durationSec,
+}));
+const bind = (shots: unknown[], source = timed) =>
+  parseShotsFromLlm(JSON.stringify({ plotPreserved: true, shots }), 'Shot', source, 'stop', true);
+
+test('timed shots bind exact original paragraphs and dialogue without provider transcription', () => {
+  const result = bind(staged);
+  assert.equal(result.totalDurationSec, 30);
+  assert.deepEqual(result.shots.map(s => s.storyEvent), ['列车到站。\r\n司机：“早！”', '灯灭。', '雨停。']);
+  assert.equal(result.shots[0].dialogue, '司机：“早！”');
+  assert.equal(result.shots[0].camera, '推近');
+  assert.equal(result.shots[0].visualPrompt, '<Picture 1>');
+});
+
+test('conflicting source identity, prose, timing, refusals and malformed blocks fail closed', () => {
+  for (const override of [{ sourceIndex: 2 }, { sourceIndex: undefined }, { index: 3 },
+    { storyEvent: '列车离站' }, { durationSec: 4 }, { dialogue: '晚！' }, { refused: true }]) {
+    assert.throws(() => bind([{ ...staged[0], ...override }, ...staged.slice(1)]));
+  }
+  assert.throws(() => bind(staged.slice(1)));
+  for (const bad of ['场景1', '场景4', '场景二']) assert.throws(() => bind(staged, timed.replace('场景2', bad)));
+  assert.throws(() => bind(staged, timed + '\n总时长31秒'));
+});
+
+test('untimed events recover original punctuation but do not accept changed words', () => {
+  assert.equal(bind([{ ...shot, storyEvent: '车来, 雨停!' }], '车来，雨停！').shots[0].storyEvent, '车来，雨停！');
+  assert.throws(() => bind([{ ...shot, storyEvent: '车走, 雨停!' }], '车来，雨停！'));
+});

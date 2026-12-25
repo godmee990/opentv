@@ -165,3 +165,42 @@ test('raw text capture is private, scoped to one writer run and off by default',
   assert.deepEqual((await readdir(dir)).filter(file => !file.endsWith('.json')), ['storyboard-capture.raw.txt']);
   assert.doesNotMatch(await readFile(join(dir, 'storyboard-capture.json'), 'utf8'), /private|malformed/);
 });
+
+test('writer timeout and cancellation settle a stalled body even if the transport ignores abort', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'writer-timeout-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  for (const jobId of ['timeout', 'cancelled']) {
+    const parent = new AbortController();
+    let aborted = false;
+    const pending = diagnoseStoryboard(dir, { ...context, jobId }, async (signal: AbortSignal) => {
+      signal.addEventListener('abort', () => { aborted = true; });
+      if (jobId === 'cancelled') parent.abort();
+      return new Promise(() => {});
+    }, parent.signal, 30);
+    await assert.rejects(pending, { name: jobId === 'timeout' ? 'TimeoutError' : 'AbortError' });
+    assert.equal(aborted, true);
+    assert.equal(JSON.parse(await readFile(join(dir, 'storyboard-' + jobId + '.json'), 'utf8')).cause, jobId);
+  }
+});
+
+test('a restarted writer reports interruption and retains prior shots', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'writer-restart-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const store = new ProjectStore(root);
+  const { project, canvas } = await store.createProject({ name: 'Fixture' });
+  const ids = [project.id, canvas.id] as const;
+  const unexpected = async () => { throw Error('Unexpected generation'); };
+  const executor = new WorkflowExecutor(store, {
+    generateImage: unexpected, generateVideo: unexpected, generateAudio: unexpected, generateText: unexpected,
+  });
+  for (const type of ['script', 'director'] as const) {
+    await store.addNode(...ids, { type, id: type, data: { prompt: 'Brief' } });
+    await store.updateNode(...ids, type, { data: { status: 'running', lastJobId: type, outputText: 'Prior' } });
+  }
+  const repaired = await executor.reconcileCanvasExecutionState(await store.getCanvas(...ids));
+  for (const node of repaired.nodes) {
+    assert.equal(node.data.status, 'error');
+    assert.match(node.data.errorMessage ?? '', /interrupted/);
+    assert.equal(node.data.outputText, 'Prior');
+  }
+});
