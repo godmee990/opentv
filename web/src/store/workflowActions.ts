@@ -1,3 +1,5 @@
+import { independentStoryboard, pendingStoryboardNodes } from '@shared/independent-storyboard';
+import { storyboardPlan } from '@shared/storyboard-plan';
 import { referenceProtocol } from '@shared/video-references';
 import { findDownstreamNodeIds, getDirectorBranches, getStaleNodeIds } from '@shared/canvas-graph';
 import { getTranslations } from '../i18n';
@@ -29,6 +31,8 @@ export interface WorkflowActionContext {
   workspaceFailure: (code: string | undefined, message: string) => string | undefined;
 }
 
+const building = new WeakSet<WorkflowActionContext>();
+
 export async function runNode(
   ctx: WorkflowActionContext,
   nodeId: string,
@@ -53,6 +57,31 @@ export async function runNode(
   const { activeProjectId, activeCanvasId, canvases, locale, accountStatus, providers, models, bootstrapped } = get();
   if (!activeProjectId || !activeCanvasId) return;
   const currentCanvas = canvases[canvasKey(activeProjectId, activeCanvasId)];
+  const selected = currentCanvas?.nodes.find(n => n.id === nodeId);
+  const plan = selected && storyboardPlan(currentCanvas, selected);
+  const source = plan?.mode === 'independent' ? plan.sources[0] :
+    selected?.data.storyboardMode === 'independent' && selected.data.scriptShots?.length ? selected : undefined;
+  if (source) {
+    if (building.has(ctx)) return;
+    building.add(ctx);
+    try {
+      const graph = independentStoryboard(currentCanvas, source.id, plan ? selected : undefined);
+      const nodeIds = [...graph.videoIds, graph.editorId];
+      if (graph.canvas.nodes.some(n => (source.id === n.id || nodeIds.includes(n.id)) &&
+          (n.data.status === 'running' || n.data.status === 'queued'))) return;
+      get().pushHistorySnapshot();
+      const key = canvasKey(activeProjectId, activeCanvasId);
+      const next = { ...graph.canvas, updatedAt: new Date().toISOString() };
+      set({ canvases: { ...canvases, [key]: next } });
+      await get().saveCanvas(activeProjectId, activeCanvasId, true);
+      if (stillOnCanvas(next) && !hasUnsavedChanges(key)) await get().runWorkflow({ nodeIds });
+    } catch (error) {
+      get().pushToast(formatUserError(error, locale), 'error');
+    } finally {
+      building.delete(ctx);
+    }
+    return;
+  }
   const {
     applyNodeOverrides, validateCanvasNodeInputs, needsProviderSetupForNode, setupProvider, reviewRow, reviewBeforeRun,
     confirmLipSync, confirmImageMasks, confirmVideoSettings, evaluateNodesForRun,
@@ -389,6 +418,14 @@ export async function runWorkflow(
   } catch {
     get().pushToast(get().locale === 'zh-CN' ? '请先选择要运行的节点。' : 'Select nodes to run.', 'warning');
     return;
+  }
+  if ('nodeIds' in scope) {
+    try {
+      scope = { nodeIds: pendingStoryboardNodes(canvas, scope.nodeIds) };
+    } catch (error) {
+      get().pushToast(formatUserError(error, locale), 'error');
+      return;
+    }
   }
   const nodeIds = 'nodeIds' in scope ? scope.nodeIds : undefined;
   const project = get().getActiveProject();
@@ -744,6 +781,11 @@ function confirmOtherBranches(state: AppState, canvas: CanvasDocument, ids: stri
 
 export async function runExpandedWorkflow(ctx: WorkflowActionContext, canvas: CanvasDocument, nodeId?: string) {
   const state = ctx.store.getState();
+  const source = canvas.nodes.find(n => n.id === nodeId);
+  if (source && (storyboardPlan(canvas, source)?.mode === 'independent' ||
+      source.data.storyboardMode === 'independent' && source.data.scriptShots?.length)) {
+    return state.runNode(source.id);
+  }
   const ids = nodeId === undefined ? getStaleNodeIds(canvas.nodes) : findDownstreamNodeIds(canvas.edges, [nodeId]);
   if (nodeId === undefined && !ids.length) {
     state.pushToast(getTranslations(state.locale).app.noStaleNodes, 'info');

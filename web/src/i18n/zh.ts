@@ -103,7 +103,7 @@ export const zh = {
   },
   localMediaLabel: '本地',
   review: { captions: '字幕', version: '版本', download: '下载' },
-  videoTreatment: { importSource: '原文导入新脚本（不用 AI）', sourceDraft: '原文分镜 · 本地草稿', h3Preview: 'H3 输入预览', h3Frame: 'FL2VA · 仅用分镜作首帧', h3References: 'Ref2VA · 分镜 + 角色', preview: '六段提示词预览', renderMode: '生成模式', whole: '整片生成', perShot: '逐镜生成', inherited: '继承·敏感', resolved: '自动·敏感', writer: '分镜编剧', assistant: '优化与翻译', fast: '创建静音视频 · 480p 快速', timing: '计划 / 提交 / 原片 / 剪辑', scriptLabel: '分镜表现方式', auto: '自动', label: '视频表现方式', normal: '正常', sensitive: '敏感' },
+  videoTreatment: { importSource: '原文导入新脚本（不用 AI）', sourceDraft: '原文分镜 · 本地草稿', h3Preview: 'H3 输入预览', h3Frame: 'FL2VA · 仅用分镜作首帧', h3References: 'Ref2VA · 分镜 + 角色', preview: '六段提示词预览', renderMode: '生成模式', whole: '整片生成', perShot: '逐镜生成', independent: '独立分镜生成', runIndependent: '生成独立分镜并合成', inherited: '继承·敏感', resolved: '自动·敏感', writer: '分镜编剧', assistant: '优化与翻译', fast: '创建静音视频 · 480p 快速', timing: '计划 / 提交 / 原片 / 剪辑', scriptLabel: '分镜表现方式', auto: '自动', label: '视频表现方式', normal: '正常', sensitive: '敏感' },
   exportTask: zhExportTask, editorSave: zhEditorSave, stageActors: zhStageActors,
   editorCaptions: { applyAll: '应用到全部字幕', burnHint: '合成 MP4 时将字幕烧录到画面并生成 .srt 字幕文件' },
   production: {

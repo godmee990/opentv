@@ -53,9 +53,9 @@ import {
   computeQuickSpawnPosition,
   findDownstreamNodeIds,
   getDefaultNodeDimensions,
-  getDirectorBranches,
   getStaleNodeIds,
 } from '@shared/canvas-graph';
+import { storyboardBranches } from '@shared/independent-storyboard';
 import {
   canConnectPorts,
   canNodesConnect,
@@ -1945,7 +1945,7 @@ const CanvasInner: React.FC = () => {
   }, [dockAnchor.needsRoom, selectedHeight, viewport]);
 
   const directorBranches = useMemo(
-    () => getDirectorBranches(canvasNodes, canvasEdges),
+    () => storyboardBranches(canvasNodes, canvasEdges),
     [canvasNodes, canvasEdges],
   );
 

@@ -5,9 +5,11 @@ import { Button } from 'open-design-ui/button';
 import type { AssetRef, CanvasNode, CanvasNodeData } from '@shared/types';
 import { api } from '@/api/client';
 import { useAppStore } from '@/store/useAppStore';
+import { useI18n } from '@/store/useI18n';
 import { NodeFrame } from './NodeFrame';
 
 export const DirectorNode: React.FC<NodeProps> = ({ id, data, selected }) => {
+  const copy = useI18n().videoTreatment;
   const nodeData = data as CanvasNodeData;
   const locale = useAppStore((s) => s.locale);
   const activeProjectId = useAppStore((s) => s.activeProjectId);
@@ -142,7 +144,7 @@ export const DirectorNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           onClick={() => void runNode(id, { autoCreateWorkflow: nodeData.autoCreateWorkflow !== false })}
           style={{ flex: '1 1 0', height: 32, fontSize: 'var(--od-text-sm)' }}
         >
-          <span>{isZh ? '拆解分镜工作流' : 'Build Workflow'}</span>
+          <span>{shotCount && nodeData.storyboardMode === 'independent' ? copy.runIndependent : isZh ? '拆解分镜工作流' : 'Build Workflow'}</span>
         </Button>
 
         <Button

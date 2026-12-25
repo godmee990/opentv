@@ -73,10 +73,14 @@ export function VideoTreatmentSelect({ node, disabled, treatment }: { treatment:
   return <>
     {(script || (plan?.local && plan.mode !== 'bound')) && <select className="otv-chip" data-testid="storyboard-mode"
       aria-label={copy.renderMode} disabled={disabled} value={plan?.mode ?? node.data.storyboardMode ?? 'whole'}
-      onChange={e => updateNode(node.id, { storyboardMode: e.target.value === 'per-shot' ? 'per-shot' : 'whole' })}>
+      onChange={e => updateNode(node.id, { storyboardMode: e.target.value === 'independent' ? 'independent' : e.target.value === 'per-shot' ? 'per-shot' : 'whole' })}>
       <option value="whole">{copy.whole}</option>
       <option value="per-shot">{copy.perShot}</option>
+      <option value="independent">{copy.independent}</option>
     </select>}
+    {(plan?.mode === 'independent' || (script && node.data.storyboardMode === 'independent' && !!node.data.scriptShots?.length)) &&
+      <Button type="button" size="xs" variant="primary" data-testid="independent-run" disabled={disabled}
+        onClick={() => void useAppStore.getState().runNode(node.id)}>{copy.runIndependent}</Button>}
     {plan && <span data-testid="storyboard-spec">{plan.error ?? [plan.durationSec + 's', plan.video.data.model,
       plan.segments.map(s => s.durationSec + 's').join(' + ')].join(' · ')}</span>}
     {opening && <select className="otv-chip" data-testid="h3-opening" aria-label={copy.h3Preview}

@@ -121,7 +121,9 @@ export const ScriptNode: React.FC<NodeProps> = ({ id, data, selected }) => {
     >
       {shots.length > 0 ? (
         <div className="nodrag nowheel" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--od-space-6)', maxHeight: 224, overflowY: 'auto' }}>
-          {!hasVideo && shots.every(shot => !shot.videoNodeId) && (
+          {nodeData.storyboardMode === 'independent' ?
+            <Button type="button" size="xs" disabled={nodeData.status === 'running' || nodeData.status === 'queued'}
+              onClick={() => void runNode(id)}>{copy.runIndependent}</Button> : !hasVideo && shots.every(shot => !shot.videoNodeId) && (
             <Button type="button" size="xs" disabled={nodeData.status === 'running' || nodeData.status === 'queued'} onClick={createVideos}>{copy.fast}</Button>
           )}
           {shots.map((shot) => (
