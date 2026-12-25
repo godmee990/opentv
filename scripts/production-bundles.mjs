@@ -11,21 +11,28 @@ export const previousModules = {
   'web/dist/assets/media-refs-aNk89gor.js': 'cef07bc5eb61d60454fc32bd515b47971674c1ed992440b7102683d6b7905479',
 };
 export const labRevision = '3edabeaa47cd04b3de33ad75fee0efab7a6fe48f';
-export const integrationBase = '29749619ec68ae6bc343e11c3064da0e8164f986';
-export const targetTree = '3bfd4257c2e21d143c1eba61923a6f9d4ce19b53d52822735995fd55e040b5d3';
-export const originalFiles = '660d0d1136f0bfcd812c7b07b6aca8ee7bb07d72f2e19731367979ba047e98d5';
-export const productionServer = '7f3ffd1e5618505baf06620fe6c3272081cd67ae300bea0081b9fbbf9609d73a';
-export const productionWeb = '3d0b830624dfe690fd52b1bc0b0fe1c629faf878421d5d2aa7b133bbfe1cf476';
+export const integrationBase = '969b45ba89219ba5d49e12c71e67332e00244b86';
+export const targetTree = '6799fe4246396a57b25a5deef43df01f9cb4a3e03cbc98fbe3f062d1f19dca4a';
+export const originalFiles = '65c3b69a709381687adad586cd6ab5859f78def41fd1acec608ca75081c9f209';
+export const productionServer = 'c9aec1ecbc6acf2ea3caaad10ce0b654554dd568f668af1545525bb55da54463';
+export const productionWeb = '8a48ef1350bfddeefc901f33d32a5010521cd610f155338837c203cc812272eb';
+export const storyboardServer = '7f3ffd1e5618505baf06620fe6c3272081cd67ae300bea0081b9fbbf9609d73a';
+export const storyboardWeb = '3d0b830624dfe690fd52b1bc0b0fe1c629faf878421d5d2aa7b133bbfe1cf476';
 export const openingServer = '1e9759f873da1d1bd3d65fd9109ec6e77d962b04cb1d92abac41ccbef408500e';
 export const openingWeb = '036493ebe8bb2344e90351354dc2dc4d75795d9575e2b33f93028b1dda620366';
 export const labServer = '5c3487e6127733f61259a3a553a370324b1bd1ba110a7eeba347906fc3fb7f9d';
 export const labWeb = 'c6090490306b50c7dc3a22980ceb4da04aa3dc189ee3b66623c07a047510111f';
 export const h3Server = '68f95488cfbd400e87ccd7870886914cd57f88c0addc3ce734627f4d18ef7bef';
 export const h3Web = '24425c6fdf3a94ea8fdf397e8a795e78e1cb99a546b5e711c605c0178131e9a9';
-export const promptModules = {
+export const storyboardModules = {
   'chunks/chunk-K6RVSNCE.mjs': '69fa5373584e8d00e64682cd510662251b4b08a8e371b68ac3ffd03a9bc28ff7',
   'chunks/chunk-V4VFP547.mjs': '0e86cdec3bacf69c65dc26bc99b3edb3d7ba5ceb5b67ea5d3f7f6c3a1c91afde',
   'web/dist/assets/media-refs-BX6mP_X6.js': '1cb4b7914b3e629983703b9645ea7b0885a7361d60d24846c5f169e0f3815123'
+};
+export const promptModules = {
+  'chunks/chunk-K6RVSNCE.mjs': '69fa5373584e8d00e64682cd510662251b4b08a8e371b68ac3ffd03a9bc28ff7',
+  'chunks/chunk-V4VFP547.mjs': '0e86cdec3bacf69c65dc26bc99b3edb3d7ba5ceb5b67ea5d3f7f6c3a1c91afde',
+  'web/dist/assets/media-refs-DJQaYH4q.js': '0c6204264b734079ec9793971d428ea506c99f32cf7070fe7d61de925ad2b66f'
 };
 export const openingModules = {
   'chunks/chunk-K6RVSNCE.mjs': '69fa5373584e8d00e64682cd510662251b4b08a8e371b68ac3ffd03a9bc28ff7',

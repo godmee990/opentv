@@ -8,7 +8,7 @@ import { existsSync, statSync, mkdirSync, readFileSync, renameSync, writeFileSyn
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import ts from 'typescript';
-import { openingServer, openingWeb, openingModules, labModules, labServer, labWeb, integrationBase, h3Server, h3Web, previousServer, previousModules, productionServer, productionWeb, promptChanges, promptModules } from './production-bundles.mjs';
+import { openingServer, openingWeb, openingModules, labModules, labServer, labWeb, integrationBase, h3Server, h3Web, previousServer, previousModules, productionServer, productionWeb, promptChanges, promptModules, storyboardServer, storyboardWeb, storyboardModules } from './production-bundles.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const desktop = 'E:/Apps/OpenTV';
@@ -115,16 +115,21 @@ export function patchBundle(input, file, prompts, fingerprint) {
 export function plan() {
   const sidecar = join(installed, 'app-server');
   const server = hash(readFileSync(join(sidecar, 'server/index.mjs')));
-  const web = new Map([
-    [productionServer, productionWeb], [openingServer, openingWeb], [labServer, labWeb], [h3Server, h3Web],
-    [previousServer, '876821c0e9c3757a62896b68c95034ec7b016b723757f648b56129c6dcb1f857'],
+  const bundle = new Map([
+    [productionServer, [productionWeb, promptModules]],
+    [storyboardServer, [storyboardWeb, storyboardModules]],
+    [openingServer, [openingWeb, openingModules]],
+    [labServer, [labWeb, labModules]],
+    [h3Server, [h3Web, labModules]],
+    [previousServer, ['876821c0e9c3757a62896b68c95034ec7b016b723757f648b56129c6dcb1f857', previousModules]],
   ]).get(server);
-  if (web) {
+  if (bundle) {
+    const [web, modules] = bundle;
     if (hash(readFileSync(join(installed, 'app.asar'))) !== '1949f4a539534b1035388cea65baa66bd04ba9a3d350e1b746a02bfd7f5c3155' ||
         hash(readFileSync(join(sidecar, 'web/dist/index.html'))) !== web) {
       throw Error('Unrecognized production desktop');
     }
-    return promptChanges(sidecar, compileSources(integrationBase), server === previousServer ? previousModules : server === productionServer ? promptModules : server === openingServer ? openingModules : labModules).filter(c => c.before !== c.after);
+    return promptChanges(sidecar, compileSources(integrationBase), modules).filter(c => c.before !== c.after);
   }
   const prompts = compileSources(integrationBase);
   const changes = Object.entries(bundles).map(([file, fingerprint]) => {
