@@ -10,14 +10,22 @@ export const previousModules = {
   'chunks/chunk-WMKEGLMM.mjs': '2ec575250a8cf06fe74cea8648c9ddae8f392753331089bfc7937d772274f20d',
   'web/dist/assets/media-refs-aNk89gor.js': 'cef07bc5eb61d60454fc32bd515b47971674c1ed992440b7102683d6b7905479',
 };
-export const integrationBase = '3edabeaa47cd04b3de33ad75fee0efab7a6fe48f';
-export const targetTree = '1e8b6f10d1bacaf9a45af10dab8be6af4b0ffc518e942f60961a09a2dd711a03';
-export const originalFiles = 'a71c1bafc003642b0bcf55f09c871f3512f365ebac538425072f9c1d0a5c3e27';
-export const productionServer = '5c3487e6127733f61259a3a553a370324b1bd1ba110a7eeba347906fc3fb7f9d';
-export const productionWeb = 'c6090490306b50c7dc3a22980ceb4da04aa3dc189ee3b66623c07a047510111f';
+export const labRevision = '3edabeaa47cd04b3de33ad75fee0efab7a6fe48f';
+export const integrationBase = '1ed8cc18db6b4488162130836cd9979c9c41a12a';
+export const targetTree = 'c3a34b41d645e3f0c8662eb84606795444b2e333deb636befed98c7f7a71816e';
+export const originalFiles = '9794a5f5e0aeb76f2345e6237052691759966fb4b4714fbdb4388cb0a42ba0e2';
+export const productionServer = '1e9759f873da1d1bd3d65fd9109ec6e77d962b04cb1d92abac41ccbef408500e';
+export const productionWeb = '036493ebe8bb2344e90351354dc2dc4d75795d9575e2b33f93028b1dda620366';
+export const labServer = '5c3487e6127733f61259a3a553a370324b1bd1ba110a7eeba347906fc3fb7f9d';
+export const labWeb = 'c6090490306b50c7dc3a22980ceb4da04aa3dc189ee3b66623c07a047510111f';
 export const h3Server = '68f95488cfbd400e87ccd7870886914cd57f88c0addc3ce734627f4d18ef7bef';
 export const h3Web = '24425c6fdf3a94ea8fdf397e8a795e78e1cb99a546b5e711c605c0178131e9a9';
 export const promptModules = {
+  'chunks/chunk-K6RVSNCE.mjs': '69fa5373584e8d00e64682cd510662251b4b08a8e371b68ac3ffd03a9bc28ff7',
+  'chunks/chunk-V4VFP547.mjs': '0e86cdec3bacf69c65dc26bc99b3edb3d7ba5ceb5b67ea5d3f7f6c3a1c91afde',
+  'web/dist/assets/media-refs-6TmFKxT8.js': '391dad252534c7014a5e6992d4ecc33f66f24d24f51462ca9d61e78a5b6835fe'
+};
+export const labModules = {
   'chunks/chunk-OF6MXU4F.mjs': '80c045412797a06f11199d645b65b12fae227ad8f48abd8ddf7fd172628e2014',
   'chunks/chunk-VTBQX6LP.mjs': '4846c16f3d6b56a6f715435b18ab714dfa740ee82a9631aa16de4d2049fa733c',
   'web/dist/assets/media-refs-CFwGM3i-.js': '750b2a02b4ef99708edbea3672bbd654141d6b7ba64138930bb51acadd15378a'

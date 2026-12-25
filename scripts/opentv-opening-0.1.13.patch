@@ -1,0 +1,406 @@
+diff --git a/server/providers/local-ref2va.ts b/server/providers/local-ref2va.ts
+index 0b86ab1..4cdb5b0 100644
+--- a/server/providers/local-ref2va.ts
++++ b/server/providers/local-ref2va.ts
+@@ -1,9 +1,16 @@
++import { createHash, randomInt } from 'node:crypto';
+ import { refLimit, referenceManifest } from '../../shared/storyboard-plan.ts';
+ import { detectLocalVideoEngine } from '../../shared/local-video-engine.ts';
+ import type { ProviderConfig } from '../../shared/types.ts';
+ import { setTimeout as delay } from 'node:timers/promises';
+ import { computeDimensions, resolveInputMedia, withTimeout, type LocalGenerationResult, type LocalVideoGenerationOptions } from './local-video.ts';
+
++export function h3TakeSeed(provider: string, seed: unknown, key?: string) {
++  if (typeof seed === 'number') return seed;
++  if (provider !== 'local-minimax-h3') return;
++  return key ? createHash('sha256').update(key).digest().readUIntBE(0, 6) : randomInt(2 ** 47);
++}
++
+ export function usesRef2vaCompanion(provider: ProviderConfig, modelId: string, engine?: string) {
+   return provider.kind === 'local-video' && (engine ?? detectLocalVideoEngine(provider)) === 'comfyui' && provider.id === 'local-minimax-h3' &&
+     modelId === 'local/minimax-h3-ref2va' && /(?:^|[;\n])\s*ref2va=companion\s*(?:$|[;\n])/.test(provider.notes ?? '');
+@@ -19,7 +26,6 @@ export function localReferenceRequest(provider: ProviderConfig, model: string, m
+ }
+
+ export async function generateRef2va(opts: LocalVideoGenerationOptions & { idempotencyKey?: string; generateAudio?: boolean }, request = fetch): Promise<LocalGenerationResult> {
+-  const { createHash } = await import('node:crypto');
+   const endpoint = 'http://127.0.0.1:8199/api/ref2va';
+   const probe = await request(endpoint, { redirect: 'error', signal: withTimeout(opts.signal, 10000) })
+     .catch(error => { throw new Error('Ref2VA companion unavailable at 127.0.0.1:8199', { cause: error }); });
+diff --git a/server/providers/local-video.ts b/server/providers/local-video.ts
+index 6ea7eb7..ec5db89 100644
+--- a/server/providers/local-video.ts
++++ b/server/providers/local-video.ts
+@@ -894,7 +894,7 @@ export async function generateLocalVideo(
+
+   // ComfyUI / FreeVideo adapter
+   const baseUrl = cleanHttpBaseUrl(opts.baseUrl);
+-  const { width, height } = computeDimensions(opts.aspectRatio, opts.resolution);
++  const { width, height } = computeDimensions(opts.aspectRatio, opts.resolution, opts.model === 'local/minimax-h3-fl2va' ? 32 : 16);
+   const fps = 24;
+   const frames = Math.max(24, Math.round((opts.duration ?? 5) * fps));
+   const seed = opts.seed ?? Math.floor(Math.random() * 2_147_483_647);
+diff --git a/server/providers/store.ts b/server/providers/store.ts
+index bfa801a..54d9f8d 100644
+--- a/server/providers/store.ts
++++ b/server/providers/store.ts
+@@ -122,7 +122,7 @@ import { LOCAL_CODING_AGENT_PROVIDER_ID, parseLocalCodingAgentId } from '../../s
+ import type { VideoOrderUpdate } from './media-recovery.ts';
+ import { preflightSyncVideo, confirmedSyncRequest, assertLipsyncAudioSupport, canResolveCompatibleVideo, checkCompatibleLimits, checkProviderSupport, endpointChanged, isConfigured, localFallback, pinnedCompatibleVideo, sanitizeProviderForClient, withDefaultKey } from './provider-support.ts';
+ import { activeCharge } from '../agents/charge.ts';
+-import { generateRef2va, localReferenceRequest, usesRef2vaCompanion } from './local-ref2va.ts';
++import { h3TakeSeed, generateRef2va, localReferenceRequest, usesRef2vaCompanion } from './local-ref2va.ts';
+ import { localH3Model, routedH3Model } from './local-video-models.ts';
+ import { unavailableLocalImage } from './local-image.ts';
+ import { localFailure } from './local-diagnostics.ts';
+@@ -3103,7 +3103,7 @@ export class ProviderService {
+         duration: req.duration,
+         resolution: req.resolution,
+         aspectRatio: req.aspectRatio,
+-        seed: localSeed(req.extraParams?.seed),
++        seed: h3TakeSeed(provider.id, localSeed(req.extraParams?.seed), req.idempotencyKey),
+         signal: req.signal,
+         onProgress: req.onProgress,
+       });
+diff --git a/server/workflows/executor.ts b/server/workflows/executor.ts
+index aa6ca87..51c3496 100644
+--- a/server/workflows/executor.ts
++++ b/server/workflows/executor.ts
+@@ -1,3 +1,4 @@
++import { h3Opening } from '../../shared/h3-opening.ts';
+ import { h3Video, routeVideos } from '../../shared/h3-routing.ts';
+ import { sameLayoutContent } from '../projects/layout.ts';
+ import { activeCharge, withChargeNode } from '../agents/charge.ts';
+@@ -1123,18 +1124,8 @@ export class WorkflowExecutor {
+     const projectId = project.id;
+     canvas = await localizeTemplateInputs(this.store, project, canvas, node, plannedUpstreamNodeIds, canAccessProject, signal, model);
+     const byId = new Map(canvas.nodes.map((n) => [n.id, n]));
+-    const incomingEntries = canvas.edges
+-      .filter((e) => e.target === node.id)
+-      .map((edge) => ({ edge, source: byId.get(edge.source) }))
+-      .filter((entry): entry is { edge: CanvasEdge; source: CanvasNode } => Boolean(entry.source))
+-      .sort((a, b) => {
+-        if (node.type === 'image') return canvas.nodes.indexOf(a.source) - canvas.nodes.indexOf(b.source);
+-        const dy = a.source.position.y - b.source.position.y;
+-        if (Math.abs(dy) > 20) return dy;
+-        const dx = a.source.position.x - b.source.position.x;
+-        if (dx !== 0) return dx;
+-        return a.edge.id.localeCompare(b.edge.id);
+-      });
++    const incomingEntries = getOrderedIncomingEntries(canvas, node.id, node);
++    if (node.type === 'image') incomingEntries.sort((a, b) => canvas.nodes.indexOf(a.source) - canvas.nodes.indexOf(b.source));
+
+     const plan = storyboardPlan(canvas, node);
+     if (plan?.error) throw new NodeValidationError(plan.error);
+@@ -1610,7 +1601,8 @@ export class WorkflowExecutor {
+       const isExtend = videoMode === 'video-extend';
+       const usesVideoInput =
+         isLipsync || isUpscale || isExtend || videoMode === 'video-to-video';
+-      const referenceImages = isTextToVideo || isLipsync || isUpscale || isExtend ? [] : upstream.referenceImagePaths;
++      const referenceImages = isTextToVideo || isLipsync || isUpscale || isExtend ? [] : upstream.referenceImagePaths.filter(path =>
++        node.data.model !== 'local/minimax-h3-fl2va' || (path !== firstFramePath && path !== lastFramePath));
+       const video = usesVideoInput ? upstream.videoClipPaths[0]?.path : undefined;
+       const references = videoMode === 'reference-to-video' ? {
+         videos: upstream.videoClipPaths.map(clip => clip.path), audio: upstream.audioTracks.map(track => track.path),
+@@ -1739,7 +1731,7 @@ export class WorkflowExecutor {
+     const plan = storyboardPlan(canvas, effectiveNode);
+     const extra = await this.composePrompt(effectiveNode, upstream.promptParts);
+     const combinedPrompt = plan ? storyboardDirections(plan.segments[0], plan.manifest,
+-      !effectiveNode.data.generateAudio, plan.mode === 'bound' ? '' : extra) : extra;
++      !effectiveNode.data.generateAudio, plan.mode === 'bound' ? '' : extra) : (h3Opening(canvas, effectiveNode)?.prefix ?? '') + extra;
+     const hasDirectOrMissingImage = upstream.directImagePaths.length > 0 || upstream.missingDirectImages.length > 0;
+     const hasDirectOrMissingVideo = upstream.videoClipPaths.length > 0 || upstream.missingVideos.length > 0;
+     const videoMode = effectiveNode.type === 'video'
+diff --git a/server/workflows/run-review.ts b/server/workflows/run-review.ts
+index ce160e1..b0aa178 100644
+--- a/server/workflows/run-review.ts
++++ b/server/workflows/run-review.ts
+@@ -1,3 +1,4 @@
++import { h3Opening } from '../../shared/h3-opening.ts';
+ import { routeVideos } from '../../shared/h3-routing.ts';
+ import { computeStructuralCanvasRevision } from '../agents/turn-guard.ts';
+ import { bindExecutionProvider } from './execution-provider.ts';
+@@ -73,6 +74,8 @@ export async function captureRunInputs(store: ProjectStore, project: ProjectMeta
+   for (const key of transientExecutionKeys) delete inputs[key];
+   delete inputs.decisionKey;
+   delete inputs.videoDecision;
++  const opening = h3Opening(canvas, node);
++  if (opening) inputs.h3Opening = [opening.prefix, ...opening.entries.map(i => [i.source.id, i.asset.id, i.role])];
+   const incoming = canvas.edges.filter(edge => edge.target === node.id).map(edge => {
+     const source = canvas.nodes.find(n => n.id === edge.source);
+     return [edge, source?.data.activeTakeIndex, source?.data.outputText, source?.data.outputAssets, source?.data.prompt];
+diff --git b/shared/h3-opening.ts b/shared/h3-opening.ts
+new file mode 100644
+index 0000000..fef6045
+--- /dev/null
++++ b/shared/h3-opening.ts
+@@ -0,0 +1,54 @@
++import type { AssetRef, CanvasDocument, CanvasEdge, CanvasNode } from './types.ts';
++
++interface OpeningInput {
++  edge: CanvasEdge;
++  source: CanvasNode;
++  asset: AssetRef;
++  role: 'scene' | 'character';
++}
++
++function imageRole(asset: AssetRef, source: CanvasNode) {
++  for (const role of [asset.role, asset.category]) {
++    if (role === 'scene' || role === 'character') return role;
++  }
++  const label = source.data.label?.trim() ?? '';
++  if (/^(?:\u5206\u955c|shot|storyboard)\s*#?\d+/i.test(label)) return 'scene';
++  if (/^(?:\u89d2\u8272\u53c2\u8003|character reference\b)/i.test(label)) return 'character';
++}
++
++type Graph = Pick<CanvasDocument, 'nodes' | 'edges' | 'consistencyLock'>;
++
++export function h3Opening(canvas: Graph | undefined | null, node: CanvasNode) {
++  const data = node.data;
++  if (!canvas || node.type !== 'video' || data.providerId !== 'local-minimax-h3' ||
++      (data.model !== 'local/minimax-h3-ref2va' && !(data.h3ShotOnly === true && data.model === 'local/minimax-h3-fl2va')) ||
++      data.inputAssets?.length || data.referenceLinks?.length || canvas.consistencyLock?.locked ||
++      canvas.nodes.some(n => n.data.scriptShots?.some(s => s.videoNodeId === node.id)) ||
++      /(?:picture|image|ref(?:erence)?|\u56fe)\s*#?\d+/i.test(data.prompt ?? '')) return;
++  const inputs: OpeningInput[] = [];
++  const paths = new Set<string>();
++  for (const edge of canvas.edges) {
++    if (edge.target !== node.id) continue;
++    const source = canvas.nodes.find(n => n.id === edge.source);
++    if (edge.targetHandle !== 'ref_image' || source?.type !== 'image') return;
++    const assets = source.data.outputAssets?.length ? source.data.outputAssets : source.data.inputAssets;
++    if (assets?.length !== 1 || assets[0].kind !== 'image') return;
++    const asset = assets[0];
++    const role = imageRole(asset, source);
++    if (!role || !asset.relativePath || paths.has(asset.relativePath)) return;
++    paths.add(asset.relativePath);
++    inputs.push({ edge, source, asset, role });
++  }
++  const scenes = inputs.filter(i => i.role === 'scene');
++  if (scenes.length !== 1 || inputs.length < 2) return;
++  const scene = scenes[0];
++  if (data.h3ShotOnly === true) {
++    return { mode: 'image-to-video' as const,
++      entries: [{ ...scene, edge: { ...scene.edge, targetHandle: 'first_frame' } }], prefix: '' };
++  }
++  const cast = inputs.filter(i => i.role === 'character');
++  const labels = cast.map((_, i) => '<Picture ' + (i + 2) + '>').join(', ');
++  const prefix = '<Picture 1> defines the opening scene and composition. ' + labels +
++    ' guide character identity only. Follow the scene for age, clothing, props and setting.\n\n';
++  return { mode: 'reference-to-video' as const, entries: [scene, ...cast], prefix };
++}
+diff --git a/shared/h3-routing.ts b/shared/h3-routing.ts
+index 46f9685..a8a5568 100644
+--- a/shared/h3-routing.ts
++++ b/shared/h3-routing.ts
+@@ -1,3 +1,4 @@
++import { h3Opening } from './h3-opening.ts';
+ import { canonicalizeVideoMode } from './model-capabilities.ts';
+ import type { CanvasDocument, CanvasNode } from './types.ts';
+
+@@ -30,6 +31,9 @@ export function h3Binding(intent: VideoIntent) {
+ export function h3Video(canvas: CanvasDocument, node: CanvasNode): CanvasNode {
+   if (node.type !== 'video') return node;
+   const data = node.data;
++  if (data.h3ShotOnly === true && h3Opening(canvas, node)) {
++    return { ...node, data: { ...data, ...h3Binding({ hasFirstFrame: true }) } };
++  }
+   const assets = data.inputAssets ?? [];
+   const nodes = new Map(canvas.nodes.map(n => [n.id, n]));
+   const incoming = canvas.edges.filter(edge => edge.target === node.id).map(edge => ({ edge, source: nodes.get(edge.source) }));
+diff --git a/shared/media-refs.ts b/shared/media-refs.ts
+index 09c668a..2bf011e 100644
+--- a/shared/media-refs.ts
++++ b/shared/media-refs.ts
+@@ -1,3 +1,4 @@
++import { h3Opening } from './h3-opening.ts';
+ import { endpoints } from './api-environment.ts';
+ import { hasAnySelectedPreset } from './node-presets.ts';
+ import type { AssetRef, CanvasDocument, CanvasNode, EditorTimelineClip, StoryEntity } from './types.ts';
+@@ -155,9 +156,13 @@ export function collectCanvasMediaRefs(
+ export function getOrderedIncomingEntries(
+   canvas: Pick<CanvasDocument, 'nodes' | 'edges'> | undefined,
+   nodeId: string,
++  target?: CanvasNode,
+ ): Array<{ edge: CanvasDocument['edges'][number]; source: CanvasNode }> {
+   if (!canvas) return [];
+   const byId = new Map(canvas.nodes.map((n) => [n.id, n]));
++  const node = target ?? byId.get(nodeId);
++  const opening = node && h3Opening(canvas, node);
++  if (opening) return opening.entries;
+   return canvas.edges
+     .filter((edge) => edge.target === nodeId)
+     .map((edge) => ({ edge, source: byId.get(edge.source) }))
+diff --git a/shared/node-validation.ts b/shared/node-validation.ts
+index 6998ac0..4535236 100644
+--- a/shared/node-validation.ts
++++ b/shared/node-validation.ts
+@@ -1010,7 +1010,7 @@ export function collectConsumedNodeMediaRefs(
+   const effectiveNode = storyboardNode(canvas, applyNodeOverrides(node, options.overrides));
+   if (!['image', 'video', 'editor'].includes(effectiveNode.type)) return [];
+
+-  const incomingEntries = getOrderedIncomingEntries(canvas, effectiveNode.id);
++  const incomingEntries = getOrderedIncomingEntries(canvas, effectiveNode.id, effectiveNode);
+   if (canvas && effectiveNode.type === 'image' && options.editImagesOnly) {
+     incomingEntries.sort((a, b) => canvas.nodes.indexOf(a.source) - canvas.nodes.indexOf(b.source));
+   }
+@@ -1360,7 +1360,7 @@ export function validateCanvasNodeInputs(
+   const conflict = lipsyncInputConflict(canvas, effectiveNode, options.locale, options.plannedUpstreamNodeIds);
+   if (conflict) return conflict;
+
+-  const incomingEntries = getOrderedIncomingEntries(canvas, effectiveNode.id);
++  const incomingEntries = getOrderedIncomingEntries(canvas, effectiveNode.id, effectiveNode);
+   const planned = options.plannedUpstreamNodeIds;
+
+   const promptParts = plan ? ['storyboard'] : upstreamTextParts(incomingEntries, planned);
+diff --git a/shared/storyboard-video.ts b/shared/storyboard-video.ts
+index 66be12a..0e167a4 100644
+--- a/shared/storyboard-video.ts
++++ b/shared/storyboard-video.ts
+@@ -1,6 +1,7 @@
+ import type { CanvasDocument, CanvasNode, ScriptShot } from './types.ts';
+
+ export interface TreatmentSettings {
++  h3ShotOnly?: boolean;
+   storyboardMode?: 'whole' | 'per-shot';
+   scriptTreatment?: 'auto' | 'normal' | 'sensitive';
+   sensitiveWriter?: { model: string; providerId: string };
+diff --git a/web/src/components/canvas/NodeParamDock.tsx b/web/src/components/canvas/NodeParamDock.tsx
+index 0ce4cdd..4d41e17 100644
+--- a/web/src/components/canvas/NodeParamDock.tsx
++++ b/web/src/components/canvas/NodeParamDock.tsx
+@@ -1,3 +1,4 @@
++import { h3Opening } from '@shared/h3-opening';
+ import { storyboardPlan } from '@shared/storyboard-plan';
+ import { dockTreatment, VideoTreatmentSelect, WriterHint, writerPresentation } from './VideoTreatmentSelect';
+ import { compatibleVideoModel } from '@shared/media-model';
+@@ -1652,8 +1653,6 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
+     [assets, atQuery],
+   );
+
+-  // Unified unique-token & upstream reference model shared across top reference strip,
+-  // @ mention picker, + link-node menu, and PromptMentionEditor resolution.
+   const {
+     upstreamThumbs,
+     nodeMentionMeta,
+@@ -1681,7 +1680,8 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
+       promptSnippet?: string;
+     }> = [];
+
+-    for (const n of canvas?.nodes ?? []) {
++    const opening = h3Opening(canvas, node);
++    for (const n of opening?.entries.map(i => i.source) ?? canvas?.nodes ?? []) {
+       if (!incomingNodeIds.has(n.id)) continue;
+       const out = node.type === 'image' && n.type === 'stage3d'
+         ? connectedImageAssets(n, node.type)?.[0] : n.data.outputAssets?.[0];
+@@ -1912,7 +1912,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
+       attachedAssetPaths: assetPathSet,
+       promptMentionRefs: refs,
+     };
+-  }, [canvas?.nodes, incomingNodeIds, node.type, node.data.inputAssets, otherNodes, assets, activeProjectId, isZh]);
++  }, [canvas, incomingNodeIds, node, otherNodes, assets, activeProjectId, isZh]);
+
+   const linkableRefNodes = useMemo(
+     () => otherNodes.filter((n) => !incomingNodeIds.has(n.id)),
+diff --git a/web/src/components/canvas/VideoTreatmentSelect.tsx b/web/src/components/canvas/VideoTreatmentSelect.tsx
+index 9ad4cc2..15e0f00 100644
+--- a/web/src/components/canvas/VideoTreatmentSelect.tsx
++++ b/web/src/components/canvas/VideoTreatmentSelect.tsx
+@@ -1,3 +1,4 @@
++import { h3Opening } from '@shared/h3-opening';
+ import { useRef } from 'react';
+ import { Button } from 'open-design-ui/button';
+ import { storyboardPlan, storyboardPreview } from '@shared/storyboard-plan';
+@@ -53,6 +54,8 @@ export function VideoTreatmentSelect({ node, disabled, treatment }: { treatment:
+   const autoLabel = treatment.inherited ? copy.inherited : treatment.sensitive && treatment.treatment === 'auto' ? copy.resolved : copy.auto;
+   const canvas = useAppStore(s => s.getActiveCanvas());
+   const plan = storyboardPlan(canvas, node);
++  const opening = h3Opening(canvas, node);
++  const title = opening ? copy.h3Preview : copy.preview;
+   return <>
+     {(script || (plan?.local && plan.mode !== 'bound')) && <select className="otv-chip" data-testid="storyboard-mode"
+       aria-label={copy.renderMode} disabled={disabled} value={plan?.mode ?? node.data.storyboardMode ?? 'whole'}
+@@ -62,17 +65,29 @@ export function VideoTreatmentSelect({ node, disabled, treatment }: { treatment:
+     </select>}
+     {plan && <span data-testid="storyboard-spec">{plan.error ?? [plan.durationSec + 's', plan.video.data.model,
+       plan.segments.map(s => s.durationSec + 's').join(' + ')].join(' · ')}</span>}
+-    {plan?.local && !plan.error && <>
++    {opening && <select className="otv-chip" data-testid="h3-opening" aria-label={copy.h3Preview}
++      disabled={disabled} value={opening.mode} onChange={event => {
++        const h3ShotOnly = event.target.value === 'image-to-video';
++        updateNode(node.id, { h3ShotOnly, mode: event.target.value,
++          model: h3ShotOnly ? 'local/minimax-h3-fl2va' : 'local/minimax-h3-ref2va' });
++      }}>
++      <option value="reference-to-video">{copy.h3References}</option>
++      <option value="image-to-video">{copy.h3Frame}</option>
++    </select>}
++    {(opening || (plan?.local && !plan.error)) && <>
+       <Button type="button" size="xs" variant="plain" data-testid="storyboard-preview-open"
+-        onClick={() => preview.current?.showModal()}>{copy.preview}</Button>
+-      <dialog ref={preview} data-testid="storyboard-preview" aria-label={copy.preview}
++        style={{ whiteSpace: 'nowrap' }} onClick={() => preview.current?.showModal()}>{title}</Button>
++      <dialog ref={preview} data-testid="storyboard-preview" aria-label={title}
+         className="nowheel nodrag" style={{ width: 'min(680px, 88vw)', color: 'var(--otv-text-1)', background: 'var(--otv-surface-1)' }}>
+         <Button type="button" size="xs" variant="plain" onClick={() => preview.current?.close()}>{app.close}</Button>
+-        {plan.manifest.map(ref => <div key={ref.label}>
++        {opening?.entries.map(({ source, asset }, i) => <div key={source.id}>
++          {opening.prefix ? '<Picture ' + (i + 1) + '>' : copy.h3Frame} · {source.data.label} · {asset.name}
++        </div>)}
++        {plan?.manifest.map(ref => <div key={ref.label}>
+           {ref.label} {ref.kind === 'video' && ref.soundtrack} {ref.input.name}
+         </div>)}
+         <pre style={{ maxHeight: '65vh', overflow: 'auto', whiteSpace: 'pre-wrap', userSelect: 'text', lineHeight: 1.6 }}>
+-          {storyboardPreview(plan, treatment.treatment === 'sensitive')}
++          {plan ? storyboardPreview(plan, treatment.treatment === 'sensitive') : (opening?.prefix ?? '') + (node.data.prompt?.trim() ?? '')}
+         </pre>
+       </dialog>
+     </>}
+diff --git a/web/src/i18n/en.ts b/web/src/i18n/en.ts
+index 9771feb..1fb064b 100644
+--- a/web/src/i18n/en.ts
++++ b/web/src/i18n/en.ts
+@@ -103,7 +103,7 @@ export const en = {
+     saveFirst: 'Save the provider settings first.', changeUrl: 'Saving a new address removes the model overrides for this provider.',
+   },
+   localMediaLabel: 'Local',
+-  videoTreatment: { preview: 'Preview six sections', renderMode: 'Render storyboard', whole: 'Whole storyboard', perShot: 'Per shot', inherited: 'Inherited · Sensitive', resolved: 'Auto · Sensitive', writer: 'Storyboard writer', assistant: 'Optimize and translate', fast: 'Create silent video · 480p Fast', timing: 'Plan / Submitted / Raw / Timeline', scriptLabel: 'Storyboard treatment', auto: 'Auto', label: 'Video treatment', normal: 'Normal', sensitive: 'Sensitive' },
++  videoTreatment: { h3Preview: 'H3 inputs', h3Frame: 'FL2VA ? Shot only as first frame', h3References: 'Ref2VA ? Shot + cast', preview: 'Preview six sections', renderMode: 'Render storyboard', whole: 'Whole storyboard', perShot: 'Per shot', inherited: 'Inherited · Sensitive', resolved: 'Auto · Sensitive', writer: 'Storyboard writer', assistant: 'Optimize and translate', fast: 'Create silent video · 480p Fast', timing: 'Plan / Submitted / Raw / Timeline', scriptLabel: 'Storyboard treatment', auto: 'Auto', label: 'Video treatment', normal: 'Normal', sensitive: 'Sensitive' },
+   review: { captions: 'Subtitles', version: 'Version', download: 'Download' },
+   exportTask: enExportTask, editorSave: enEditorSave, stageActors: enStageActors,
+   editorCaptions: { applyAll: 'Apply to all subtitles', burnHint: 'Burn subtitles into MP4 and save a separate .srt' },
+diff --git a/web/src/i18n/zh.ts b/web/src/i18n/zh.ts
+index 03bdf60..2dfa1e9 100644
+--- a/web/src/i18n/zh.ts
++++ b/web/src/i18n/zh.ts
+@@ -104,7 +104,7 @@ export const zh = {
+   },
+   localMediaLabel: '本地',
+   review: { captions: '字幕', version: '版本', download: '下载' },
+-  videoTreatment: { preview: '六段提示词预览', renderMode: '生成模式', whole: '整片生成', perShot: '逐镜生成', inherited: '继承·敏感', resolved: '自动·敏感', writer: '分镜编剧', assistant: '优化与翻译', fast: '创建静音视频 · 480p 快速', timing: '计划 / 提交 / 原片 / 剪辑', scriptLabel: '分镜表现方式', auto: '自动', label: '视频表现方式', normal: '正常', sensitive: '敏感' },
++  videoTreatment: { h3Preview: 'H3 输入预览', h3Frame: 'FL2VA · 仅用分镜作首帧', h3References: 'Ref2VA · 分镜 + 角色', preview: '六段提示词预览', renderMode: '生成模式', whole: '整片生成', perShot: '逐镜生成', inherited: '继承·敏感', resolved: '自动·敏感', writer: '分镜编剧', assistant: '优化与翻译', fast: '创建静音视频 · 480p 快速', timing: '计划 / 提交 / 原片 / 剪辑', scriptLabel: '分镜表现方式', auto: '自动', label: '视频表现方式', normal: '正常', sensitive: '敏感' },
+   exportTask: zhExportTask, editorSave: zhEditorSave, stageActors: zhStageActors,
+   editorCaptions: { applyAll: '应用到全部字幕', burnHint: '合成 MP4 时将字幕烧录到画面并生成 .srt 字幕文件' },
+   production: {
+diff --git a/web/src/store/useAppStore.ts b/web/src/store/useAppStore.ts
+index 3bf8ae0..28eefb7 100644
+--- a/web/src/store/useAppStore.ts
++++ b/web/src/store/useAppStore.ts
+@@ -2654,7 +2654,8 @@ function createAppStore(
+
+     if (!mountedBuild && existingNode.type === 'video' && get().userSettings.preferRunPodH3 &&
+         ['model', 'providerId', 'mode', 'inputAssets'].some(k => Object.hasOwn(dataPatch, k))) {
+-      dataPatch = h3Video(current, { ...existingNode, data: { ...existingNode.data, ...dataPatch } }).data;
++      const { model, providerId, mode } = h3Video(current, { ...existingNode, data: { ...existingNode.data, ...dataPatch } }).data;
++      dataPatch = { ...dataPatch, model, providerId, mode };
+     }
+     dataPatch = upscalePatch(existingNode, dataPatch, get().models);
+
+@@ -2704,7 +2705,7 @@ function createAppStore(
+
+     let nextEdges = current.edges;
+     let removedIncompatible = 0;
+-    if (modeChanged) {
++    if (modeChanged && (mountedBuild || !dataPatch.h3ShotOnly)) {
+       const updatedTarget = nextNodes.find((n) => n.id === nodeId)!;
+       const nodesMap = new Map(nextNodes.map((n) => [n.id, n]));
+       const reconciled = reconcileEdgesForNodeMode(updatedTarget, current.edges, nodesMap);
