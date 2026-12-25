@@ -2,7 +2,7 @@ import { createServer } from './fixtures/server.ts';
 import { manageOpenDesignFixture } from './opendesign-fixture.ts';
 import { Production } from '../server/agents/production.ts';
 import { validateVideoRequest } from '../server/providers/video-request.ts';
-import { agentReview, authorizeRun } from '../server/agents/run-approval.ts';
+import { agentReview, authorizeRun, checkedRun } from '../server/agents/run-approval.ts';
 import { createOpenTvAgentTools } from '../server/agents/pi-tools.ts';
 import { TurnGuard } from '../server/agents/turn-guard.ts';
 import { activeCharge, chargeScope } from '../server/agents/charge.ts';
@@ -17,7 +17,7 @@ import { ProviderService, createWorkflowProviderAdapter } from '../server/provid
 import { checkReferenceReview } from '../server/providers/reference-inputs.ts';
 import { WorkflowExecutor } from '../server/workflows/executor.ts';
 import { confirmRun, reviewRun } from '../server/workflows/run-review.ts';
-import { VALID_MP4_BUFFER, VALID_PNG_BUFFER, VALID_WAV_BUFFER } from './fixtures/media.ts';
+import { makeValidPng, VALID_MP4_BUFFER, VALID_PNG_BUFFER, VALID_WAV_BUFFER } from './fixtures/media.ts';
 
 const provider = { id: 'local-minimax-h3', kind: 'local-video' as const, name: 'H3', enabled: true,
   baseUrl: 'https://bridge.example.test', notes: 'engine=comfyui;ref2va=companion' };
@@ -71,6 +71,44 @@ test('H3 review binds linked images and the configured companion destination', a
     initialNodeIds: [node.id], selectedNodeIds: [], requiredProviderIds: { video: provider.id } }, 'again');
   const manual = await agentReview(store, service, canvas, guard, 'opentv_run_node', { nodeId: node.id });
   assert.equal(manual?.review.rows[0].references?.images, 1);
+});
+
+test('replacing an upstream image after review blocks dispatch even at the same count', async t => {
+  const { store, service, ids, current, node, models } = await fixture(t);
+  t.mock.method(service, 'listModels', async () => models);
+  const guard = new TurnGuard({ projectId: ids[0], canvasId: ids[1], revision: current.revision!, mode: 'auto',
+    initialNodeIds: current.nodes.map(n => n.id), selectedNodeIds: [], requiredProviderIds: {} }, 'continue');
+  const args = { nodeId: node.id };
+  const review = await agentReview(store, service, current, guard, 'opentv_run_node', args);
+  assert.ok(review);
+  const checked = await checkedRun(store, service, guard, 'opentv_run_node', args, review);
+  await checked.verifyInputs(current, node);
+  const replacement = await store.saveAssetBuffer(ids[0], {
+    filename: 'next.png', kind: 'image', buffer: makeValidPng(0, 255, 0), role: 'reference',
+  });
+  current.nodes.find(n => n.type === 'image')!.data.outputAssets = [replacement];
+  await assert.rejects(checked.verifyInputs(current, node), /References changed/);
+});
+
+test('H3 frame permission excludes other inputs and the companion route', async t => {
+  const { service, ids, node, models } = await fixture(t);
+  t.mock.method(service, 'listModels', async () => models);
+  t.mock.method(service, 'getAccountStatus', async () => ({ signedIn: false, mode: 'byok' }));
+  const production = new Production();
+  const { targets } = await production.catalog(service);
+  const frame = models.find(m => m.id === 'local/minimax-h3-fl2va')!;
+  const token = targets.find(item => item.model === frame.id)!.token;
+  const [id, canvasId] = ids;
+  await production.status(service, id, { operations: ['node'], budgetUsd: 0, targets: [token] });
+  const grant = production.current(id)!;
+  await assert.rejects(production.reserve(service, id, canvasId, [node], grant, 'node'), /scope/);
+  const shot = { ...node, data: { ...node.data, model: frame.id } };
+  const lease = await production.reserve(service, id, canvasId, [shot], grant, 'node');
+  await activeCharge.run({ tool: 'opentv_run_node', scope: null, canvasId, nodes: [], nodeId: node.id }, async () => {
+    await assert.rejects(lease.dispatch(frame, provider, { hasInputs: true }), /scope/);
+    await lease.dispatch(frame, provider, { hasInputs: true, framesOnly: true });
+  });
+  lease.finish();
 });
 
 for (const tool of ['run_node', 'run_workflow']) {
