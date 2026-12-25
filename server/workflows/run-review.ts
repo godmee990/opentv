@@ -1,3 +1,5 @@
+import { storyboardNode } from '../../shared/storyboard-plan.ts';
+import { usesRef2vaCompanion } from '../providers/local-ref2va.ts';
 import { workflowEditOrders } from '../../shared/video-order-inputs.ts';
 import { fluxVideo, type VideoUpscaleReview } from '../../shared/video-upscale.ts';
 import { referencePlan, withReferenceDependencies } from '../../shared/canvas-inputs.ts';
@@ -115,7 +117,7 @@ export async function reviewRun(store: ProjectStore, projectId: string, canvasId
   const targets = new Set('nodeIds' in scope ? scope.nodeIds : canvas.nodes.map(n => n.id));
   const selected = canvas.nodes.filter(n => targets.has(n.id));
   if (!selected.length || targets.size !== selected.length) throw new NodeValidationError('Check the selected nodes again.');
-  const nodes = selected.filter(n => !isWorkflowSource(canvas, n));
+  const nodes = selected.filter(n => !isWorkflowSource(canvas, n)).map(n => storyboardNode(canvas, n));
   const scheduled = new Set(nodes.map(node => node.id));
   // A single-node review can also be for an explicitly requested replacement.
   const recovering = workflowEditOrders(project, canvas.id, nodes.length > 1 ? nodes : []);
@@ -173,11 +175,14 @@ export async function reviewRun(store: ProjectStore, projectId: string, canvasId
       continue;
     }
     const model = reviewModel(node, models);
-    const reference = model && referenceProtocol(model.compatible?.protocol);
+    const h3 = model?.id === 'local/minimax-h3-ref2va'
+      ? (await providers.listProviders()).find(p => p.id === model.providerId && usesRef2vaCompanion(p, model.id))
+      : undefined;
+    const reference = model && (h3 || referenceProtocol(model.compatible?.protocol));
     if (reference && resolveCanvasVideoMode(canvas, node) !== 'reference-to-video') {
       throw new NodeValidationError(validationMessage('video_ref_role', 'en-US'), 'video_ref_role');
     }
-    if (reference && unsupportedReferenceOptions(node.data)) {
+    if (reference && !h3 && unsupportedReferenceOptions(node.data)) {
       throw new NodeValidationError(validationMessage('video_ref_unsupported', 'en-US'), 'video_ref_unsupported');
     }
     if (reference && rows[i].state !== 'reuse' && !rows[i].aspectRatios) {
@@ -185,10 +190,11 @@ export async function reviewRun(store: ProjectStore, projectId: string, canvasId
       const refs = collectConsumedNodeMediaRefs(local, node, { entities: project.entities, plannedUpstreamNodeIds: planned });
       const { images, videos, audio, batched } = referencePlan(local, node, planned, project.entities, refs);
       if (batched) throw new NodeValidationError('Review one output per reference node.', 'video_ref_unsupported');
-      const provider = (await providers.listProviders()).find(p => p.id === model.providerId);
+      const provider = h3 ?? (await providers.listProviders()).find(p => p.id === model.providerId);
       const key = provider && await providers.getAgentProviderApiKey(provider);
-      if (!provider || !key) throw new NodeValidationError('Review one reference video and its provider.');
+      if (!provider || (!h3 && !key)) throw new NodeValidationError('Review one reference video and its provider.');
       const { referenceReview } = await import('../providers/reference-inputs.ts');
+      rows[i].state = 'confirm';
       rows[i].references = referenceReview(model, { ...provider, apiKey: key }, images, {
         videos, audio, links: node.data.referenceLinks ?? [],
       });

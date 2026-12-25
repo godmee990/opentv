@@ -1,3 +1,4 @@
+import { usesRef2vaCompanion, localReferenceRequest } from './local-ref2va.ts';
 import { isIP } from 'node:net';
 import { Agent, buildConnector, Dispatcher1Wrapper, EnvHttpProxyAgent } from 'undici';
 import { createHash } from 'node:crypto';
@@ -22,6 +23,17 @@ function invalid(code: 'FFMPEG_UNAVAILABLE' | 'UNSAFE_URL' | 'DOWNLOAD_FAILED' |
 }
 
 export function referenceReview(model: ModelDescriptor, provider: ProviderConfig, images: number, refs: VideoReferences): ReferenceReview {
+  if (usesRef2vaCompanion(provider, model.id)) {
+    const url = URL.parse(provider.baseUrl ?? '');
+    const counts = referenceCounts(images, refs);
+    if (!provider.enabled || model.providerId !== provider.id || !url || !['https:', 'http:'].includes(url.protocol) ||
+        url.username || url.password || url.search || url.hash || !images && !counts.videos && !counts.audio) invalid();
+    localReferenceRequest(provider, model.id, 'reference-to-video', refs, images);
+    const binding = createHash('sha256').update(JSON.stringify([
+      provider.id, provider.kind, url.href, model.id, counts,
+    ])).digest('hex');
+    return { protocol: 'h3-companion', host: url.host, channel: provider.name, binding, ...counts };
+  }
   const issue = referenceIssue(model, images, refs);
   if (issue) invalid(issue);
   const protocol = model.compatible?.protocol;
@@ -48,6 +60,10 @@ export async function preflightReferences(model: ModelDescriptor, provider: Prov
   context: ResolveModelContext, workflow: boolean, signal?: AbortSignal) {
   const { referenceImages = [], references } = context.videoInputs ?? {};
   checkReferenceReview(model, provider, referenceImages.length, references, context.referenceReview);
+  if (context.referenceReview?.protocol === 'h3-companion') {
+    if (context.mode !== 'reference-to-video') invalid('video_ref_unsupported');
+    return;
+  }
   const aspect = data.aspectRatio ?? context.aspectRatio;
   if (!references || unsupportedReferenceOptions(data) ||
       (aspect && !model.capabilities?.aspectRatios?.includes(aspect))) invalid('video_ref_unsupported');
