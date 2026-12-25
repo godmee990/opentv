@@ -60,6 +60,7 @@ function ProductionMode({ settings, enabled }: { settings: Settings; enabled: bo
   const [catalog, setCatalog] = useState<ProductionStatus>();
   const [selected, select] = useState<string[]>([]);
   const [operations, allow] = useState<ProductionChoice['operations']>([]);
+  const [remember, setRemember] = useState(false);
   const [budget, setBudget] = useState('0');
   const [error, setError] = useState(false);
   const [verified, verify] = useState<string>();
@@ -74,6 +75,7 @@ function ProductionMode({ settings, enabled }: { settings: Settings; enabled: bo
       select([]);
       allow([]);
       setBudget('0');
+      setRemember(false);
     } catch {
       setError(true);
     } finally {
@@ -100,7 +102,11 @@ function ProductionMode({ settings, enabled }: { settings: Settings; enabled: bo
             void settings.reconcile().then(() => setError(false), () => setError(true)).finally(() => setBusy(false));
           }}>{copy.reconcile}</Button>
       </div>}
-      {active ? <>
+      {status?.suspended ? <>
+        <p role="alert">{copy.suspended}</p>
+        <Button type="button" variant="secondary" disabled={busy} onClick={() => void submit(null)}>{copy.revoke}</Button>
+      </> : active ? <>
+        {active.remember && <p>{copy.remember}</p>}
         <p>{active.operations.map(op => copy[op === 'workflow' ? 'workflowRun' : op]).join(' · ')}</p>
         {status.targets.filter(item => active.targets.includes(item.token)).map(item =>
           <p key={item.token}>{item.provider} · {item.model}<br />{item.endpoint}</p>)}
@@ -121,11 +127,13 @@ function ProductionMode({ settings, enabled }: { settings: Settings; enabled: bo
             onChange={event => allow(event.target.checked ? [...operations, op] : operations.filter(value => value !== op))} />
             {copy[key]}</label>;
         })}
+        {projectId && <label><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />
+          {copy.remember}</label>}
         <label>{copy.budget}
           <input type="number" min="0" max="1000000" step="0.01" value={budget} onChange={e => setBudget(e.target.value)} />
         </label>
         <Button type="button" variant="secondary" disabled={busy || !selected.length || !operations.some(op => op !== 'assembly') || !budget || Number(budget) < 0}
-          onClick={() => void submit({ operations, targets: selected, budgetUsd: Number(budget) })}>{copy.enable}</Button>
+          onClick={() => void submit({ operations, targets: selected, budgetUsd: Number(budget), ...(projectId && remember && { remember }) })}>{copy.enable}</Button>
       </>}
     </details>
   );

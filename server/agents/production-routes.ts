@@ -14,7 +14,7 @@ export function productionRoutes(agentRuntime: AgentRuntime, executor: WorkflowE
   });
   api.get('/projects/:id/agent/production', async c => {
     const id = c.req.param('id');
-    return c.json(c.req.query('catalog') ? await agentRuntime.production.status(providers, id) : agentRuntime.production.summary(id));
+    return c.json(c.req.query('catalog') || agentRuntime.production.hasSaved(id) ? await agentRuntime.production.status(providers, id) : agentRuntime.production.summary(id));
   });
   api.post('/projects/:id/agent/production', async c => {
     const id = c.req.param('id');

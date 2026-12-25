@@ -345,3 +345,38 @@ test('native continue runs a reviewed workflow through the H3 adapter once witho
   assert.equal(prod.summary(project.id).active?.reservedUsd, 0);
   assert.equal(submissions, 5);
 });
+
+test('remembered scope restores only unused budget and blocks an interrupted reservation', async t => {
+  const { service, store, node, project } = await fixture(t);
+  const id = project.id;
+  const provider = { id: 'atlascloud', name: 'Paid', kind: 'atlascloud' as const, enabled: true, baseUrl: 'https://paid.test/v1' };
+  const model = { id: 'test', providerId: provider.id, providerKind: provider.kind, modality: 'image', priceUnit: 'image', priceUsd: 1 } as ModelDescriptor;
+  const image: CanvasNode = { ...node, type: 'image', data: { ...node.data, providerId: provider.id, model: model.id } };
+  t.mock.method(service, 'getAccountStatus', async () => ({ signedIn: false }));
+  t.mock.method(service, 'listProviders', async () => [provider]);
+  t.mock.method(service, 'listModels', async () => [model]);
+  t.mock.method(service, 'getAgentProviderApiKey', async () => 'fake-secret');
+  const start = () => new Production(service.configPath, store);
+  const first = start();
+  const choice = { operations: ['node' as const], budgetUsd: 2, targets: [(await first.catalog(service)).targets[0].token] };
+  await first.status(service, id, choice);
+  assert.equal(await start().restore(service, id), undefined);
+  first.revoke(id);
+  await first.status(service, id, { ...choice, remember: true });
+  const lease = await first.reserve(service, id, 'c', [image], first.current(id)!, 'node');
+  await assert.rejects(start().restore(service, id), /uncertain/);
+  await activeCharge.run({ tool: 'opentv_run_node', scope: null, canvasId: 'c', nodes: [], nodeId: image.id },
+    () => lease.dispatch(model, { ...provider, apiKey: 'fake-secret' }, {}));
+  lease.finish();
+  const second = start();
+  const grant = await second.restore(service, id);
+  assert.equal(grant?.reservedUsd, 1);
+  await assert.rejects(second.reserve(service, id, 'c', [image, image], grant!, 'node'), /budget/);
+  assert.equal(await start().restore(service, 'other'), undefined);
+  provider.baseUrl = 'https://other.test';
+  assert.equal(await start().restore(service, id), undefined);
+  await assert.rejects(second.reserve(service, id, 'c', [image], grant!, 'node'), /changed/);
+  provider.baseUrl = 'https://paid.test/v1';
+  await first.status(service, id, null);
+  assert.equal(await start().restore(service, id), undefined);
+});

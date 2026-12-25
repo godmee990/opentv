@@ -9,6 +9,7 @@ export interface ProductionTarget {
 export type ProductionOperation = 'node' | 'workflow' | 'assembly';
 
 export interface ProductionChoice {
+  remember?: boolean;
   operations: ProductionOperation[];
   targets: string[];
   budgetUsd: number;
@@ -21,6 +22,7 @@ export interface PendingProduction {
 }
 
 export interface ProductionStatus {
+  suspended?: boolean;
   pending?: PendingProduction;
   targets: ProductionTarget[];
   active?: ProductionChoice & { reservedUsd: number };

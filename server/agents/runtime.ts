@@ -1200,7 +1200,7 @@ export class AgentRuntime {
   private readonly tracker?: OpenTvTracker;
   private defaultMcpUrl: string;
   private readonly repoRoot: string;
-  readonly production = new Production();
+  readonly production: Production;
   private readonly grants = new Map<string, Set<string>>();
   private grantLogin?: string;
   private readonly selecting = new Set<string>();
@@ -1244,6 +1244,7 @@ export class AgentRuntime {
     this.autoDetect = deps.autoDetect ?? (() => true);
     this.projectStore = deps.projectStore;
     this.providers = deps.providers ?? getProviderService();
+    this.production = new Production(this.providers.configPath, this.projectStore);
     this.templateStore = deps.templateStore ?? new TemplateStore();
     this.skillStore = deps.skillStore ?? getSkillStore();
     this.executor = deps.executor;
@@ -2012,8 +2013,7 @@ ${choiceHint}
     explicit: boolean, turnScope: string, { canvas: turnCanvas, guard }: PreparedTurn,
     meta?: { tool: string; target: string; summary?: string; stepIndex: number; stepTotal: number },
   ): Promise<ChargeSnapshot | undefined> {
-    const { projectId, id } = session;
-    const key = runKey(projectId, id);
+    const key = runKey(session.projectId, session.id);
     return authorizeRun(this.projectStore, this.providers, this.production, turnCanvas, guard, tool, args, explicit, turnScope,
       () => this.promptModels(), token => this.grants.get(key)?.has(token),
       token => {
@@ -2021,7 +2021,7 @@ ${choiceHint}
         const grants = this.grants.get(key) ?? new Set<string>();
         grants.add(token);
         this.grants.set(key, grants);
-      }, (settings, charge, remember) => this.requestApproval(id, projectId, meta ? 'generation' : 'tool', title,
+      }, (settings, charge, remember) => this.requestApproval(session.id, session.projectId, meta ? 'generation' : 'tool', title,
         settings || detail, meta ?? tool, charge, remember), detail);
   }
 
@@ -4655,7 +4655,7 @@ ${choiceHint}
       projectId, canvasId: canvas.id, revision: canvas.revision!,
       structuralRevision: computeStructuralCanvasRevision(canvas),
       mode: effectiveMode,
-      production: native && effectiveMode === 'auto' ? this.production.current(projectId) : undefined,
+      production: native && effectiveMode === 'auto' ? await this.production.restore(this.providers, projectId) : undefined,
       executionScope: input.explicitSettings?.executionScope, selectedNodeIds: selected, requiredProviderIds,
       initialNodeIds: canvas.nodes.map(n => n.id),
       videoVersions: requestedVideoVersions(input.content, selected),
