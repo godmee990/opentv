@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { stream } from 'hono/streaming';
-import { z } from 'zod';
+import * as z from 'zod';
 import { parameterLimits, type LabError, type LabEvent, type LabModel, type LabRequest } from '../shared/model-lab.ts';
 import { compatibleFetch, generateByokText } from './providers/compatible.ts';
 import type { ProviderService } from './providers/store.ts';
