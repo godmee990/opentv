@@ -27,7 +27,8 @@ test('model lab streams text, switches models, saves a preset and excludes stopp
         id, name: i ? 'Beta' : 'Alpha', context_length: 65536,
         architecture: { input_modalities: ['text'], output_modalities: ['text'] },
         pricing: { prompt: i ? '0.000001' : '0', completion: i ? '0.000002' : '0' },
-        supported_parameters: i ? ['temperature'] : ['temperature', 'top_p', 'max_tokens'],
+        supported_parameters: i ? ['temperature', 'reasoning'] : ['temperature', 'top_p', 'max_tokens', 'reasoning'],
+        reasoning: { mandatory: !!i, supported_efforts: ['high', 'minimal', 'medium'] },
       })),
     });
     if (String(url) !== 'https://openrouter.ai/api/v1/chat/completions') {
@@ -57,7 +58,7 @@ test('model lab streams text, switches models, saves a preset and excludes stopp
   t.mock.method(studio.providers, 'listModels', async () => []);
   t.mock.method(studio.providers, 'getAccountStatus', async () => ({ signedIn: false, mode: 'byok' }));
   const { url } = await studio.listen(0, '127.0.0.1');
-  const browser = await fixture.launchBrowser({ executablePath, args: ['--no-sandbox', '--disable-gpu'] });
+  const browser = await fixture.launchBrowser({ executablePath, pipe: true, args: ['--no-sandbox', '--disable-gpu'] });
   const page = await browser.newPage();
   page.setDefaultTimeout(8000);
   await page.setViewport({ width: 1280, height: 800 });
@@ -99,7 +100,7 @@ test('model lab streams text, switches models, saves a preset and excludes stopp
   assert.equal((await page.$$('.lab-models button')).length, 1);
   await click('.lab-models button');
   await click('.lab header button:last-child');
-  await page.select('.lab select', '2');
+  await page.select('.lab-settings select', '2');
   await page.type('.lab-settings input:not([type])', 'Fixture');
   await click('.lab-settings .lab-row button');
   await page.type('.lab input[name=temperature]', '0');
@@ -111,11 +112,15 @@ test('model lab streams text, switches models, saves a preset and excludes stopp
   await page.waitForSelector(draft);
   await send('first');
   await finished(1);
+  assert.deepEqual(Reflect.get(requests[0], 'reasoning'), { enabled: false });
   assert.equal(requests[0].temperature, 0);
   assert.deepEqual(requests[0].messages, [{ role: 'system', content: system }, { role: 'user', content: 'first' }]);
   await click('.lab-switch');
   await page.type('.lab input[type=search]', 'Beta');
   await click('.lab-models button');
+  assert.equal(await page.$eval('.lab-effort select', el => (el as HTMLSelectElement).value), 'minimal');
+  assert.equal(await page.$('.lab-effort option[value=none]'), null);
+  await page.select('.lab-effort select', 'high');
   await send('cancel');
   await page.waitForFunction(() => document.querySelector('.lab-log')?.textContent?.includes('pending'));
   await click('.lab-primary');
@@ -126,11 +131,13 @@ test('model lab streams text, switches models, saves a preset and excludes stopp
   assert.ok(aborted);
   assert.equal(requests.length, 4);
   assert.equal(requests[3].model, 'other/beta');
+  assert.deepEqual(Reflect.get(requests[3], 'reasoning'), { effort: 'high' });
   assert.deepEqual(requests[3].messages.map(m => m.role), ['system', 'user', 'assistant', 'user']);
   assert.equal(requests[3].messages.at(-1)?.content, 'retry');
-  assert.deepEqual(await page.$$eval('.lab-author', rows => rows.map(r => r.textContent)), ['acme/alpha:free', 'other/beta']);
+  assert.deepEqual(await page.$$eval('.lab-author', rows => rows.map(r => r.firstChild?.textContent)), ['acme/alpha:free', 'other/beta']);
   await page.$eval('.lab-log', el => { el.scrollTop = 0; });
   await capture('chat');
+  await click('.lab-toggle');
   await page.setViewport({ width: 420, height: 720 });
   await page.evaluate(() => document.documentElement.dataset.theme = 'light');
   await page.$eval('.lab-log', el => { el.scrollTop = el.scrollHeight; });
@@ -143,16 +150,16 @@ test('model lab streams text, switches models, saves a preset and excludes stopp
   assert.equal(requests[4].temperature, 0);
   await page.setViewport({ width: 1100, height: 740 });
   await click('.lab header button:last-child');
-  await page.select('.lab select', '3');
+  await page.select('.lab-settings select', '3');
   await page.click('.lab-settings input:not([type])');
   await page.keyboard.down('Control');
   await page.keyboard.press('a');
   await page.keyboard.up('Control');
   await page.keyboard.type('Renamed');
   await click('.lab-settings .lab-row button:nth-of-type(2)');
-  assert.equal(await page.$eval('.lab select option:last-child', el => el.textContent), 'Renamed');
+  assert.equal(await page.$eval('.lab-settings select option:last-child', el => el.textContent), 'Renamed');
   await click('.lab-settings .lab-row button:nth-of-type(3)');
-  assert.equal((await page.$$('.lab option')).length, 4);
+  assert.equal((await page.$$('.lab-settings option')).length, 4);
   await click('.lab-settings .lab-row:last-child button:first-child');
   await click('.lab-settings button[type=submit]');
   await send('blank');
@@ -162,6 +169,22 @@ test('model lab streams text, switches models, saves a preset and excludes stopp
   await page.goto(url + '/model-lab?lang=en-US', { waitUntil: 'networkidle2' });
   await page.waitForSelector(draft);
   await capture('english');
+  await page.waitForSelector('.lab-session');
+  assert.equal(await page.$eval('.lab-effort select', el => (el as HTMLSelectElement).value), 'high');
+  await page.type('.lab-history input', 'retry');
+  await page.waitForFunction(() => document.querySelectorAll('.lab-open').length === 1);
+  await click('.lab-open');
+  await finished(2);
+  assert.deepEqual(await page.$$eval('.lab-user', els => els.map(el => el.textContent)), ['first', 'retry']);
+  await capture('restored');
+  await send('continue');
+  await finished(3);
+  assert.deepEqual(requests[6].messages.filter(m => m.role === 'user').map(m => m.content), ['first', 'retry', 'continue']);
+  assert.equal(requests[6].model, 'other/beta');
+  await click('.lab-session > button:last-child');
+  await click('.lab-session .lab-row button:last-child');
+  await page.waitForFunction(() => !document.querySelector('.lab-open') && !document.querySelector('.lab-user'));
+  await click('.lab-toggle');
   await page.click(draft);
   await page.keyboard.type('first line');
   await page.$eval(draft, el => el.dispatchEvent(new KeyboardEvent('keydown', {
@@ -173,8 +196,8 @@ test('model lab streams text, switches models, saves a preset and excludes stopp
   await page.keyboard.sendCharacter('x'.repeat(3000));
   await page.keyboard.press('Enter');
   await finished(1);
-  assert.equal(requests.length, 7);
-  assert.equal(requests[6].messages[0].content, 'first line\n' + 'x'.repeat(3000));
+  assert.equal(requests.length, 8);
+  assert.equal(requests[7].messages[0].content, 'first line\n' + 'x'.repeat(3000));
   assert.ok(await page.$eval('.lab-log', el => el.scrollWidth <= el.clientWidth));
   await click('.lab header button:last-child');
   await page.type('.lab input[name=top_p]', '0');
@@ -182,6 +205,6 @@ test('model lab streams text, switches models, saves a preset and excludes stopp
   await send('unsupported');
   await page.waitForSelector('.lab [role=alert]');
   assert.match(await page.$eval('.lab [role=alert]', el => el.textContent), /Unsupported/);
-  assert.equal(requests.length, 7);
+  assert.equal(requests.length, 8);
   assert.equal((await studio.store.listProjects()).length, 0);
 });

@@ -1,4 +1,9 @@
 export const labZh = {
+  history: '会话记录', searchHistory: '搜索提问或回答', local: '已完成的对话保存在本机', noHistory: '暂无会话记录',
+  turns: '轮', deleteChat: '删除会话', confirm: '确认删除', cancel: '取消', historyError: '无法读取或更新会话，请重试。',
+  unsaved: '本次回复未保存。请先复制内容，检查磁盘空间或重新打开会话。', noResults: '未找到相关会话',
+  reasoning: '推理', fixed: '模型固定', effort: { none: '关闭', minimal: '最低', low: '低', medium: '中',
+    high: '高', xhigh: '很高', max: '最高', enabled: '开启', default: '模型默认' },
   title: '测试大模型', settings: '设置', fresh: '新对话', choose: '选择模型', close: '关闭',
   welcome: '想测试什么？', hint: '选择 OpenRouter 模型，在设置中调整系统提示词和参数。', draft: '输入消息，Shift + Enter 换行',
   send: '发送', stop: '停止', copy: '复制', copied: '已复制', copyFailed: '复制失败，请手动选择文本。',
@@ -21,6 +26,11 @@ export const labZh = {
   },
 };
 export const labEn: typeof labZh = {
+  history: 'History', searchHistory: 'Search questions or replies', local: 'Completed turns are saved locally', noHistory: 'No chats yet',
+  turns: 'turns', deleteChat: 'Delete chat', confirm: 'Delete', cancel: 'Cancel', historyError: 'Could not read or update history. Try again.',
+  unsaved: 'Reply not saved. Copy it before checking disk space or reopening this chat.', noResults: 'No matching chats',
+  reasoning: 'Reasoning', fixed: 'Fixed by model', effort: { none: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium',
+    high: 'High', xhigh: 'Very high', max: 'Maximum', enabled: 'On', default: 'Model default' },
   title: 'Model lab', settings: 'Settings', fresh: 'New chat', choose: 'Choose model', close: 'Close',
   welcome: 'What would you like to test?', hint: 'Choose an OpenRouter model. Adjust the system prompt and parameters in Settings.',
   draft: 'Message · Shift + Enter for a new line', send: 'Send', stop: 'Stop', copy: 'Copy', copied: 'Copied',

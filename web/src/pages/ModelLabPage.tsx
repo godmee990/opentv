@@ -10,14 +10,14 @@ import Stop from 'open-design-ui/icons/stop-fill';
 import Down from 'open-design-ui/icons/arrow-down-s-line';
 import Close from 'open-design-ui/icons/close-line';
 import Add from 'open-design-ui/icons/add-line';
-import type { LabCatalog, LabError, LabMessage } from '@shared/model-lab';
+import type { LabCatalog, LabEffort, LabError, LabMessage, LabTurn as Turn } from '@shared/model-lab';
+import { ModelLabHistory } from './ModelLabHistory';
 import { modelLab } from '../api/client';
 import { SimpleMarkdown } from '../components/agent/SimpleMarkdown';
 import { useI18n } from '../store/useI18n';
 import { ModelLabSettings, readPreferences, storageKey } from './ModelLabSettings';
 import './model-lab.css';
 
-type Turn = { question: string; answer: string; model: string };
 type RequestState = { status: 'idle' } | { status: 'streaming'; turn: Turn } | { status: 'failed'; error: LabError };
 
 function Reply({ turn, pending }: { turn: Turn; pending?: boolean }) {
@@ -25,7 +25,7 @@ function Reply({ turn, pending }: { turn: Turn; pending?: boolean }) {
   const [copy, setCopy] = useState<'copy' | 'copied' | 'copyFailed'>('copy');
   return <article>
     <div className="lab-user">{turn.question}</div>
-    <div className="lab-author">{turn.model}</div>
+    <div className="lab-author">{turn.model}{turn.effort && <small> · {t.reasoning} {t.effort[turn.effort]}</small>}</div>
     {turn.answer ? <SimpleMarkdown text={turn.answer} textOnly /> : <span>…</span>}
     {!pending && <Button variant="plain" className="lab-copy" onClick={async () => {
       try {
@@ -44,6 +44,9 @@ export default function ModelLabPage() {
   const { settings, modelId } = prefs;
   const [storageError, setStorageError] = useState(false);
   const [messages, setMessages] = useState<Turn[]>([]);
+  const [sessionId, setSessionId] = useState<string>(() => crypto.randomUUID());
+  const [showHistory, setShowHistory] = useState(() => window.innerWidth >= 1000);
+  const [unsaved, setUnsaved] = useState(false);
   const [draft, setDraft] = useState('');
   const [request, setRequest] = useState<RequestState>({ status: 'idle' });
   const [catalog, setCatalog] = useState<LabCatalog | null>();
@@ -57,6 +60,8 @@ export default function ModelLabPage() {
   const active = useRef<AbortController | null>(null);
   const busy = request.status === 'streaming';
   const selected = catalog?.models.find(m => m.id === modelId);
+  const efforts = selected?.efforts;
+  const effort = efforts?.find(level => level === prefs.efforts?.[modelId]) ?? efforts?.[0];
   const filtered = panel === 'choose' && catalog?.models.filter(m =>
     (m.id + ' ' + m.name).toLowerCase().includes(query.trim().toLowerCase()));
 
@@ -100,7 +105,7 @@ export default function ModelLabPage() {
     active.current = controller;
     const question = draft;
     let answer = '';
-    const turn = { question, model: modelId, answer };
+    const turn = { question, model: modelId, answer, effort };
     const history: LabMessage[] = messages.flatMap(m => [
       { role: 'user', content: m.question }, { role: 'assistant', content: m.answer },
     ]);
@@ -109,15 +114,16 @@ export default function ModelLabPage() {
     setDraft('');
     setRequest({ status: 'streaming', turn });
     try {
-      const error = await modelLab.chat({ ...settings, model: modelId, messages: history }, controller.signal, delta => {
+      const error = await modelLab.chat({ ...settings, sessionId, effort, model: modelId, messages: history }, controller.signal, delta => {
         answer += delta;
         if (!controller.signal.aborted) setRequest({ status: 'streaming', turn: { ...turn, answer } });
       });
       if (controller.signal.aborted) return;
-      if (error) {
+      if (error && error !== 'unsaved') {
         setDraft(question);
         setRequest({ status: 'failed', error });
       } else {
+        setUnsaved(error === 'unsaved');
         setMessages([...messages, { ...turn, answer }]);
         setRequest({ status: 'idle' });
       }
@@ -137,7 +143,12 @@ export default function ModelLabPage() {
   function clear(fresh: boolean) {
     active.current?.abort();
     active.current = null;
-    if (fresh) setMessages([]);
+    if (fresh) {
+      setMessages([]);
+      setSessionId(crypto.randomUUID());
+      setUnsaved(false);
+      pinned.current = true;
+    }
     setDraft(!fresh && busy ? request.turn.question : '');
     setRequest({ status: 'idle' });
     composer.current?.focus();
@@ -149,18 +160,35 @@ export default function ModelLabPage() {
     <header className="lab-row">
       <h1>{t.title}</h1>
       <Button variant="plain" onClick={() => clear(true)}><Add />{t.fresh}</Button>
+      <Button variant="plain" aria-pressed={showHistory} className="lab-toggle" onClick={() => setShowHistory(!showHistory)}>
+        <Chat />{t.history}
+      </Button>
       <Button variant="plain" onClick={() => setPanel('settings')}><Gear />{t.settings}</Button>
     </header>
+    {showHistory && <ModelLabHistory id={sessionId} revision={messages.length} busy={busy} close={() => setShowHistory(false)}
+      removed={() => clear(true)} select={(key, turns) => {
+        if (active.current) return;
+        setMessages(turns);
+        setSessionId(key);
+        setPrefs(p => ({ ...p, modelId: turns[turns.length - 1].model }));
+        setDraft('');
+        setUnsaved(false);
+        setRequest({ status: 'idle' });
+        pinned.current = true;
+        if (window.innerWidth < 1000) setShowHistory(false);
+        composer.current?.focus();
+      }} />}
     <div className="lab-log" ref={log} role="log" onScroll={e => {
       const el = e.currentTarget;
       pinned.current = el.scrollHeight - el.clientHeight - el.scrollTop < 60;
     }}>
       {!messages.length && !busy && <div className="lab-welcome"><Chat size={32} /><h2>{t.welcome}</h2>{t.hint}</div>}
-      {messages.map((turn, i) => <Reply key={i} turn={turn} />)}
+      {messages.map((turn, i) => <Reply key={sessionId + i} turn={turn} />)}
       {busy && <Reply turn={request.turn} pending />}
     </div>
     <footer>
       {storageError && <p role="alert">{t.storage}</p>}
+      {unsaved && <p role="alert">{t.unsaved}</p>}
       {warning && <div className="lab-row" role="alert">{warning}<Button variant="plain" onClick={() => setRefresh(refresh + 1)}>{t.refresh}</Button></div>}
       {request.status === 'failed' && <div className="lab-row" role="alert">{t.errors[request.error]}
         <Button variant="plain" disabled={!selected || !draft.trim() || !catalog?.configured} onClick={send}>{t.retry}</Button>
@@ -179,6 +207,12 @@ export default function ModelLabPage() {
             onClick={() => { setQuery(''); setPanel('choose'); }}>
             <span>{selected?.name || modelId || t.choose}</span><Down />
           </Button>
+          {efforts && <label className="lab-effort">{t.reasoning}
+            <select aria-label={t.reasoning} disabled={busy || efforts.length === 1} value={effort}
+              onChange={e => setPrefs({ ...prefs, efforts: { ...prefs.efforts, [modelId]: e.target.value as LabEffort } })}>
+              {efforts.map(level => <option key={level} value={level}>{efforts.length === 1 ? t.fixed : t.effort[level]}</option>)}
+            </select>
+          </label>}
           <Button variant="plain" className="lab-primary" aria-label={busy ? t.stop : t.send}
             disabled={!busy && (!draft.trim() || !selected || !catalog?.configured)}
             onClick={() => busy ? clear(false) : void send()}>{busy ? <Stop /> : <Send />}</Button>

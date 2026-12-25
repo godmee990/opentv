@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import { Button } from 'open-design-ui/button';
 import { localPreferences } from '../store/preferences';
-import { parameterLimits, type LabParameter, type LabSettings } from '@shared/model-lab';
+import { labEfforts, parameterLimits, type LabEffort, type LabParameter, type LabSettings } from '@shared/model-lab';
 import { useI18n } from '../store/useI18n';
 
 type Preset = { name: string; system: string };
-export type Preferences = { settings: LabSettings; presets: Preset[]; modelId: string };
+export type Preferences = { settings: LabSettings; presets: Preset[]; modelId: string; efforts?: Record<string, LabEffort> };
 export const storageKey = 'model-lab.v1';
 const parameters = Object.keys(parameterLimits) as LabParameter[];
 
@@ -23,7 +23,9 @@ export function readPreferences(): Preferences {
       if (Number.isFinite(value) && value >= min && value <= max &&
         (key !== 'max_tokens' || Number.isInteger(value))) settings[key] = value;
     }
-    return { settings, presets: saved.presets, modelId: saved.modelId };
+    const efforts = Object.fromEntries(Object.entries(saved.efforts ?? {}).filter(([, v]) =>
+      labEfforts.includes(v as LabEffort))) as Record<string, LabEffort>;
+    return { settings, presets: saved.presets, modelId: saved.modelId, efforts };
   } catch {
     return empty;
   }

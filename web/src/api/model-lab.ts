@@ -1,15 +1,30 @@
-import type { LabCatalog, LabError, LabEvent, LabRequest } from '@shared/model-lab';
+import type { LabCatalog, LabError, LabEvent, LabRequest, LabSession, LabTurn } from '@shared/model-lab';
 import { apiFetch } from './transport';
 import { ApiError } from './job-poll';
 
 export const modelLab = {
+  async search(query: string, signal: AbortSignal): Promise<LabSession[]> {
+    const res = await apiFetch('/model-lab/sessions/search', { method: 'POST', signal,
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(query) });
+    if (!res.ok) throw new ApiError('history', res.status);
+    return res.json();
+  },
+  async turns(id: string): Promise<LabTurn[]> {
+    const res = await apiFetch('/model-lab/sessions/' + encodeURIComponent(id), { cache: 'no-store' });
+    if (!res.ok) throw new ApiError('history', res.status);
+    return res.json();
+  },
+  async remove(id: string) {
+    const res = await apiFetch('/model-lab/sessions/' + encodeURIComponent(id), { method: 'DELETE' });
+    if (!res.ok) throw new ApiError('history', res.status);
+  },
   async models(signal: AbortSignal): Promise<LabCatalog> {
     const response = await apiFetch('/model-lab/models', { signal, cache: 'no-store' });
     if (!response.ok) throw new ApiError('network', response.status);
     return response.json();
   },
 
-  async chat(input: LabRequest, signal: AbortSignal, append: (text: string) => void): Promise<LabError | undefined> {
+  async chat(input: LabRequest, signal: AbortSignal, append: (text: string) => void): Promise<LabError | 'unsaved' | undefined> {
     const response = await apiFetch('/model-lab/chat', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal,
     });
@@ -26,7 +41,7 @@ export const modelLab = {
         pending = rows.pop() ?? '';
         for (const row of rows) {
           const event: LabEvent = JSON.parse(row);
-          if ('done' in event) return;
+          if ('done' in event) return event.unsaved ? 'unsaved' : undefined;
           if ('error' in event) return event.error;
           append(event.delta);
         }
