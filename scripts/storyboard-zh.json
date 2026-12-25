@@ -10,6 +10,7 @@
   "local_validation": "镜头内容或时长未通过校验",
   "local_plot": "未能核对原始剧情",
   "local_dialogue": "原始对白未通过校验",
+  "timeout": "分镜写作超时，请检查服务后重试",
   "network": "网络请求失败",
   "http_error": "服务返回 HTTP 错误",
   "provider_error": "模型服务或请求准备失败",

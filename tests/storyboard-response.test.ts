@@ -60,5 +60,6 @@ test('conflicting source identity, prose, timing, refusals and malformed blocks 
 
 test('untimed events recover original punctuation but do not accept changed words', () => {
   assert.equal(bind([{ ...shot, storyEvent: '车来, 雨停!' }], '车来，雨停！').shots[0].storyEvent, '车来，雨停！');
+  assert.equal(bind([{ ...shot, storyEvent: 'Train arrives。' }], 'Train  arrives.').shots[0].storyEvent, 'Train  arrives.');
   assert.throws(() => bind([{ ...shot, storyEvent: '车走, 雨停!' }], '车来，雨停！'));
 });

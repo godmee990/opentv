@@ -1,35 +1,48 @@
-import { storyboardCause } from './storyboard-diagnostic.ts';
+import { storyboardSource, type StoryboardSource } from '../shared/storyboard-source.ts';
+import { storyboardCause, storyboardFailure, storyboardRoute } from './storyboard-diagnostic.ts';
 import { NodeValidationError } from '../shared/node-validation.ts';
 import type { CanvasNodeData, ScriptShot } from '../shared/types.ts';
 import { requireDecision, sensitiveGuidance, type CreativeWriter } from './creative-decision.ts';
 
 export async function storyboardWriting(
   writer: CreativeWriter, treatment: CanvasNodeData['scriptTreatment'] = 'auto',
-  brief: string, imageCount: number, signal?: AbortSignal,
-): Promise<{ route: 'general' | 'sensitive'; guidance: string }> {
+  brief: string, imageCount: number, signal?: AbortSignal, original = brief,
+): Promise<{ route: 'general' | 'sensitive'; guidance: string; source: StoryboardSource }> {
   if (treatment !== 'normal' && treatment !== 'sensitive' && treatment !== 'auto') {
     throw new NodeValidationError('Invalid storyboard treatment.');
   }
   const route = treatment === 'auto'
     ? await requireDecision(writer, brief, signal, message => new NodeValidationError(message), 'Script')
     : treatment === 'normal' ? 'general' : treatment;
+  signal?.throwIfAborted();
+  storyboardRoute(route);
   const timing = '\nPlan totalDurationSec and integer durationSec for every shot (1–15 seconds). Honor specified shot count, durations and total exactly. Otherwise allocate time by action and dialogue. The sum must equal the total. Example numbers are placeholders.';
-  if (route === 'general') return { route, guidance: timing };
+  if (route === 'general') return { route, guidance: timing, source: { brief } };
+  const source = storyboardSource(original);
+  if (!source) throw storyboardFailure('local_timing', 'Check the numbered scene headings and durations.');
+  const { blocks } = source;
+  if (blocks) checkPlan(original, blocks, {});
   const manifest = Array.from({ length: imageCount }, (_, i) => '<Picture ' + (i + 1) + '>').join(', ');
   const guidance = timing + sensitiveGuidance +
     '\nWrite final Ref2VA directions inside the existing fields. Default to Simplified Chinese for the title, shot titles, scene, camera, visualPrompt and motionPrompt. Honor explicit output language requests for the fields they apply to. Preserve JSON keys and reference labels. Available image slots in order: ' + (manifest || 'none') +
     '. Use only these labels and only known traits from the brief. Never invent attachments, filenames or voice tracks. With no references, describe continuity in words.' +
-    ' Each shot MUST include a separate storyEvent field. Copy a contiguous verbatim excerpt from the original story containing the full event for that shot, including explicit relationship and consent facts, even when the camera cuts away. Do not paraphrase this field. For an open-ended idea reuse its exact premise. Use scene for non-explicit staging only. Check every event, speaker and the ending before returning JSON.' +
+    (blocks
+      ? ' Stage each numbered scene once in order. Return sourceIndex equal to the scene number. The application supplies storyEvent and dialogue from the original. Omit both fields. Do not retell or alter events or add speech.'
+      : ' Each shot MUST include a separate storyEvent field. Copy a contiguous verbatim excerpt including the full event. For an open-ended idea reuse its exact premise. Keep exact spoken words in dialogue.') +
+    ' Use scene for non-explicit staging only. Check every event, speaker and the ending before returning JSON.' +
     ' Include top-level "plotPreserved":true only if all specified events and dialogue were preserved. Otherwise return {"plotPreserved":false,"refusal":true}.' +
     ' scene gives intent and context. visualPrompt grounds the opening pose, layout, wardrobe, lighting and framing. camera specifies lens position and movement.' +
     ' motionPrompt continues from that pose with explicit second ranges (0–1s, 1s to durationSec), timed visible beats and a concrete end pose or cutaway for the next shot.' +
-    ' Keep exact spoken words and language in dialogue and allow time for delivery. For silent shots leave dialogue empty. Avoid repeating directions across fields.';
+    ' Allow time for delivery of each original line. Avoid repeating directions across fields.';
   const example = {
-    title: 'Title', plotPreserved: true, totalDurationSec: 3,
-    shots: [{ index: 1, title: 'Shot title', storyEvent: 'Exact excerpt from the brief', scene: 'Staging',
-      camera: 'Framing and movement', visualPrompt: 'Opening frame', motionPrompt: '0–3s action', dialogue: '', durationSec: 3 }],
+    title: 'Title', plotPreserved: true, totalDurationSec: blocks?.reduce((sum, b) => sum + b.durationSec, 0) ?? 3,
+    shots: (blocks ?? [{ index: 1, durationSec: 3 }]).map(({ index, durationSec }) => ({
+      ...(blocks ? { sourceIndex: index } : { index, storyEvent: 'Exact excerpt from the brief', dialogue: '' }),
+      title: 'Shot title', scene: 'Staging', camera: 'Framing and movement',
+      visualPrompt: 'Opening frame', motionPrompt: '0–' + durationSec + 's action', durationSec,
+    })),
   };
-  return { route, guidance: guidance + '\nReturn only JSON. Follow this shape, replacing all placeholders and matching the requested language, shot count and timing:\n' + JSON.stringify(example) };
+  return { route, source, guidance: guidance + '\nReturn only JSON. Follow this shape, replacing all placeholders and matching the requested language, shot count and timing:\n' + JSON.stringify(example) };
 }
 
 export function shotSeconds(item: Record<string, unknown>, index?: number) {

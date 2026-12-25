@@ -1,5 +1,6 @@
 import { storyboardFailure, storyboardText } from './storyboard-diagnostic.ts';
 import type { ScriptShot } from '../shared/types.ts';
+import { storyboardSource, type StoryboardSource } from '../shared/storyboard-source.ts';
 import { checkPlan, shotSeconds } from './storyboard.ts';
 
 function extractJsonObject(raw: string): unknown {
@@ -87,13 +88,17 @@ function storyboardOutput(raw: string, finishReason?: string) {
     title: nested.title ?? outer.title, plotPreserved, totalDurationSec,
     shots: shots.map((item, i) => {
       if (!object(item)) throw storyboardFailure('missing_scene', 'Missing scene in shot ' + (i + 1) + '.');
-      if (item.refusal) throw storyboardFailure('structured_refusal', 'Storyboard request declined by the model.');
+      checkRefusal(item);
+      if (item.plotPreserved === false || item.plot_preserved === false) {
+        throw storyboardFailure('local_plot', 'The writer changed the original plot.');
+      }
       const visualPrompt = field([item], 'visualPrompt', 'visual_prompt');
       const scene = [item.scene, item.description, visualPrompt, item.prompt]
         .find(value => typeof value === 'string' && value.trim());
       if (!scene) throw storyboardFailure('missing_scene', 'Missing scene in shot ' + (i + 1) + '.');
       return {
         ...item, scene, visualPrompt,
+        sourceIndex: field([item], 'sourceIndex', 'source_index'),
         motionPrompt: field([item], 'motionPrompt', 'motion_prompt'),
         sfxPrompt: field([item], 'sfxPrompt', 'sfx_prompt'),
         storyEvent: field([item], 'storyEvent', 'story_event'),
@@ -103,7 +108,31 @@ function storyboardOutput(raw: string, finishReason?: string) {
   };
 }
 
-export function parseShotsFromLlm(raw: string, shotName: string, brief?: string, finishReason?: string, sensitive = false) {
+function excerpt(brief: string, event: string, offset: number) {
+  const ignored = /[\s，。！？、；：“”「」,!?;:"]|(?<!\d)\.|\.(?!\d)/g;
+  const needle = event.replace(ignored, '');
+  if (!needle) return;
+  const exact = brief.indexOf(event, offset);
+  if (exact >= 0) return { index: exact, text: event };
+  const tail = brief.slice(offset);
+  const positions: number[] = [];
+  let from = 0;
+  for (const skip of tail.matchAll(ignored)) {
+    while (from < skip.index) positions.push(offset + from++);
+    from++;
+  }
+  while (from < tail.length) positions.push(offset + from++);
+  const normalized = tail.replace(ignored, '');
+  const match = normalized.indexOf(needle);
+  if (match < 0) return;
+  const index = positions[match];
+  let end = positions[match + needle.length - 1] + 1;
+  if (/[。！？.!?]$/.test(event) && /[。！？.!?]/.test(brief[end] ?? '')) end++;
+  return { index, text: brief.slice(index, end) };
+}
+
+export function parseShotsFromLlm(raw: string, shotName: string, input?: string | StoryboardSource, finishReason?: string, sensitive = false) {
+  const brief = typeof input === 'string' ? input : input?.brief;
   const parsed = (brief === undefined ? extractJsonObject(raw) : storyboardOutput(raw, finishReason)) as
     | { title?: string; shots?: Array<Record<string, unknown>> }
     | Array<Record<string, unknown>>;
@@ -149,14 +178,36 @@ export function parseShotsFromLlm(raw: string, shotName: string, brief?: string,
     if (!parsed || !('plotPreserved' in parsed) || parsed.plotPreserved !== true) {
       throw storyboardFailure('missing_claim', 'Missing plotPreserved confirmation.');
     }
+    const source = typeof input === 'string' ? storyboardSource(input) : input;
+    if (!source) throw storyboardFailure('local_timing', 'Check the numbered scene headings and durations.');
+    const blocks = source.blocks;
+    if (blocks && blocks.length !== shots.length) {
+      throw storyboardFailure('local_timing', 'Storyboard timing does not match the specified plan. Regenerate or revise the timing.');
+    }
     let eventOffset = 0;
     for (const [i, item] of rawShots.entries()) {
       const event = typeof item.storyEvent === 'string' ? item.storyEvent.trim() : '';
-      const index = brief.indexOf(event, eventOffset);
+      const block = blocks?.[i];
+      if (block) {
+        if (item.sourceIndex !== block.index || (item.index !== undefined && item.index !== block.index) ||
+            (item.storyEvent != null && item.storyEvent !== block.storyEvent)) {
+          throw storyboardFailure('local_plot', 'Check sourceIndex and original text in shot ' + block.index + '.');
+        }
+        if (shots[i].durationSec !== block.durationSec) {
+          throw storyboardFailure('local_timing', 'Storyboard timing does not match shot ' + block.index + '.');
+        }
+        if (item.dialogue && item.dialogue !== block.dialogue) {
+          throw storyboardFailure('local_dialogue', 'The writer changed the original dialogue.');
+        }
+        shots[i].storyEvent = block.storyEvent;
+        shots[i].dialogue = block.dialogue;
+        continue;
+      }
+      const match = excerpt(brief, event, eventOffset);
       if (!event) throw storyboardFailure('missing_event', 'Missing storyEvent in shot ' + (i + 1) + '.');
-      if (index < 0) throw storyboardFailure('local_plot', 'Event does not match the original plot in shot ' + (i + 1) + '.');
-      shots[i].storyEvent = event;
-      eventOffset = index;
+      if (!match) throw storyboardFailure('local_plot', 'Event does not match the original plot in shot ' + (i + 1) + '.');
+      shots[i].storyEvent = match.text;
+      eventOffset = match.index;
     }
     const dialogue = shots.map(s => s.dialogue ?? '').join('\n');
     let offset = 0;

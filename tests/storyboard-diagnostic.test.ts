@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -13,7 +14,7 @@ const context = {
   projectId: 'proj', canvasId: 'canvas', nodeId: 'node', treatment: 'auto', route: 'sensitive',
 } as const;
 
-test('concurrent storyboard requests keep only the final system prompt and their own response metadata', async t => {
+test('concurrent storyboard requests keep only the final system prompt digest and their own response metadata', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'storyboard-diagnostics-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const brief = 'Train says "private story"';
@@ -50,7 +51,8 @@ test('concurrent storyboard requests keep only the final system prompt and their
     assert.doesNotMatch(raw, /private|headers|apiKey/i);
     const data = JSON.parse(raw);
     assert.equal(data.cause, jobId);
-    assert.equal(data.systemPrompt, sent);
+    assert.equal(data.systemPromptHash, createHash('sha256').update(sent).digest('hex'));
+    assert.doesNotMatch(raw, /System /);
     assert.equal(data.mode, 'auto');
     assert.equal(data.requestedModel, 'selected');
     if (jobId === 'network' || jobId === 'http_error') {
@@ -116,7 +118,7 @@ test('script and director record the actual manual and automatic writer requests
     const raw = await readFile(join(dir, 'storyboard-job-' + type + '.json'), 'utf8');
     assert.doesNotMatch(raw, /private brief/);
     const record = JSON.parse(raw);
-    assert.equal(record.systemPrompt, systemPrompt);
+    assert.equal(record.systemPromptHash, createHash('sha256').update(systemPrompt!).digest('hex'));
     assert.equal(record.nodeId, type);
     assert.equal(record.mode, type === 'script' ? 'manual' : 'auto');
     assert.equal(record.route, 'general');
@@ -175,7 +177,10 @@ test('writer timeout and cancellation settle a stalled body even if the transpor
     const pending = diagnoseStoryboard(dir, { ...context, jobId }, async (signal: AbortSignal) => {
       signal.addEventListener('abort', () => { aborted = true; });
       if (jobId === 'cancelled') parent.abort();
-      return new Promise(() => {});
+      return generateCompatibleText({ baseUrl: 'https://fixture.invalid', model: 'mock', messages: [], signal },
+        async () => new Response(new ReadableStream({ start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"choices":['));
+        } })));
     }, parent.signal, 30);
     await assert.rejects(pending, { name: jobId === 'timeout' ? 'TimeoutError' : 'AbortError' });
     assert.equal(aborted, true);

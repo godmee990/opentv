@@ -10,13 +10,13 @@ type StoryboardContext = {
   canvasId: string;
   nodeId: string;
   treatment: CanvasNodeData['scriptTreatment'];
-  route: 'general' | 'sensitive';
+  route: 'general' | 'sensitive' | 'pending';
 };
 
 type Cause = 'provider_filter' | 'provider_refusal' | 'structured_refusal' | 'prose_refusal'
   | 'length' | 'empty' | 'invalid_json' | 'local_validation' | 'local_plot' | 'local_dialogue'
   | 'missing_shots' | 'missing_scene' | 'missing_claim' | 'missing_event' | 'local_timing' | 'ambiguous'
-  | 'network' | 'http_error' | 'provider_error' | 'cancelled' | 'success';
+  | 'timeout' | 'network' | 'http_error' | 'provider_error' | 'cancelled' | 'success';
 
 export type StoryboardDiagnostic = StoryboardContext & {
   timestamp: string;
@@ -30,7 +30,7 @@ export type StoryboardDiagnostic = StoryboardContext & {
   generationId: string | null;
   finish_reason: string | null;
   native_finish_reason: string | null;
-  systemPrompt: string | null;
+  systemPromptHash: string | null;
   cause: Cause;
 };
 
@@ -75,7 +75,7 @@ export function storyboardRequest<T extends { systemPrompt?: string; model?: str
   if (record) {
     record.requestedModel = input.model ?? null;
     record.requestedProvider = input.providerId ?? null;
-    record.systemPrompt = input.systemPrompt ?? null;
+    record.systemPromptHash = input.systemPrompt ? createHash('sha256').update(input.systemPrompt).digest('hex') : null;
   }
   return input;
 }
@@ -120,24 +120,42 @@ export function storyboardFailure(cause: Cause, message: string) {
   return new Error(message);
 }
 
-export async function diagnoseStoryboard<T>(directory: string | undefined, context: StoryboardContext, run: () => Promise<T>) {
-  if (!directory) return run();
+export function storyboardRoute(route: 'general' | 'sensitive') {
+  const record = scope.getStore();
+  if (record) record.route = route;
+}
+
+export async function diagnoseStoryboard<T>(
+  directory: string | undefined, context: StoryboardContext, run: (signal: AbortSignal) => Promise<T>,
+  parent?: AbortSignal, timeoutMs = 120_000,
+) {
   const record: ActiveDiagnostic = {
-    [raw]: await claimCapture(directory, context) ? null : undefined,
+    [raw]: directory && await claimCapture(directory, context) ? null : undefined,
     ...context, timestamp: new Date().toISOString(), mode: context.treatment === 'auto' ? 'auto' : 'manual',
     requestedModel: null, requestedProvider: null, resolvedModel: null, resolvedProvider: null,
     returnedModel: null, returnedProvider: null, generationId: null, finish_reason: null,
-    native_finish_reason: null, systemPrompt: null, cause: 'provider_error',
+    native_finish_reason: null, systemPromptHash: null, cause: 'provider_error',
   };
+  const deadline = new AbortController();
+  const signal = parent ? AbortSignal.any([parent, deadline.signal]) : deadline.signal;
+  const timer = setTimeout(() => deadline.abort(new DOMException('Storyboard writing timed out. Check the provider and try again.', 'TimeoutError')), timeoutMs);
+  const stopped = Promise.withResolvers<never>();
+  const abort = () => stopped.reject(signal.reason);
   try {
-    const result = await scope.run(record, run);
+    signal.throwIfAborted();
+    signal.addEventListener('abort', abort, { once: true });
+    const result = await Promise.race([stopped.promise, scope.run(record, run, signal)]);
+    signal.throwIfAborted();
     record.cause = 'success';
     return result;
   } catch (error) {
-    if (error instanceof Error && error.name === 'AbortError') record.cause = 'cancelled';
+    if (deadline.signal.aborted || (error instanceof Error && error.name === 'TimeoutError')) record.cause = 'timeout';
+    else if (signal.aborted || (error instanceof Error && error.name === 'AbortError')) record.cause = 'cancelled';
     throw error;
   } finally {
-    await saveDiagnostic(directory, record).catch(() => console.warn('Could not save local storyboard diagnostics.'));
+    clearTimeout(timer);
+    signal.removeEventListener('abort', abort);
+    if (directory) await saveDiagnostic(directory, { ...record }).catch(() => console.warn('Could not save local storyboard diagnostics.'));
   }
 }
 
