@@ -1,6 +1,7 @@
 import type { CanvasDocument, CanvasNode, ScriptShot } from './types.ts';
 
 export interface TreatmentSettings {
+  h3ShotOnly?: boolean;
   storyboardMode?: 'whole' | 'per-shot';
   scriptTreatment?: 'auto' | 'normal' | 'sensitive';
   sensitiveWriter?: { model: string; providerId: string };

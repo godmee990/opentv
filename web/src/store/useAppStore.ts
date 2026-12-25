@@ -2664,7 +2664,8 @@ function createAppStore(
 
     if (!mountedBuild && existingNode.type === 'video' && get().userSettings.preferRunPodH3 &&
         ['model', 'providerId', 'mode', 'inputAssets'].some(k => Object.hasOwn(dataPatch, k))) {
-      dataPatch = h3Video(current, { ...existingNode, data: { ...existingNode.data, ...dataPatch } }).data;
+      const { model, providerId, mode } = h3Video(current, { ...existingNode, data: { ...existingNode.data, ...dataPatch } }).data;
+      dataPatch = { ...dataPatch, model, providerId, mode };
     }
     dataPatch = upscalePatch(existingNode, dataPatch, get().models);
 
@@ -2714,7 +2715,7 @@ function createAppStore(
 
     let nextEdges = current.edges;
     let removedIncompatible = 0;
-    if (modeChanged) {
+    if (modeChanged && (mountedBuild || !dataPatch.h3ShotOnly)) {
       const updatedTarget = nextNodes.find((n) => n.id === nodeId)!;
       const nodesMap = new Map(nextNodes.map((n) => [n.id, n]));
       const reconciled = reconcileEdgesForNodeMode(updatedTarget, current.edges, nodesMap);

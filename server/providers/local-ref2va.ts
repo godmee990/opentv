@@ -1,8 +1,15 @@
+import { createHash, randomInt } from 'node:crypto';
 import { refLimit, referenceManifest } from '../../shared/storyboard-plan.ts';
 import { detectLocalVideoEngine } from '../../shared/local-video-engine.ts';
 import type { ProviderConfig } from '../../shared/types.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { computeDimensions, resolveInputMedia, withTimeout, type LocalGenerationResult, type LocalVideoGenerationOptions } from './local-video.ts';
+
+export function h3TakeSeed(provider: string, seed: unknown, key?: string) {
+  if (typeof seed === 'number') return seed;
+  if (provider !== 'local-minimax-h3') return;
+  return key ? createHash('sha256').update(key).digest().readUIntBE(0, 6) : randomInt(2 ** 47);
+}
 
 export function usesRef2vaCompanion(provider: ProviderConfig, modelId: string, engine?: string) {
   return provider.kind === 'local-video' && (engine ?? detectLocalVideoEngine(provider)) === 'comfyui' && provider.id === 'local-minimax-h3' &&
@@ -19,7 +26,6 @@ export function localReferenceRequest(provider: ProviderConfig, model: string, m
 }
 
 export async function generateRef2va(opts: LocalVideoGenerationOptions & { idempotencyKey?: string; generateAudio?: boolean }, request = fetch): Promise<LocalGenerationResult> {
-  const { createHash } = await import('node:crypto');
   const endpoint = 'http://127.0.0.1:8199/api/ref2va';
   const probe = await request(endpoint, { redirect: 'error', signal: withTimeout(opts.signal, 10000) })
     .catch(error => { throw new Error('Ref2VA companion unavailable at 127.0.0.1:8199', { cause: error }); });

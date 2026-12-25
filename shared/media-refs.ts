@@ -1,3 +1,4 @@
+import { h3Opening } from './h3-opening.ts';
 import { endpoints } from './api-environment.ts';
 import { hasAnySelectedPreset } from './node-presets.ts';
 import type { AssetRef, CanvasDocument, CanvasNode, StoryEntity } from './types.ts';
@@ -134,9 +135,13 @@ export function collectCanvasMediaRefs(
 export function getOrderedIncomingEntries(
   canvas: Pick<CanvasDocument, 'nodes' | 'edges'> | undefined,
   nodeId: string,
+  target?: CanvasNode,
 ): Array<{ edge: CanvasDocument['edges'][number]; source: CanvasNode }> {
   if (!canvas) return [];
   const byId = new Map(canvas.nodes.map((n) => [n.id, n]));
+  const node = target ?? byId.get(nodeId);
+  const opening = node && h3Opening(canvas, node);
+  if (opening) return opening.entries;
   return canvas.edges
     .filter((edge) => edge.target === nodeId)
     .map((edge) => ({ edge, source: byId.get(edge.source) }))

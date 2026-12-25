@@ -1,3 +1,5 @@
+import { getOrderedIncomingEntries } from '../../shared/media-refs.ts';
+import { h3Opening } from '../../shared/h3-opening.ts';
 import { h3Video, routeVideos } from '../../shared/h3-routing.ts';
 import { sameLayoutContent } from '../projects/layout.ts';
 import { activeCharge, withChargeNode } from '../agents/charge.ts';
@@ -1231,18 +1233,8 @@ export class WorkflowExecutor {
     const projectId = project.id;
     canvas = await localizeTemplateInputs(this.store, project, canvas, node, plannedUpstreamNodeIds, canAccessProject, signal, model);
     const byId = new Map(canvas.nodes.map((n) => [n.id, n]));
-    const incomingEntries = canvas.edges
-      .filter((e) => e.target === node.id)
-      .map((edge) => ({ edge, source: byId.get(edge.source) }))
-      .filter((entry): entry is { edge: CanvasEdge; source: CanvasNode } => Boolean(entry.source))
-      .sort((a, b) => {
-        if (node.type === 'image') return canvas.nodes.indexOf(a.source) - canvas.nodes.indexOf(b.source);
-        const dy = a.source.position.y - b.source.position.y;
-        if (Math.abs(dy) > 20) return dy;
-        const dx = a.source.position.x - b.source.position.x;
-        if (dx !== 0) return dx;
-        return a.edge.id.localeCompare(b.edge.id);
-      });
+    const incomingEntries = getOrderedIncomingEntries(canvas, node.id, node);
+    if (node.type === 'image') incomingEntries.sort((a, b) => canvas.nodes.indexOf(a.source) - canvas.nodes.indexOf(b.source));
 
     const plan = storyboardPlan(canvas, node);
     if (plan?.error) throw new NodeValidationError(plan.error);
@@ -1719,7 +1711,8 @@ export class WorkflowExecutor {
       const isExtend = videoMode === 'video-extend';
       const usesVideoInput =
         isLipsync || isUpscale || isExtend || videoMode === 'video-to-video';
-      const referenceImages = isTextToVideo || isLipsync || isUpscale || isExtend ? [] : upstream.referenceImagePaths;
+      const referenceImages = isTextToVideo || isLipsync || isUpscale || isExtend ? [] : upstream.referenceImagePaths.filter(path =>
+        node.data.model !== 'local/minimax-h3-fl2va' || (path !== firstFramePath && path !== lastFramePath));
       const video = usesVideoInput ? upstream.videoClipPaths[0]?.path : undefined;
       const references = videoMode === 'reference-to-video' ? {
         videos: upstream.videoClipPaths.map(clip => clip.path), audio: upstream.audioTracks.map(track => track.path),
@@ -1848,7 +1841,7 @@ export class WorkflowExecutor {
     const plan = storyboardPlan(canvas, effectiveNode);
     const extra = await this.composePrompt(effectiveNode, upstream.promptParts);
     const combinedPrompt = plan ? storyboardDirections(plan.segments[0], plan.manifest,
-      !effectiveNode.data.generateAudio, plan.mode === 'bound' ? '' : extra) : extra;
+      !effectiveNode.data.generateAudio, plan.mode === 'bound' ? '' : extra) : (h3Opening(canvas, effectiveNode)?.prefix ?? '') + extra;
     const hasDirectOrMissingImage = upstream.directImagePaths.length > 0 || upstream.missingDirectImages.length > 0;
     const hasDirectOrMissingVideo = upstream.videoClipPaths.length > 0 || upstream.missingVideos.length > 0;
     const videoMode = effectiveNode.type === 'video'

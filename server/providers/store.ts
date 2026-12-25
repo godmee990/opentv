@@ -124,7 +124,7 @@ import type { VideoOrderUpdate } from './media-recovery.ts';
 import { preflightSyncVideo, confirmedSyncRequest, assertLipsyncAudioSupport, canResolveCompatibleVideo, checkCompatibleLimits, checkProviderSupport, localFallback, pinnedCompatibleVideo } from './provider-support.ts';
 import { sanitizeProviderForClient } from './client-config.ts';
 import { activeCharge } from '../agents/charge.ts';
-import { generateRef2va, localReferenceRequest, usesRef2vaCompanion } from './local-ref2va.ts';
+import { h3TakeSeed, generateRef2va, localReferenceRequest, usesRef2vaCompanion } from './local-ref2va.ts';
 import { localH3Model, routedH3Model } from './local-video-models.ts';
 import { unavailableLocalImage } from './local-image.ts';
 import { localFailure } from './local-diagnostics.ts';
@@ -3097,7 +3097,7 @@ export class ProviderService {
         prompt: req.prompt,
         image, lastImage: req.lastImage, referenceImages: req.referenceImages,
         duration: req.duration, resolution: req.resolution, aspectRatio: req.aspectRatio,
-        seed: typeof req.extraParams?.seed === 'number' ? req.extraParams.seed : undefined,
+        seed: h3TakeSeed(provider.id, req.extraParams?.seed, req.idempotencyKey),
         signal: req.signal,
         onProgress: req.onProgress,
       });

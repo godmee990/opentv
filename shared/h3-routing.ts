@@ -1,3 +1,4 @@
+import { h3Opening } from './h3-opening.ts';
 import { canonicalizeVideoMode } from './model-capabilities.ts';
 import type { CanvasDocument, CanvasNode } from './types.ts';
 
@@ -30,6 +31,9 @@ export function h3Binding(intent: VideoIntent) {
 export function h3Video(canvas: CanvasDocument, node: CanvasNode): CanvasNode {
   if (node.type !== 'video') return node;
   const data = node.data;
+  if (data.h3ShotOnly === true && h3Opening(canvas, node)) {
+    return { ...node, data: { ...data, ...h3Binding({ hasFirstFrame: true }) } };
+  }
   const assets = data.inputAssets ?? [];
   const nodes = new Map(canvas.nodes.map(n => [n.id, n]));
   const incoming = canvas.edges.filter(edge => edge.target === node.id).map(edge => ({ edge, source: nodes.get(edge.source) }));

@@ -1,3 +1,4 @@
+import { h3Opening } from '../../shared/h3-opening.ts';
 import { routeVideos } from '../../shared/h3-routing.ts';
 import { computeStructuralCanvasRevision } from '../agents/turn-guard.ts';
 import { bindExecutionProvider } from './execution-provider.ts';
@@ -40,6 +41,8 @@ export async function captureRunInputs(store: ProjectStore, project: ProjectMeta
   delete inputs.videoDecision;
   delete inputs.rejectedImage;
   delete inputs.batchWarning;
+  const opening = h3Opening(canvas, node);
+  if (opening) inputs.h3Opening = [opening.prefix, ...opening.entries.map(i => [i.source.id, i.asset.id, i.role])];
   const incoming = canvas.edges.filter(edge => edge.target === node.id).map(edge => {
     const source = canvas.nodes.find(n => n.id === edge.source);
     return [edge, source?.data.activeTakeIndex, source?.data.outputText, source?.data.outputAssets, source?.data.prompt];

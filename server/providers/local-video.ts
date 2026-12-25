@@ -966,7 +966,7 @@ export async function generateLocalVideo(opts: LocalVideoGenerationOptions): Pro
 
   // ComfyUI / FreeVideo adapter
   const baseUrl = cleanHttpBaseUrl(opts.baseUrl);
-  const { width, height } = computeDimensions(opts.aspectRatio, opts.resolution);
+  const { width, height } = computeDimensions(opts.aspectRatio, opts.resolution, opts.model === 'local/minimax-h3-fl2va' ? 32 : 16);
   const fps = 24;
   const frames = Math.max(24, Math.round((opts.duration ?? 5) * fps));
   const seed = opts.seed ?? Math.floor(Math.random() * 2_147_483_647);

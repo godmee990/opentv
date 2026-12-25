@@ -1,3 +1,4 @@
+import { h3Opening } from '@shared/h3-opening';
 import { useRef } from 'react';
 import { Button } from 'open-design-ui/button';
 import { storyboardPlan, storyboardPreview } from '@shared/storyboard-plan';
@@ -53,6 +54,8 @@ export function VideoTreatmentSelect({ node, disabled, treatment }: { treatment:
   const autoLabel = treatment.inherited ? copy.inherited : treatment.sensitive && treatment.treatment === 'auto' ? copy.resolved : copy.auto;
   const canvas = useAppStore(s => s.getActiveCanvas());
   const plan = storyboardPlan(canvas, node);
+  const opening = h3Opening(canvas, node);
+  const title = opening ? copy.h3Preview : copy.preview;
   return <>
     {(script || (plan?.local && plan.mode !== 'bound')) && <select className="otv-chip" data-testid="storyboard-mode"
       aria-label={copy.renderMode} disabled={disabled} value={plan?.mode ?? node.data.storyboardMode ?? 'whole'}
@@ -62,17 +65,29 @@ export function VideoTreatmentSelect({ node, disabled, treatment }: { treatment:
     </select>}
     {plan && <span data-testid="storyboard-spec">{plan.error ?? [plan.durationSec + 's', plan.video.data.model,
       plan.segments.map(s => s.durationSec + 's').join(' + ')].join(' · ')}</span>}
-    {plan?.local && !plan.error && <>
+    {opening && <select className="otv-chip" data-testid="h3-opening" aria-label={copy.h3Preview}
+      disabled={disabled} value={opening.mode} onChange={event => {
+        const h3ShotOnly = event.target.value === 'image-to-video';
+        updateNode(node.id, { h3ShotOnly, mode: event.target.value,
+          model: h3ShotOnly ? 'local/minimax-h3-fl2va' : 'local/minimax-h3-ref2va' });
+      }}>
+      <option value="reference-to-video">{copy.h3References}</option>
+      <option value="image-to-video">{copy.h3Frame}</option>
+    </select>}
+    {(opening || (plan?.local && !plan.error)) && <>
       <Button type="button" size="xs" variant="plain" data-testid="storyboard-preview-open"
-        onClick={() => preview.current?.showModal()}>{copy.preview}</Button>
-      <dialog ref={preview} data-testid="storyboard-preview" aria-label={copy.preview}
+        style={{ whiteSpace: 'nowrap' }} onClick={() => preview.current?.showModal()}>{title}</Button>
+      <dialog ref={preview} data-testid="storyboard-preview" aria-label={title}
         className="nowheel nodrag" style={{ width: 'min(680px, 88vw)', color: 'var(--otv-text-1)', background: 'var(--otv-surface-1)' }}>
         <Button type="button" size="xs" variant="plain" onClick={() => preview.current?.close()}>{app.close}</Button>
-        {plan.manifest.map(ref => <div key={ref.label}>
+        {opening?.entries.map(({ source, asset }, i) => <div key={source.id}>
+          {opening.prefix ? '<Picture ' + (i + 1) + '>' : copy.h3Frame} · {source.data.label} · {asset.name}
+        </div>)}
+        {plan?.manifest.map(ref => <div key={ref.label}>
           {ref.label} {ref.kind === 'video' && ref.soundtrack} {ref.input.name}
         </div>)}
         <pre style={{ maxHeight: '65vh', overflow: 'auto', whiteSpace: 'pre-wrap', userSelect: 'text', lineHeight: 1.6 }}>
-          {storyboardPreview(plan, treatment.treatment === 'sensitive')}
+          {plan ? storyboardPreview(plan, treatment.treatment === 'sensitive') : (opening?.prefix ?? '') + (node.data.prompt?.trim() ?? '')}
         </pre>
       </dialog>
     </>}

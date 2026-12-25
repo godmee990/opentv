@@ -1,3 +1,4 @@
+import { h3Opening } from '@shared/h3-opening';
 import { storyboardPlan } from '@shared/storyboard-plan';
 import { dockTreatment, VideoTreatmentSelect, WriterHint, writerPresentation } from './VideoTreatmentSelect';
 import { compatibleVideoModel } from '@shared/media-model';
@@ -1657,8 +1658,6 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
     [assets, atQuery],
   );
 
-  // Unified unique-token & upstream reference model shared across top reference strip,
-  // @ mention picker, + link-node menu, and PromptMentionEditor resolution.
   const {
     upstreamThumbs,
     nodeMentionMeta,
@@ -1686,7 +1685,8 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
       promptSnippet?: string;
     }> = [];
 
-    for (const n of canvas?.nodes ?? []) {
+    const opening = h3Opening(canvas, node);
+    for (const n of opening?.entries.map(i => i.source) ?? canvas?.nodes ?? []) {
       if (!incomingNodeIds.has(n.id)) continue;
       const out = node.type === 'image' && n.type === 'stage3d'
         ? connectedImageAssets(n, node.type)?.[0] : n.data.outputAssets?.[0];
@@ -1917,7 +1917,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
       attachedAssetPaths: assetPathSet,
       promptMentionRefs: refs,
     };
-  }, [canvas?.nodes, incomingNodeIds, node.type, node.data.inputAssets, otherNodes, assets, activeProjectId, isZh]);
+  }, [canvas, incomingNodeIds, node, otherNodes, assets, activeProjectId, isZh]);
 
   const linkableRefNodes = useMemo(
     () => otherNodes.filter((n) => !incomingNodeIds.has(n.id)),

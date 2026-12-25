@@ -50,4 +50,19 @@ test('FL2VA submits the selected ComfyUI graph with exact uploaded frame names',
   }
   assert.equal(calls.length, 6);
   assert.ok(calls.every(url => url.startsWith('https://comfy.example.test/')));
+  const seeds: number[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/ref2va')) return Response.json({ origin: 'https://comfy.example.test' });
+    const form = init?.body as FormData;
+    seeds.push(JSON.parse(String(form.get('settings'))).seed);
+    return Response.json({ error: 'mock rejection' }, { status: 400 });
+  });
+  for (const [idempotencyKey, seed] of [['first'], ['first'], ['next'], ['zero', 0], ['manual', 123]] as const) {
+    await assert.rejects(server.providers.generateVideo({ providerId, model: 'local/minimax-h3-ref2va', mode: 'reference-to-video',
+      prompt: 'test', duration: 6, referenceImages: [VALID_PNG_BUFFER], idempotencyKey, extraParams: { seed } }));
+  }
+  assert.ok(Number.isSafeInteger(seeds[0]));
+  assert.equal(seeds[0], seeds[1]);
+  assert.notEqual(seeds[0], seeds[2]);
+  assert.deepEqual(seeds.slice(3), [0, 123]);
 });

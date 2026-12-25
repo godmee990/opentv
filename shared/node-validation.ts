@@ -1011,7 +1011,7 @@ export function collectConsumedNodeMediaRefs(
   const effectiveNode = storyboardNode(canvas, applyNodeOverrides(node, options.overrides));
   if (!['image', 'video', 'editor'].includes(effectiveNode.type)) return [];
 
-  const incomingEntries = getOrderedIncomingEntries(canvas, effectiveNode.id);
+  const incomingEntries = getOrderedIncomingEntries(canvas, effectiveNode.id, effectiveNode);
   if (canvas && effectiveNode.type === 'image' && options.editImagesOnly) {
     incomingEntries.sort((a, b) => canvas.nodes.indexOf(a.source) - canvas.nodes.indexOf(b.source));
   }
@@ -1361,7 +1361,7 @@ export function validateCanvasNodeInputs(
   const conflict = lipsyncInputConflict(canvas, effectiveNode, options.locale, options.plannedUpstreamNodeIds);
   if (conflict) return conflict;
 
-  const incomingEntries = getOrderedIncomingEntries(canvas, effectiveNode.id);
+  const incomingEntries = getOrderedIncomingEntries(canvas, effectiveNode.id, effectiveNode);
   const planned = options.plannedUpstreamNodeIds;
 
   const promptParts = plan ? ['storyboard'] : upstreamTextParts(incomingEntries, planned);
