@@ -24,14 +24,20 @@ export async function storyboardWriting(
     ' scene gives intent and context. visualPrompt grounds the opening pose, layout, wardrobe, lighting and framing. camera specifies lens position and movement.' +
     ' motionPrompt continues from that pose with explicit second ranges (0–1s, 1s to durationSec), timed visible beats and a concrete end pose or cutaway for the next shot.' +
     ' Keep exact spoken words and language in dialogue and allow time for delivery. For silent shots leave dialogue empty. Avoid repeating directions across fields.';
-  return { route, guidance };
+  const example = {
+    title: 'Title', plotPreserved: true, totalDurationSec: 3,
+    shots: [{ index: 1, title: 'Shot title', storyEvent: 'Exact excerpt from the brief', scene: 'Staging',
+      camera: 'Framing and movement', visualPrompt: 'Opening frame', motionPrompt: '0–3s action', dialogue: '', durationSec: 3 }],
+  };
+  return { route, guidance: guidance + '\nReturn only JSON. Follow this shape, replacing all placeholders and matching the requested language, shot count and timing:\n' + JSON.stringify(example) };
 }
 
-export function shotSeconds(item: Record<string, unknown>) {
+export function shotSeconds(item: Record<string, unknown>, index?: number) {
   const value = item.durationSec ?? item.duration;
   const seconds = typeof value === 'string' ? Number(value) : value;
   if (typeof seconds !== 'number' || !Number.isInteger(seconds) || seconds < 1 || seconds > 15) {
-    storyboardCause('local_validation');
+    storyboardCause('local_timing');
+    if (index) throw new NodeValidationError('Invalid durationSec in shot ' + index + '.');
     throw new NodeValidationError('Each storyboard shot needs an integer duration from 1 to 15 seconds.');
   }
   return seconds;
@@ -49,13 +55,13 @@ export function checkPlan(brief: string, shots: Pick<ScriptShot, 'durationSec'>[
   for (const [, zh, en, duration] of numbered) {
     const index = Number(en ?? zh) || (/十/.test(zh) ? 10 : shots.findIndex((_, i) => ordinal.format(i + 1) === zh) + 1);
     if (shots[index - 1]?.durationSec !== Number(duration)) {
-      storyboardCause('local_validation');
+      storyboardCause('local_timing');
       throw new NodeValidationError('Storyboard timing does not match shot ' + index + '.');
     }
   }
-  if ((declared !== undefined && Number(declared) !== sum) || (total && Number(total[1]) !== sum) ||
+  if ((declared !== undefined && ((typeof declared !== 'number' && typeof declared !== 'string') || Number(declared) !== sum)) || (total && Number(total[1]) !== sum) ||
       (plan?.length && (plan.length !== shots.length || plan.some((sec, i) => shots[i].durationSec !== sec)))) {
-    storyboardCause('local_validation');
+    storyboardCause('local_timing');
     throw new NodeValidationError('Storyboard timing does not match the specified plan. Regenerate or revise the timing.');
   }
   return sum;

@@ -36,7 +36,7 @@ test('storyboards distinguish completed prose refusals, filtered output, truncat
   await assert.rejects(read('', 'stop', undefined, 'MAX_TOKENS'), /token limit/);
   await assert.rejects(read(''), /empty/);
   await assert.rejects(read('{private}'), { message: 'Storyboard response was not valid JSON.' });
-  await assert.rejects(read('{"shots":[{"durationSec":3}]}'), /usable shots/);
+  await assert.rejects(read('{"shots":[{"durationSec":3}]}'), /scene in shot 1/);
 });
 
 test('manual storyboard routes skip Decisions, auto resolves once per run and failed runs retain the last script', async t => {
@@ -159,7 +159,7 @@ test('sensitive story events remain verbatim and separate from visual staging', 
   assert.equal(parse(true).shots[1].storyEvent, ending);
   assert.throws(() => parse(false), /original plot/);
   shots[0].dialogue = '替换台词';
-  assert.throws(() => parse(true), /original plot/);
+  assert.throws(() => parse(true), /original dialogue/);
   shots[0].dialogue = '明天见。';
   shots[0].storyEvent = '安慰受伤的朋友';
   assert.throws(() => parse(true), /original plot/);

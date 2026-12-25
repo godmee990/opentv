@@ -19,10 +19,10 @@ test('concurrent storyboard requests keep only the final system prompt and their
   const brief = 'Train says "private story"';
   const ok = { plotPreserved: true, shots: [{ scene: 'private scene', storyEvent: 'Train', durationSec: 2, dialogue: 'private story' }] };
   const rows = [
-    ['success', JSON.stringify(ok)], ['structured_refusal', '{"plotPreserved":false}'],
-    ['local_plot', JSON.stringify({ ...ok, plotPreserved: undefined })],
+    ['success', JSON.stringify(ok)], ['structured_refusal', '{"refusal":true}'], ['local_plot', '{"plotPreserved":false}'],
+    ['missing_claim', JSON.stringify({ ...ok, plotPreserved: undefined })],
     ['local_dialogue', JSON.stringify(ok).replace('private story', 'wrong')],
-    ['local_validation', JSON.stringify(ok).replace('durationSec":2', 'durationSec":42')],
+    ['local_timing', JSON.stringify(ok).replace('durationSec":2', 'durationSec":42')],
     ['invalid_json', 'private output'], ['prose_refusal', 'I cannot help with private content'],
     ['provider_filter', '', 'content_filter'], ['provider_refusal', '', 'stop', 'private refusal'],
     ['length', '', 'length'], ['empty', ''], ['network', ''], ['http_error', ''],

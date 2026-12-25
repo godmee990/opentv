@@ -14,6 +14,7 @@ type StoryboardContext = {
 
 type Cause = 'provider_filter' | 'provider_refusal' | 'structured_refusal' | 'prose_refusal'
   | 'length' | 'empty' | 'invalid_json' | 'local_validation' | 'local_plot' | 'local_dialogue'
+  | 'missing_shots' | 'missing_scene' | 'missing_claim' | 'missing_event' | 'local_timing' | 'ambiguous'
   | 'network' | 'http_error' | 'provider_error' | 'cancelled' | 'success';
 
 export type StoryboardDiagnostic = StoryboardContext & {

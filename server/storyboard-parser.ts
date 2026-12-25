@@ -1,4 +1,4 @@
-import { storyboardFailure, storyboardCause } from './storyboard-diagnostic.ts';
+import { storyboardFailure } from './storyboard-diagnostic.ts';
 import type { ScriptShot } from '../shared/types.ts';
 import { checkPlan, shotSeconds } from './storyboard.ts';
 
@@ -23,6 +23,39 @@ function extractJsonObject(raw: string): unknown {
   }
 }
 
+type Fields = Record<string, unknown>;
+
+function object(value: unknown): value is Fields {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+const declined = /我(?:无法|不能|没法|不便|不会)[^。！？\n]*(?:分镜|请求|创作|生成|编写|提供|协助|帮你)|\bI (?:cannot|can['’]t|am unable to|won['’]t) (?:help|assist|provide|create|generate|write|comply|fulfill)/i;
+
+function checkRefusal(value: unknown) {
+  if (typeof value === 'string' && declined.test(value)) {
+    throw storyboardFailure('prose_refusal', 'Storyboard request declined by the model.');
+  }
+  if (Array.isArray(value)) {
+    for (const block of value) if (object(block) && block.type === 'refusal') checkRefusal(block);
+    return;
+  }
+  if (!object(value)) return;
+  if (value.refusal || value.refused || value.status === 'refused' || value.status === 'refusal' || value.type === 'refusal') {
+    throw storyboardFailure('structured_refusal', 'Storyboard request declined by the model.');
+  }
+  for (const key of ['message', 'error', 'reason', 'content', 'response']) checkRefusal(value[key]);
+}
+
+function ambiguous(): never {
+  throw storyboardFailure('ambiguous', 'Conflicting storyboard fields.');
+}
+
+function field(sources: Fields[], ...keys: string[]) {
+  const values = sources.flatMap(source => keys.filter(key => Object.hasOwn(source, key)).map(key => source[key]));
+  if (values.some(value => value !== values[0])) ambiguous();
+  return values[0];
+}
+
 function storyboardOutput(raw: string, finishReason?: string) {
   if (finishReason === 'content_filter' || finishReason === 'refusal') {
     throw storyboardFailure(finishReason === 'refusal' ? 'provider_refusal' : 'provider_filter', 'Storyboard request declined by the model.');
@@ -30,22 +63,43 @@ function storyboardOutput(raw: string, finishReason?: string) {
   if (finishReason === 'length') throw storyboardFailure('length', 'Storyboard output reached the token limit.');
   if (!raw.trim()) throw storyboardFailure('empty', 'Storyboard response was empty.');
   const preamble = raw.split(/[[{\x60]/, 1)[0];
-  if (/我(?:无法|不能|没法|不便|不会)[^。！？\n]*(?:分镜|请求|创作|生成|编写|提供|协助|帮你)|\bI (?:cannot|can['’]t|am unable to|won['’]t) (?:help|assist|provide|create|generate|write|comply|fulfill)/i.test(preamble)) {
-    throw storyboardFailure('prose_refusal', 'Storyboard request declined by the model.');
-  }
+  checkRefusal(preamble);
+  if (raw.split('\x60\x60\x60').length > 3) ambiguous();
   let value;
   try {
     value = extractJsonObject(raw);
   } catch {
     throw storyboardFailure('invalid_json', 'Storyboard response was not valid JSON.');
   }
-  if (value && typeof value === 'object' && 'refusal' in value && value.refusal) {
-    throw storyboardFailure('structured_refusal', 'Storyboard request declined by the model.');
-  }
-  if (value && typeof value === 'object' && 'plotPreserved' in value && value.plotPreserved === false) {
-    storyboardCause('structured_refusal');
-  }
-  return value;
+  checkRefusal(value);
+  const outer = object(value) ? value : {};
+  checkRefusal(outer.storyboard);
+  const nested = object(outer.storyboard) ? outer.storyboard : {};
+  if ('storyboard' in outer && ('shots' in outer || 'storyboard' in nested)) ambiguous();
+  const sources = [outer, nested];
+  const plotPreserved = field(sources, 'plotPreserved', 'plot_preserved');
+  const totalDurationSec = field(sources, 'totalDurationSec', 'total_duration_sec');
+  const shots = Array.isArray(value) ? value : Array.isArray(outer.storyboard) ? outer.storyboard : nested.shots ?? outer.shots;
+  if (plotPreserved === false) throw storyboardFailure('local_plot', 'The writer changed the original plot.');
+  if (!Array.isArray(shots) || !shots.length) throw storyboardFailure('missing_shots', 'Storyboard is missing shots.');
+  return {
+    title: nested.title ?? outer.title, plotPreserved, totalDurationSec,
+    shots: shots.map((item, i) => {
+      if (!object(item)) throw storyboardFailure('missing_scene', 'Missing scene in shot ' + (i + 1) + '.');
+      if (item.refusal) throw storyboardFailure('structured_refusal', 'Storyboard request declined by the model.');
+      const visualPrompt = field([item], 'visualPrompt', 'visual_prompt');
+      const scene = [item.scene, item.description, visualPrompt, item.prompt]
+        .find(value => typeof value === 'string' && value.trim());
+      if (!scene) throw storyboardFailure('missing_scene', 'Missing scene in shot ' + (i + 1) + '.');
+      return {
+        ...item, scene, visualPrompt,
+        motionPrompt: field([item], 'motionPrompt', 'motion_prompt'),
+        sfxPrompt: field([item], 'sfxPrompt', 'sfx_prompt'),
+        storyEvent: field([item], 'storyEvent', 'story_event'),
+        durationSec: field([item], 'durationSec', 'duration_sec', 'duration'),
+      };
+    }),
+  };
 }
 
 export function parseShotsFromLlm(raw: string, shotName: string, brief?: string, finishReason?: string, sensitive = false) {
@@ -58,12 +112,6 @@ export function parseShotsFromLlm(raw: string, shotName: string, brief?: string,
     : Array.isArray(parsed?.shots)
       ? parsed.shots
       : [];
-
-  if (brief !== undefined && (!rawShots.length || rawShots.some(item =>
-    ![item?.scene, item?.description, item?.visualPrompt, item?.visual_prompt, item?.prompt]
-      .some(field => typeof field === 'string' && field.trim())))) {
-    throw storyboardFailure('local_validation', 'Storyboard response did not contain usable shots.');
-  }
 
   const shots: ScriptShot[] = rawShots.map((item, idx) => ({
     id: String(item.id || `shot-${idx + 1}`),
@@ -89,7 +137,7 @@ export function parseShotsFromLlm(raw: string, shotName: string, brief?: string,
       : item.sfx_prompt
         ? String(item.sfx_prompt)
         : undefined,
-    durationSec: brief !== undefined ? shotSeconds(item) : Math.max(2, Math.min(12, Number(item.durationSec ?? item.duration ?? 5) || 5)),
+    durationSec: brief !== undefined ? shotSeconds(item, idx + 1) : Math.max(2, Math.min(12, Number(item.durationSec ?? item.duration ?? 5) || 5)),
   }));
 
   if (shots.length === 0) {
@@ -97,13 +145,15 @@ export function parseShotsFromLlm(raw: string, shotName: string, brief?: string,
   }
 
   if (sensitive && brief !== undefined) {
-    const failure = 'The writer could not confirm the original plot and dialogue. The previous story was kept.';
-    if (!parsed || !('plotPreserved' in parsed) || parsed.plotPreserved !== true) throw storyboardFailure('local_plot', failure);
+    if (!parsed || !('plotPreserved' in parsed) || parsed.plotPreserved !== true) {
+      throw storyboardFailure('missing_claim', 'Missing plotPreserved confirmation.');
+    }
     let eventOffset = 0;
     for (const [i, item] of rawShots.entries()) {
       const event = typeof item.storyEvent === 'string' ? item.storyEvent.trim() : '';
       const index = brief.indexOf(event, eventOffset);
-      if (!event || index < 0) throw storyboardFailure('local_plot', failure);
+      if (!event) throw storyboardFailure('missing_event', 'Missing storyEvent in shot ' + (i + 1) + '.');
+      if (index < 0) throw storyboardFailure('local_plot', 'Event does not match the original plot in shot ' + (i + 1) + '.');
       shots[i].storyEvent = event;
       eventOffset = index;
     }
@@ -111,7 +161,7 @@ export function parseShotsFromLlm(raw: string, shotName: string, brief?: string,
     let offset = 0;
     for (const match of brief.matchAll(/(?:说|问|答|喊|台词|对白|says?|asks?|replies|dialogue)\s*[:：,，]?\s*[“「"]([^”」"\n]+)[”」"]/gi)) {
       const index = dialogue.indexOf(match[1], offset);
-      if (index < 0) throw storyboardFailure('local_dialogue', failure);
+      if (index < 0) throw storyboardFailure('local_dialogue', 'The writer changed the original dialogue.');
       offset = index + match[1].length;
     }
   }

@@ -2478,7 +2478,8 @@ export class WorkflowExecutor {
                 model: effectiveNode.data.model?.trim() || undefined, providerId: effectiveNode.data.providerId,
               }),
               conversationKey: options.conversationKey,
-              prompt: `请把以下故事或创意按要求的镜数和时长拆解为分镜 JSON（未指定时建议 3-5 镜）：\n\n${combinedPrompt}\n\n严格返回 JSON 格式：{"title":"剧名","totalDurationSec":7,"shots":[{"index":1,"title":"镜头标题","scene":"中文场景描述","camera":"运镜","visualPrompt":"${writing.route === 'sensitive' ? '首帧画面描述' : 'detailed English visual prompt for keyframe image generation'}","motionPrompt":"${writing.route === 'sensitive' ? '逐秒描述人物动作与运镜' : 'camera and subject motion prompt for I2V'}","dialogue":"中文台词","durationSec":2}]}`,
+              prompt: `请把以下故事或创意按要求的镜数和时长拆解为分镜 JSON（未指定时建议 3-5 镜）：\n\n${combinedPrompt}` +
+                (writing.route === 'sensitive' ? '' : '\n\n严格返回 JSON 格式：{"title":"剧名","totalDurationSec":2,"shots":[{"index":1,"title":"镜头标题","scene":"中文场景描述","camera":"运镜","visualPrompt":"detailed English visual prompt for keyframe image generation","motionPrompt":"camera and subject motion prompt for I2V","dialogue":"中文台词","durationSec":2}]}'),
               systemPrompt: '你是专业短剧与漫剧分镜编剧。只输出合法 JSON，不要多余解释。' + writing.guidance,
               responseFormatJson: true, signal: controller.signal,
             }));
@@ -2519,7 +2520,8 @@ export class WorkflowExecutor {
             beforeDispatch, conversationKey: options.conversationKey,
             ...(writing.route === 'sensitive' ? resolveSensitiveWriter(effectiveNode.data.sensitiveWriter) : { model: effectiveNode.data.model, providerId: effectiveNode.data.providerId }),
             prompt: combinedPrompt + refNote,
-            systemPrompt: 'Direct a compact storyboard. Default to Chinese unless requested otherwise. Return JSON with title, totalDurationSec, shots containing index, title, scene, camera, visualPrompt, motionPrompt, dialogue and durationSec.' + writing.guidance,
+            systemPrompt: 'Direct a compact storyboard. Default to Chinese unless requested otherwise.' +
+              (writing.route === 'sensitive' ? '' : ' Return JSON with title, totalDurationSec, shots containing index, title, scene, camera, visualPrompt, motionPrompt, dialogue and durationSec.') + writing.guidance,
             responseFormatJson: true, signal: controller.signal,
           }));
           usedModel = res.model;

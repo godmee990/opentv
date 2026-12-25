@@ -37,8 +37,76 @@ const messages: Record<string, Record<Locale, string>> = {
     'ja-JP': 'カットまたは場面の説明が不足しています。内容を補足して再生成してください。',
     'ko-KR': '장면 또는 장면 설명이 누락되었습니다. 내용을 보완하고 다시 생성하세요.',
   },
+  'Conflicting storyboard fields.': {
+    'zh-CN': '模型返回了相互冲突的分镜字段，请检查原始回复。',
+    'en-US': 'Conflicting storyboard fields.',
+    'ja-JP': '絵コンテの項目が矛盾しています。回答を確認してください。',
+    'ko-KR': '스토리보드 필드가 충돌합니다. 응답을 확인하세요.',
+  },
+  'Storyboard is missing shots.': {
+    'zh-CN': '模型未返回有效的 shots 镜头列表，请检查分镜格式。',
+    'en-US': 'Storyboard is missing shots.',
+    'ja-JP': 'shots がありません。形式を確認してください。',
+    'ko-KR': 'shots 목록이 없습니다. 형식을 확인하세요.',
+  },
+  'Missing plotPreserved confirmation.': {
+    'zh-CN': '模型未明确确认保留剧情，请检查 plotPreserved 是否为 true。',
+    'en-US': 'Missing plotPreserved confirmation.',
+    'ja-JP': 'plotPreserved が true か確認してください。',
+    'ko-KR': 'plotPreserved 값이 true인지 확인하세요.',
+  },
+  'The writer changed the original plot.': {
+    'zh-CN': '模型报告剧情未保留，请核对故事要求。',
+    'en-US': 'The writer changed the original plot.',
+    'ja-JP': '元の筋書きが変わりました。内容を確認してください。',
+    'ko-KR': '원래 줄거리가 바뀌었습니다. 내용을 확인하세요.',
+  },
+  'The writer changed the original dialogue.': {
+    'zh-CN': '原始台词缺失、改写或顺序有误，请核对 dialogue。',
+    'en-US': 'The writer changed the original dialogue.',
+    'ja-JP': '元の台詞と順序を確認してください。',
+    'ko-KR': '원래 대사와 순서를 확인하세요.',
+  },
+  'Missing scene in shot #.': {
+    'zh-CN': '第 # 镜缺少画面描述，请检查 scene。',
+    'en-US': 'Missing scene in shot #.',
+    'ja-JP': 'カット # の scene を確認してください。',
+    'ko-KR': '#번 장면의 scene을 확인하세요.',
+  },
+  'Missing storyEvent in shot #.': {
+    'zh-CN': '第 # 镜缺少 storyEvent，请确认模型逐镜引用了原文。',
+    'en-US': 'Missing storyEvent in shot #.',
+    'ja-JP': 'カット # に storyEvent がありません。',
+    'ko-KR': '#번 장면에 storyEvent가 없습니다.',
+  },
+  'Event does not match the original plot in shot #.': {
+    'zh-CN': '第 # 镜的事件与原文或顺序不符，请核对 storyEvent。',
+    'en-US': 'Event does not match the original plot in shot #.',
+    'ja-JP': 'カット # の出来事と原文の順序を確認してください。',
+    'ko-KR': '#번 장면의 사건과 원문 순서를 확인하세요.',
+  },
+  'Invalid durationSec in shot #.': {
+    'zh-CN': '第 # 镜时长缺失或无效，请将 durationSec 设为 1 至 15 的整数。',
+    'en-US': 'Invalid durationSec in shot #.',
+    'ja-JP': 'カット # の秒数を 1～15 の整数にしてください。',
+    'ko-KR': '#번 장면의 길이를 1~15초 정수로 설정하세요.',
+  },
+  'Storyboard timing does not match shot #.': {
+    'zh-CN': '第 # 镜时长与指定值不符，请核对分镜时长。',
+    'en-US': 'Storyboard timing does not match shot #.',
+    'ja-JP': 'カット # の秒数を確認してください。',
+    'ko-KR': '#번 장면의 길이를 확인하세요.',
+  },
+  'Storyboard timing does not match the specified plan. Regenerate or revise the timing.': {
+    'zh-CN': '分镜时长与计划不符，请核对各镜秒数和总时长。',
+    'en-US': 'Storyboard timing does not match the specified plan. Regenerate or revise the timing.',
+    'ja-JP': '各カットの秒数と合計を確認してください。',
+    'ko-KR': '각 장면의 길이와 총 시간을 확인하세요.',
+  },
 };
 
 export function storyboardMessage(raw: string, locale: Locale) {
-  return Object.hasOwn(messages, raw) ? messages[raw][locale] : undefined;
+  const shot = raw.match(/ shot (\d+)\.$/);
+  const key = shot ? raw.replace(/\d+\.$/, '#.') : raw;
+  return Object.hasOwn(messages, key) ? messages[key][locale].replace('#', shot?.[1] ?? '') : undefined;
 }

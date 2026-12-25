@@ -2,7 +2,7 @@
   "success": "分镜生成和校验成功",
   "provider_filter": "服务端过滤了输出",
   "provider_refusal": "服务端返回拒绝标记",
-  "structured_refusal": "模型明确拒绝或未确认保留剧情",
+  "structured_refusal": "模型明确拒绝了本次请求",
   "prose_refusal": "模型用自然语言拒绝了请求",
   "length": "输出达到长度限制",
   "empty": "返回内容为空",
@@ -14,5 +14,11 @@
   "http_error": "服务返回 HTTP 错误",
   "provider_error": "模型服务或请求准备失败",
   "cancelled": "请求已取消",
-  "none": "暂无分镜诊断记录。"
+  "none": "暂无分镜诊断记录。",
+  "missing_shots": "模型未返回有效的 shots 镜头列表，请检查分镜格式。",
+  "missing_scene": "镜头缺少画面描述",
+  "missing_claim": "模型未明确确认保留剧情，请检查 plotPreserved 是否为 true。",
+  "missing_event": "镜头缺少原文事件 storyEvent",
+  "local_timing": "分镜时长与计划不符，请核对各镜秒数和总时长。",
+  "ambiguous": "模型返回了相互冲突的分镜字段，请检查原始回复。"
 }
