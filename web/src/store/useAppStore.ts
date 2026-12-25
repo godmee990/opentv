@@ -1,4 +1,3 @@
-import { getTranslations } from '../i18n';
 import { h3Binding, h3Video, routeVideos } from '../../../shared/h3-routing';
 import { initializeUpscale, upscalePatch } from './upscalePatch';
 import { createConfirmationRequest, type ConfirmationState } from './appConfirmation';
@@ -645,17 +644,34 @@ function makeDefaultNodeData(
   requestedMode?: string,
 ): CanvasNodeData {
   const { locale, models, providers, accountStatus, userSettings } = state;
-  const labels = getTranslations(locale).settings.nodeLabels;
+  const isZh = locale === 'zh-CN';
+  const labels: Record<NodeType, string> = isZh
+    ? {
+        text: '文本节点',
+        script: '剧本分镜',
+        image: '图片节点',
+        video: '视频节点',
+        director: 'AI 导演台',
+        editor: '视频剪辑器',
+        audio: '音频配音',
+        stage3d: '3D 虚拟片场',
+      }
+    : {
+        text: 'Text Node',
+        script: 'Script Shots',
+        image: 'Image Node',
+        video: 'Video Node',
+        director: 'AI Director',
+        editor: 'Video Editor',
+        audio: 'Audio & TTS',
+        stage3d: '3D Director Stage',
+      };
+
   const base: CanvasNodeData = {
     label: labels[nodeType],
     nodeType,
     status: 'idle',
-    ...(nodeType === 'audio'
-      ? {}
-      : {
-          aspectRatio,
-          resolution: nodeType === 'image' ? '1K' : '720p',
-        }),
+    ...(nodeType !== 'audio' && { aspectRatio, resolution: nodeType === 'image' ? '1K' : '720p' }),
   };
 
   const atlasHasKey = providers.some(
@@ -689,7 +705,7 @@ function makeDefaultNodeData(
     base.mode = mode;
     base.durationSec = 5;
     base.generateAudio = false;
-    if (userSettings.preferRunPodH3) return { ...base, ...h3Binding({ mode: requestedMode }) };
+    if (!mountedBuild && userSettings.preferRunPodH3) return { ...base, ...h3Binding({ mode: requestedMode }) };
     const preferred = userSettings.defaultModels?.video;
     if (mode === 'video-extend' && preferred?.startsWith('opendesign:') &&
       (state.modelsStatus !== 'ready' || state.modelWarnings.some(warning => warning.code === 'media_catalog_failed'))) {
@@ -2519,12 +2535,7 @@ function createAppStore(
     const project = get().getActiveProject();
     const id = `node-${nodeType}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
     const count = current.nodes.length;
-    const defaults = makeDefaultNodeData(
-      nodeType,
-      project?.aspectRatio ?? defaultAspectRatio,
-      get(),
-      opts?.data?.mode,
-    );
+    const defaults = makeDefaultNodeData(nodeType, project?.aspectRatio ?? defaultAspectRatio, get(), opts?.data?.mode);
     const resolvedAspectRatio = opts?.data?.aspectRatio ?? defaults.aspectRatio;
     const position = opts?.position ?? computeNonOverlappingPosition(
       current.nodes,
@@ -2619,7 +2630,7 @@ function createAppStore(
       nextNodes = markConnectionChanges(current, nextNodes, nextEdges, reason, nowIso);
     }
 
-    if (get().userSettings.preferRunPodH3) nextNodes = routeVideos({ ...current, nodes: nextNodes, edges: nextEdges }, [id, opts?.connectToId ?? '']).nodes;
+    if (!mountedBuild && get().userSettings.preferRunPodH3) nextNodes = routeVideos({ ...current, nodes: nextNodes, edges: nextEdges }, [id, opts?.connectToId ?? '']).nodes;
     const nextCanvasDoc: CanvasDocument = {
       ...current,
       nodes: nextNodes,
@@ -2651,7 +2662,7 @@ function createAppStore(
     const existingNode = current.nodes.find((n) => n.id === nodeId);
     if (!existingNode) return;
 
-    if (existingNode.type === 'video' && get().userSettings.preferRunPodH3 &&
+    if (!mountedBuild && existingNode.type === 'video' && get().userSettings.preferRunPodH3 &&
         ['model', 'providerId', 'mode', 'inputAssets'].some(k => Object.hasOwn(dataPatch, k))) {
       dataPatch = h3Video(current, { ...existingNode, data: { ...existingNode.data, ...dataPatch } }).data;
     }
@@ -3161,7 +3172,7 @@ function createAppStore(
       : `Connected upstream "${srcNode.data.label}"`;
     const nowIso = new Date().toISOString();
     let nextNodes = markConnectionChanges(current, nodesWorking, nextEdges, reason, nowIso);
-    if (get().userSettings.preferRunPodH3) nextNodes = routeVideos({ ...current, nodes: nextNodes, edges: nextEdges }, [target]).nodes;
+    if (!mountedBuild && get().userSettings.preferRunPodH3) nextNodes = routeVideos({ ...current, nodes: nextNodes, edges: nextEdges }, [target]).nodes;
 
     const validEdgeIds = new Set(nextEdges.map((e) => e.id));
     set((state) => ({

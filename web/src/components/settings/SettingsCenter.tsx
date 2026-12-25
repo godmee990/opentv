@@ -828,7 +828,7 @@ export function SettingsCenter() {
                 </Button>
               </div>
 
-              <H3Preference />
+              {standalone && <H3Preference />}
               {modalityRows.map((row) => {
                 const list = modelsByModality[row.id];
                 const saved = userSettings.defaultModels?.[row.id];

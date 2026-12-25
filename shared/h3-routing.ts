@@ -1,6 +1,4 @@
 import { canonicalizeVideoMode } from './model-capabilities.ts';
-import { getOrderedIncomingEntries } from './media-refs.ts';
-import { storyboardPlan } from './storyboard-plan.ts';
 import type { CanvasDocument, CanvasNode } from './types.ts';
 
 export const h3Provider = 'local-minimax-h3';
@@ -33,17 +31,21 @@ export function h3Video(canvas: CanvasDocument, node: CanvasNode): CanvasNode {
   if (node.type !== 'video') return node;
   const data = node.data;
   const assets = data.inputAssets ?? [];
-  const incoming = getOrderedIncomingEntries(canvas, node.id);
+  const nodes = new Map(canvas.nodes.map(n => [n.id, n]));
+  const incoming = canvas.edges.filter(edge => edge.target === node.id).map(edge => ({ edge, source: nodes.get(edge.source) }));
   const port = (key: string) => incoming.some(({ edge }) => edge.targetHandle === key);
   const first = port('first_frame') || assets.some(a => a.role === 'first_frame');
   const last = port('last_frame') || assets.some(a => a.role === 'end_frame');
   const refs = assets.some(a => a.role === 'reference' || a.kind === 'video' || a.kind === 'audio') ||
     incoming.some(({ edge, source }) => edge.targetHandle?.startsWith('ref_') ||
-      ['video', 'audio', 'editor'].includes(source.type)) || !!data.referenceLinks?.length;
-  const images = incoming.filter(({ source, edge }) => ['image', 'stage3d'].includes(source.type) &&
+      ['video', 'audio', 'editor'].includes(source?.type ?? '')) || !!data.referenceLinks?.length;
+  const images = incoming.filter(({ source, edge }) => ['image', 'stage3d'].includes(source?.type ?? '') &&
     (!edge.targetHandle || edge.targetHandle === 'in')).length + assets.filter(a => a.kind === 'image' && !a.role).length;
-  const story = storyboardPlan(canvas, { ...node, data: { ...data, ...h3Binding({ mode: data.mode }) } });
-  const reference = refs || !!story?.assets.length || !!(canvas.consistencyLock?.locked && canvas.consistencyLock.characterIds?.length) ||
+  const inherited = canvas.nodes.some(n => n.data.scriptShots?.length &&
+    (n.data.scriptShots.some(shot => shot.videoNodeId === node.id) || incoming.some(input => input.source === n)) &&
+    (n.data.inputAssets?.length || n.data.referenceLinks?.length || canvas.edges.some(edge => edge.target === n.id &&
+      ['image', 'stage3d', 'audio', 'video', 'editor'].includes(nodes.get(edge.source)?.type ?? ''))));
+  const reference = refs || inherited || !!(canvas.consistencyLock?.locked && canvas.consistencyLock.characterIds?.length) ||
     (images > 0 && canonicalizeVideoMode(data.mode) === 'reference-to-video') || images > 2;
   const binding = h3Binding({ mode: data.mode, hasReferenceImages: reference,
     hasFirstFrame: first || (!reference && images > 0), hasLastFrame: last || (!reference && images > 1) });
