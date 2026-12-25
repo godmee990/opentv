@@ -45,7 +45,7 @@ Socket.prototype.connect = function (...args) {
 registerHooks({
   resolve(specifier, context, next) {
     if (specifier === '../server/agents/pi-tools.ts' && context.parentURL?.endsWith('/tests/h3-routing.test.ts')) {
-      return { url: pathToFileURL(join(root, 'chunks/pi-tools-VNCLMDUT.mjs')).href, shortCircuit: true };
+      return { url: pathToFileURL(join(root, 'chunks/pi-tools-ZGBNX5VP.mjs')).href, shortCircuit: true };
     }
     if (specifier === '../../server/index.ts' && context.parentURL?.endsWith('/tests/fixtures/server.ts')) {
       used = true;

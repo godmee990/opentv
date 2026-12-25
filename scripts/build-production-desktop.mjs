@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, cpSync, readdirSync, statSync } from 'node:fs';
 import { checkBudgets } from '../desktop/scripts/budgets.cjs';
 import { join, resolve } from 'node:path';
-import { labRevision } from './production-bundles.mjs';
+import { labRevision, integrationBase as storyboardRevision } from './production-bundles.mjs';
 import { compilePrompt } from './deploy-opentv-prompts.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -38,6 +38,10 @@ function prepare(dir) {
     '--', 'server', 'shared', 'web/src');
   run(dir, 'git', 'apply', '--no-index', lab);
   run(dir, 'git', 'apply', '--no-index', join(root, 'scripts/opentv-opening-0.1.13.patch'));
+  const storyboard = join(dir, 'storyboard.patch');
+  run(root, 'git', 'diff', '--output=' + storyboard, '3c15ac3e8a7a3f189ca4fb873bc707c8c6b8fb3f', storyboardRevision,
+    '--', 'server', 'web/src');
+  run(dir, 'git', 'apply', '--no-index', storyboard);
 }
 
 function build(dir) {
