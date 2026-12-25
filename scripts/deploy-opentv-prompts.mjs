@@ -8,7 +8,7 @@ import { existsSync, statSync, mkdirSync, readFileSync, renameSync, writeFileSyn
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import ts from 'typescript';
-import { integrationBase, productionServer, promptChanges, promptModules } from './production-bundles.mjs';
+import { integrationBase, previousServer, previousModules, productionServer, productionWeb, promptChanges, promptModules } from './production-bundles.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const desktop = 'E:/Apps/OpenTV';
@@ -61,7 +61,7 @@ export function compileSources(base = desktopBaseline) {
     .split(/\r?\n/).filter(f => f && !Object.values(sources).includes(f));
   if (other.length) throw Error('Other source changes require a separate build: ' + other.join(', '));
   return Object.entries(sources).map(([name, file]) => {
-    const original = compilePrompt(name, git('show', baseline + ':' + file));
+    const original = compilePrompt(name, git('show', (base === integrationBase ? base : baseline) + ':' + file));
     const current = compilePrompt(name, read(join(root, file)).replaceAll('\r\n', '\n'));
     if (current.rest !== original.rest) throw Error('Changes outside ' + name + ' need a separate build.');
     return { name, original: original.raw, output: current.value };
@@ -114,12 +114,13 @@ export function patchBundle(input, file, prompts, fingerprint) {
 
 export function plan() {
   const sidecar = join(installed, 'app-server');
-  if (hash(readFileSync(join(sidecar, 'server/index.mjs'))) === productionServer) {
+  const server = hash(readFileSync(join(sidecar, 'server/index.mjs')));
+  if (server === productionServer || server === previousServer) {
     if (hash(readFileSync(join(installed, 'app.asar'))) !== '1949f4a539534b1035388cea65baa66bd04ba9a3d350e1b746a02bfd7f5c3155' ||
-        hash(readFileSync(join(sidecar, 'web/dist/index.html'))) !== '876821c0e9c3757a62896b68c95034ec7b016b723757f648b56129c6dcb1f857') {
+        hash(readFileSync(join(sidecar, 'web/dist/index.html'))) !== (server === productionServer ? productionWeb : '876821c0e9c3757a62896b68c95034ec7b016b723757f648b56129c6dcb1f857')) {
       throw Error('Unrecognized production desktop');
     }
-    return promptChanges(sidecar, compileSources(integrationBase), promptModules).filter(c => c.before !== c.after);
+    return promptChanges(sidecar, compileSources(integrationBase), server === productionServer ? promptModules : previousModules).filter(c => c.before !== c.after);
   }
   const prompts = compileSources(integrationBase);
   const changes = Object.entries(bundles).map(([file, fingerprint]) => {

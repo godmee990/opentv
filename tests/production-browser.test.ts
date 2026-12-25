@@ -45,12 +45,17 @@ test('native project settings show the reviewed H3 scope and revoke it without s
   await page.waitForSelector('.otv-production summary');
   await page.click('.otv-production summary');
   await page.waitForSelector('.otv-production input[type=checkbox]:not([data-operation])');
+  await page.waitForFunction(() => document.querySelector('.otv-production')?.textContent?.includes('bridge.example.test'));
   assert.match(await page.$eval('.otv-production', el => el.textContent), /bridge.example.test/);
   assert.equal(server.agentRuntime.production.current(project.id), undefined);
   await page.click('.otv-production input[type=checkbox]:not([data-operation])');
   await page.click('.otv-production [data-operation=node]');
+  const remember = '.otv-production label:has([data-operation=assembly]) + label input';
+  assert.equal(await page.$eval(remember, el => (el as HTMLInputElement).checked), false);
+  await page.click(remember);
   await page.click('.otv-production button');
   await page.waitForSelector('.otv-production p:nth-of-type(2)');
+  assert.equal(server.agentRuntime.production.current(project.id)?.remember, true);
   assert.equal(server.agentRuntime.production.current(project.id)?.budgetUsd, 0);
   assert.deepEqual(server.agentRuntime.production.current(project.id)?.operations, ['node']);
   await page.click('.otv-production button');

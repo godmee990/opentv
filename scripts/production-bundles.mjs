@@ -4,14 +4,21 @@ import { join } from 'node:path';
 
 export const hashFile = data => createHash('sha256').update(data).digest('hex');
 export const installed = 'E:/Apps/OpenTV/resources/app-server';
-export const integrationBase = '5566017cfa58759e741994790ec89c6860fd36a3';
-export const targetTree = '473e9b1ddb7d220db60bf8da42384cd373b6dcfd8b0f3d9aa1167e916a56e819';
-export const originalFiles = 'd3a207cf78b3b384bb7a87df893513370d817ba619d968dca31550e428a5b49e';
-export const productionServer = '451f2b9a64fcacedf1eccf7ab2da71fb82a701eb61da4a441af76d8421a60174';
-export const promptModules = {
+export const previousServer = '451f2b9a64fcacedf1eccf7ab2da71fb82a701eb61da4a441af76d8421a60174';
+export const previousModules = {
   'chunks/chunk-LER5K2ER.mjs': '9fec48dfa8e05134a5aacfdcbdf87cecc80b321a6e236752ff9a63a8d2768975',
   'chunks/chunk-WMKEGLMM.mjs': '2ec575250a8cf06fe74cea8648c9ddae8f392753331089bfc7937d772274f20d',
   'web/dist/assets/media-refs-aNk89gor.js': 'cef07bc5eb61d60454fc32bd515b47971674c1ed992440b7102683d6b7905479',
+};
+export const integrationBase = '756d1242e0460e9cc9d1d2f2f79253122a7e3421';
+export const targetTree = '42fad3487b49ebad9a2f8d83f948584a95fd8e6a42489a12f2fc75d441e8856b';
+export const originalFiles = '3b06b618c45583be5027ef03c30e510e5c2d9f0059bbb657ff8d19cbb845bead';
+export const productionServer = '68f95488cfbd400e87ccd7870886914cd57f88c0addc3ce734627f4d18ef7bef';
+export const productionWeb = '24425c6fdf3a94ea8fdf397e8a795e78e1cb99a546b5e711c605c0178131e9a9';
+export const promptModules = {
+  'chunks/chunk-OF6MXU4F.mjs': '80c045412797a06f11199d645b65b12fae227ad8f48abd8ddf7fd172628e2014',
+  'chunks/chunk-VTBQX6LP.mjs': '4846c16f3d6b56a6f715435b18ab714dfa740ee82a9631aa16de4d2049fa733c',
+  'web/dist/assets/media-refs-CFwGM3i-.js': '750b2a02b4ef99708edbea3672bbd654141d6b7ba64138930bb51acadd15378a'
 };
 const paths = dir => readdirSync(dir, { recursive: true }).map(f => f.replaceAll('\\', '/'))
   .filter(f => statSync(join(dir, f)).isFile()).sort();

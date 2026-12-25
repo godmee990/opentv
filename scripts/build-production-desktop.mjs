@@ -5,7 +5,7 @@ import { compilePrompt } from './deploy-opentv-prompts.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const release = '20bbb2d7fe05c221f48f1fe781e0d7351ec35486';
-import { integrationBase } from './production-bundles.mjs';
+const integrationBase = '5566017cfa58759e741994790ec89c6860fd36a3';
 const run = (cwd, command, ...args) => execFileSync(command, args, { cwd, windowsHide: true, stdio: 'inherit' });
 const read = path => readFileSync(path, 'utf8');
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
@@ -30,6 +30,7 @@ function prepare(dir) {
     const prefix = 'OPENTV_' + name + '_';
     write(path, source.replace(raw, () => 'String("' + prefix + '").slice(' + prefix.length + ')'));
   }
+  run(dir, 'git', 'apply', '--no-index', join(root, 'scripts/opentv-h3-0.1.13.patch'));
 }
 
 function build(dir) {

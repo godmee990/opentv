@@ -1,0 +1,944 @@
+diff --git a/scripts/opentv-desktop-paths.mjs b/scripts/opentv-desktop-paths.mjs
+index 5fef786..f3f67da 100644
+--- a/scripts/opentv-desktop-paths.mjs
++++ b/scripts/opentv-desktop-paths.mjs
+@@ -23,2 +23,4 @@ export function configureDesktopPaths(env, exists) {
+   env.OPENTV_EXPORTS_DIR = exportsDir;
++  const workflow = projects + '/.workflows/runpod-h3-t2v.json';
++  if (!env.OPENTV_LOCAL_H3_WORKFLOW?.trim() && exists(workflow)) env.OPENTV_LOCAL_H3_WORKFLOW = workflow;
+ }
+diff --git a/server/agents/production-profile.ts b/server/agents/production-profile.ts
+new file mode 100644
+index 0000000..c3c57de
+--- /dev/null
++++ b/server/agents/production-profile.ts
+@@ -0,0 +1,59 @@
++import { existsSync } from 'node:fs';
++import { randomUUID } from 'node:crypto';
++import type { DatabaseSync } from 'node:sqlite';
++import type { ProductionChoice } from '../../shared/production.ts';
++
++export interface SavedGrant extends ProductionChoice {
++  project: string;
++  reservedUsd: number;
++  pending: boolean;
++  version: string;
++}
++
++export class ProductionProfile {
++  private file: string;
++
++  constructor(configPath: string) {
++    this.file = configPath + '.production.sqlite';
++  }
++
++  private use<T>(run: (db: DatabaseSync) => T) {
++    const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
++    const db = new DatabaseSync(this.file);
++    try {
++      db.exec('CREATE TABLE IF NOT EXISTS grants (id TEXT PRIMARY KEY, version TEXT NOT NULL, payload TEXT NOT NULL)');
++      return run(db);
++    } finally {
++      db.close();
++    }
++  }
++
++  read(id: string): SavedGrant | undefined {
++    if (!existsSync(this.file)) return;
++    return this.use(db => {
++      const row = db.prepare('SELECT payload, version FROM grants WHERE id=?').get(id);
++      if (!row) return;
++      const saved = JSON.parse(String(row.payload)) as SavedGrant;
++      if (saved.version !== row.version || typeof saved.pending !== 'boolean' || saved.remember !== true ||
++          !Number.isFinite(saved.reservedUsd) || saved.reservedUsd < 0 || saved.reservedUsd > saved.budgetUsd) {
++        throw Error('Invalid production grant. Revoke and authorize again.');
++      }
++      return saved;
++    });
++  }
++
++  save(id: string, data: Omit<SavedGrant, 'version'>, previous?: string) {
++    const version = randomUUID();
++    const payload = JSON.stringify({ ...data, version });
++    const result = this.use(db => previous
++      ? db.prepare('UPDATE grants SET version=?, payload=? WHERE id=? AND version=?').run(version, payload, id, previous)
++      : db.prepare('INSERT OR IGNORE INTO grants VALUES (?,?,?)').run(id, version, payload));
++    if (result.changes !== 1) throw Error('Production authorization changed. Review again.');
++    return version;
++  }
++
++  revoke(id?: string) {
++    if (!existsSync(this.file)) return;
++    this.use(db => id === undefined ? db.exec('DELETE FROM grants') : db.prepare('DELETE FROM grants WHERE id=?').run(id));
++  }
++}
+diff --git a/server/agents/production-routes.ts b/server/agents/production-routes.ts
+index b49e784..f868629 100644
+--- a/server/agents/production-routes.ts
++++ b/server/agents/production-routes.ts
+@@ -16,3 +16,3 @@ export function productionRoutes(agentRuntime: AgentRuntime, executor: WorkflowE
+     const id = c.req.param('id');
+-    return c.json(c.req.query('catalog') ? await agentRuntime.production.status(providers, id) : agentRuntime.production.summary(id));
++    return c.json(c.req.query('catalog') || agentRuntime.production.hasSaved(id) ? await agentRuntime.production.status(providers, id) : agentRuntime.production.summary(id));
+   });
+diff --git a/server/agents/production.ts b/server/agents/production.ts
+index 0559256..f2a16e4 100644
+--- a/server/agents/production.ts
++++ b/server/agents/production.ts
+@@ -1 +1,2 @@
++import { ProductionProfile } from './production-profile.ts';
+ import { ExecutionReceipt } from '../workflows/execution-guard.ts';
+@@ -3,4 +4,5 @@ import { outstandingVideoOrder } from '../../shared/video-order-inputs.ts';
+ import type { PendingProduction } from '../../shared/production.ts';
++import type { ProjectStore } from '../projects/store.ts';
+ import type { ProjectMetadata } from '../../shared/types.ts';
+-import { createHmac, randomBytes } from 'node:crypto';
++import { createHash, createHmac, randomBytes } from 'node:crypto';
+ import { quoteModelGenerationCostUsd } from '../../shared/model-presets.ts';
+@@ -17,3 +19,3 @@ async function accountBinding(service: ProviderService) {
+
+-type Grant = NonNullable<ProductionStatus['active']> & { account: string; routes: ProductionTarget[]; checkAssembly: () => Promise<void> };
++type Grant = NonNullable<ProductionStatus['active']> & { version?: string; project?: string; account: string; routes: ProductionTarget[]; checkAssembly: () => Promise<void> };
+ type Pause = NonNullable<ProductionStatus['pause']>;
+@@ -21,2 +23,3 @@ type Dispatch = { duration?: number; resolution?: string; count?: number; hasInp
+ const secret = randomBytes(32);
++const fingerprints = new WeakMap<ProductionTarget, string>();
+
+@@ -33,3 +36,3 @@ function target(model: ModelDescriptor, provider: ProviderConfig, account: strin
+       !quoteModelGenerationCostUsd(model))) return;
+-  const token = createHmac('sha256', secret).update(JSON.stringify([
++  const fingerprint = createHash('sha256').update(JSON.stringify([
+     account, provider.id, provider.kind, h3 ? undefined : provider.apiKey?.trim(), url.href, provider.notes, model.id, model.modality,
+@@ -37,3 +40,6 @@ function target(model: ModelDescriptor, provider: ProviderConfig, account: strin
+   ])).digest('hex');
+-  return { token, provider: provider.id, model: model.id, endpoint: url.href, companion };
++  const token = createHmac('sha256', secret).update(fingerprint).digest('hex');
++  const result = { token, provider: provider.id, model: model.id, endpoint: url.href, companion };
++  fingerprints.set(result, fingerprint);
++  return result;
+ }
+@@ -47,2 +53,40 @@ export class Production {
+
++  private profile?: ProductionProfile;
++  private projectKey?: (id: string) => Promise<string>;
++
++  constructor(configPath?: string, store?: ProjectStore) {
++    if (configPath && store && !store.hosted) {
++      this.profile = new ProductionProfile(configPath);
++      this.projectKey = async id => {
++        const project = await store.getProject(id);
++        return createHash('sha256').update(JSON.stringify([project.id, project.rootDir, project.createdAt])).digest('hex');
++      };
++    }
++  }
++
++  private persist(id: string, grant: Grant, pending: boolean) {
++    if (!grant.remember) return;
++    grant.version = this.profile!.save(id, {
++      project: grant.project!, remember: true, operations: grant.operations, budgetUsd: grant.budgetUsd,
++      targets: grant.routes.map(route => fingerprints.get(route)!), reservedUsd: grant.reservedUsd, pending,
++    }, grant.version);
++  }
++
++  private async checkProfile(id: string, grant: Grant) {
++    if (grant.remember && (grant.project !== await this.projectKey!(id) ||
++        this.profile?.read(id)?.version !== grant.version)) this.stop(id, 'changed');
++  }
++
++  hasSaved(id: string) {
++    return !this.current(id) && !!this.profile?.read(id);
++  }
++
++  async restore(service: ProviderService, id: string) {
++    if (this.hasSaved(id)) {
++      const status = await this.status(service, id);
++      if (status.suspended) this.stop(id, 'uncertain');
++    }
++    return this.current(id);
++  }
++
+   async checkPending(project: ProjectMetadata, canvasId: string, nodes: CanvasNode[]) {
+@@ -64,2 +108,3 @@ export class Production {
+   clear() {
++    this.profile?.revoke();
+     for (const id of this.grants.keys()) this.pause(id, 'changed');
+@@ -70,2 +115,3 @@ export class Production {
+   revoke(id: string) {
++    this.profile?.revoke(id);
+     this.revisions.set(id, (this.revisions.get(id) ?? 0) + 1);
+@@ -111,4 +157,21 @@ export class Production {
+     const prior = this.grants.get(id);
++    const saved = !prior && this.profile?.read(id);
++    const project = saved || choice?.remember === true ? await this.projectKey?.(id) : undefined;
++    if (choice?.remember === true && !project) throw Error('Remembering grants requires a local project.');
+     const { account, targets } = await this.catalog(service);
+     if (prior !== this.grants.get(id) || choice && this.revisions.get(id) !== revision + 1) throw new Error('Production authorization changed.');
++    if (saved) {
++      if (choice || this.profile?.read(id)?.version !== saved.version) this.stop(id, 'changed');
++      if (saved.pending) return { targets: [], suspended: true, pause: 'uncertain' };
++      if (saved.project !== project) {
++        this.revoke(id);
++        return { targets, pause: 'changed' };
++      }
++      const tokens = saved.targets.map(hash => targets.find(item => fingerprints.get(item) === hash)?.token);
++      if (tokens.some(token => !token)) {
++        this.revoke(id);
++        return { targets, pause: 'changed' };
++      }
++      choice = { remember: true, operations: saved.operations, budgetUsd: saved.budgetUsd, targets: tokens as string[] };
++    }
+     if (choice !== undefined) {
+@@ -126,5 +189,7 @@ export class Production {
+         account, operations: [...operations], budgetUsd, targets: [...tokens],
+-        routes: targets.filter(t => tokens.includes(t.token)), reservedUsd: 0,
++        routes: targets.filter(t => tokens.includes(t.token)), reservedUsd: saved ? saved.reservedUsd : 0,
++        ...(choice.remember === true && { remember: true, project, version: saved ? saved.version : undefined }),
+         checkAssembly: async () => {
+           const current = await accountBinding(service);
++          await this.checkProfile(id, grant);
+           if (grant !== this.grants.get(id) || account !== current) this.stop(id, 'changed');
+@@ -133,2 +198,3 @@ export class Production {
+       };
++      if (!saved) this.persist(id, grant, false);
+       this.grants.set(id, grant);
+@@ -138,3 +204,3 @@ export class Production {
+     if (grant && (grant.account !== account || grant.targets.some(t => !targets.some(item => item.token === t)))) {
+-      this.grants.delete(id);
++      this.revoke(id);
+       this.pause(id, 'changed');
+@@ -150,3 +216,3 @@ export class Production {
+     const grant = this.grants.get(id);
+-    if (grant) return { operations: grant.operations, targets: grant.targets, budgetUsd: grant.budgetUsd, reservedUsd: grant.reservedUsd };
++    if (grant) return { ...(grant.remember && { remember: true }), operations: grant.operations, targets: grant.targets, budgetUsd: grant.budgetUsd, reservedUsd: grant.reservedUsd };
+   }
+@@ -157,2 +223,4 @@ export class Production {
+     if (!grant || grant !== this.grants.get(id)) this.stop(id, 'changed');
++    await this.checkProfile(id, grant);
++    if (grant !== this.current(id)) this.stop(id, 'changed');
+     if (account !== grant.account || grant.targets.some(token => !targets.some(t => t.token === token))) {
+@@ -193,2 +261,3 @@ export class Production {
+     grant.reservedUsd = reserved;
++    this.persist(id, grant, true);
+     this.running.add(id);
+@@ -198,2 +267,3 @@ export class Production {
+       const current = await accountBinding(service);
++      await this.checkProfile(id, grant);
+       if (closed || grant !== this.grants.get(id) || account !== current) {
+@@ -225,2 +295,3 @@ export class Production {
+         grant.reservedUsd = Math.max(0, Math.round((grant.reservedUsd - unused) * 1e6) / 1e6);
++        if (this.current(id) === grant) this.persist(id, grant, false);
+       },
+diff --git a/server/agents/run-approval.ts b/server/agents/run-approval.ts
+index 72d8576..61a7693 100644
+--- a/server/agents/run-approval.ts
++++ b/server/agents/run-approval.ts
+@@ -1 +1,2 @@
++import { h3Provider, routeVideos } from '../../shared/h3-routing.ts';
+ import type { AgentApproval } from '../../shared/agent-types.ts';
+@@ -24,2 +25,4 @@ export async function agentReview(store: ProjectStore, service: ProviderService,
+   const scope = parseWorkflowScope(tool === 'opentv_run_node' ? { nodeIds: [args.nodeId] } : args);
++  const preferH3 = (await service.getUserSettings?.())?.preferRunPodH3;
++  if (preferH3) canvas = routeVideos(canvas, 'nodeIds' in scope ? scope.nodeIds : undefined);
+   const selected = canvas.nodes.filter(n => 'all' in scope || scope.nodeIds.includes(n.id));
+@@ -34,3 +37,3 @@ export async function agentReview(store: ProjectStore, service: ProviderService,
+   const review = await reviewRun(store, projectId, canvas.id, scope, canvas.revision!, models, singleProjectInputs(projectId), service,
+-    { requiredProviderIds, regenerate: !production && tool === 'opentv_run_node', fingerprints });
++    { requiredProviderIds, preferH3, regenerate: !production && tool === 'opentv_run_node', fingerprints });
+   const references = [];
+@@ -100,3 +103,11 @@ export async function authorizeRun(store: ProjectStore, service: ProviderService
+     const account = await service.getAccountStatus(true);
+-    const canvas = await store.getCanvas(projectId, turnCanvas.id);
++    let canvas = await store.getCanvas(projectId, turnCanvas.id);
++    if ((await service.getUserSettings?.())?.preferRunPodH3) {
++      providers.video = h3Provider;
++      if (args.overrides && Object.keys(args.overrides).length && canvas.nodes.some(n => n.type === 'video' && n.id === args.nodeId)) {
++        throw new NodeValidationError('Save the H3 settings before running.');
++      }
++      const ids = tool === 'opentv_run_node' ? [String(args.nodeId)] : Array.isArray(args.nodeIds) ? args.nodeIds.map(String) : undefined;
++      canvas = routeVideos(canvas, ids);
++    }
+     return { account, canvas, snapshot: chargeSnapshot(account, canvas, tool, args, providers) };
+diff --git a/server/agents/runtime.ts b/server/agents/runtime.ts
+index 57c5950..76f8197 100644
+--- a/server/agents/runtime.ts
++++ b/server/agents/runtime.ts
+@@ -1 +1,4 @@
++import { h3Binding } from '../../shared/h3-routing.ts';
++import { withVideoEdits } from '../projects/h3-edits.ts';
++import { sameLayoutContent } from '../projects/layout.ts';
+ import { turnGuidance } from '../creative-decision.ts';
+@@ -1199,3 +1202,3 @@ export class AgentRuntime {
+   private readonly repoRoot: string;
+-  readonly production = new Production();
++  readonly production: Production;
+   private readonly grants = new Map<string, Set<string>>();
+@@ -1243,2 +1246,3 @@ export class AgentRuntime {
+     this.providers = deps.providers ?? getProviderService();
++    this.production = new Production(this.providers.configPath, this.projectStore);
+     this.templateStore = deps.templateStore ?? new TemplateStore();
+@@ -1745,7 +1749,6 @@ export class AgentRuntime {
+     const targetCanvasId = canvasId || project?.activeCanvasId;
+-    const canvas =
+-      snapshot ??
+-      (targetCanvasId ? await this.projectStore.getCanvas(projectId, targetCanvasId).catch(() => null) : null);
++    const canvas = snapshot ?? (targetCanvasId ? await this.projectStore.getCanvas(projectId, targetCanvasId).catch(() => null) : null);
+
+     const contextLines: string[] = [];
++    const preferH3 = needsModelCatalog && (await this.providers.getUserSettings?.())?.preferRunPodH3;
+     const preferredMediaModels: string[] = [];
+@@ -1831,3 +1834,3 @@ export class AgentRuntime {
+       const mod = found?.modality || modalityHint || 'unknown';
+-      const targetId = found?.id ?? resolved;
++      const targetId = mod === 'video' && preferH3 ? h3Binding({}).model : found?.id ?? resolved;
+       if (mod === 'text' || (mod === 'unknown' && targetId.startsWith('byok:'))) {
+@@ -2011,4 +2014,3 @@ ${choiceHint}
+   ): Promise<ChargeSnapshot | undefined> {
+-    const { projectId, id } = session;
+-    const key = runKey(projectId, id);
++    const key = runKey(session.projectId, session.id);
+     return authorizeRun(this.projectStore, this.providers, this.production, turnCanvas, guard, tool, args, explicit, turnScope,
+@@ -2020,3 +2022,3 @@ ${choiceHint}
+         this.grants.set(key, grants);
+-      }, (settings, charge, remember) => this.requestApproval(id, projectId, meta ? 'generation' : 'tool', title,
++      }, (settings, charge, remember) => this.requestApproval(session.id, session.projectId, meta ? 'generation' : 'tool', title,
+         settings || detail, meta ?? tool, charge, remember), detail);
+@@ -2276,3 +2278,3 @@ ${choiceHint}
+       const projectDir = await this.resolveProjectDir(session.projectId);
+-      const out = await this.executeNativeToolInternal(session, name, rawArgs, projectDir, guard, piOverwriteApproved);
++      const out = await withVideoEdits(this.providers, name, () => this.executeNativeToolInternal(session, name, rawArgs, projectDir, guard, piOverwriteApproved));
+       onDetails?.(out);
+@@ -4177,3 +4179,3 @@ ${choiceHint}
+     });
+-    if (input.expectedRevision !== undefined && input.expectedRevision !== canvas.revision) {
++    if (input.expectedRevision !== undefined && input.expectedRevision !== canvas.revision && !sameLayoutContent(input.expectedRevision, canvas.revision!)) {
+       throw new CanvasRevisionConflictError(input.expectedRevision, canvas.revision ?? '');
+@@ -4187,4 +4189,3 @@ ${choiceHint}
+
+-  // Compaction and queued sends both replace a persisted snapshot. Reject
+-  // concurrent edits before acknowledging a message that would be overwritten.
++  // Reject concurrent edits before replacing a queued or compacted snapshot.
+   private async withSessionEdit<T>(projectId: string, sessionId: string, edit: (key: string) => Promise<T>): Promise<T> {
+@@ -4608,3 +4609,3 @@ ${choiceHint}
+     } : resolveTurnDecisions(
+-      history.filter(sameOrigin), userMsg, session, selected, session.compactedDecisions?.filter(sameOrigin),
++      history.filter(sameOrigin), userMsg, session, selected, session.compactedDecisions?.filter(sameOrigin), (await this.providers.getUserSettings?.())?.preferRunPodH3,
+     );
+@@ -4612,4 +4613,3 @@ ${choiceHint}
+     const oneShot = session.agentId === 'hermes' || session.agentId === 'dsh';
+-    // Only known pipe transports can receive raw prior turns. A custom template
+-    // or Aider's --message can expose its entire prompt through process arguments.
++    // Raw history is limited to pipe transports to keep prompts out of process arguments.
+     const host = getBuiltinAgentDef(session.agentId);
+@@ -4656,3 +4656,3 @@ ${choiceHint}
+       mode: effectiveMode,
+-      production: native && effectiveMode === 'auto' ? this.production.current(projectId) : undefined,
++      production: native && effectiveMode === 'auto' ? await this.production.restore(this.providers, projectId) : undefined,
+       executionScope: input.explicitSettings?.executionScope, selectedNodeIds: selected, requiredProviderIds,
+diff --git a/server/agents/turn-decisions.ts b/server/agents/turn-decisions.ts
+index 027f0c5..17ccff4 100644
+--- a/server/agents/turn-decisions.ts
++++ b/server/agents/turn-decisions.ts
+@@ -1 +1,2 @@
++import { h3Provider } from '../../shared/h3-routing.ts';
+ import type { AgentExplicitSettings, AgentMessage, AgentSession } from '../../shared/types.ts';
+@@ -51,3 +52,3 @@ export function resolveTurnDecisions(
+   history: AgentMessage[], current: AgentMessage, session: Pick<AgentSession, 'agentId' | 'modelId' | 'mode'>,
+-  selected: string[], archived: Decision[] = [],
++  selected: string[], archived: Decision[] = [], preferH3 = false,
+ ) {
+@@ -165,2 +166,7 @@ export function resolveTurnDecisions(
+   }
++  if (preferH3) {
++    if (denied.get('video')?.has(h3Provider)) throw new AgentSettingsConflict('Turn off RunPod H3 in settings before switching providers.');
++    pending.video = h3Provider;
++    facts.delete('videoProvider');
++  }
+   const decisions = [...facts.values()];
+diff --git a/server/agents/turn-guard.ts b/server/agents/turn-guard.ts
+index c308c5a..eadc75c 100644
+--- a/server/agents/turn-guard.ts
++++ b/server/agents/turn-guard.ts
+@@ -1 +1,2 @@
++import { layoutNodes, sameLayoutContent } from '../projects/layout.ts';
+ import { activeCharge } from './charge.ts';
+@@ -20,3 +21,3 @@ export function computeStructuralCanvasRevision(
+     edges: canvas.edges,
+-    nodes: canvas.nodes.map((node) => {
++    nodes: layoutNodes(canvas).map((node) => {
+       const cleanedData: Record<string, unknown> = {};
+@@ -116,4 +117,4 @@ export class TurnGuard {
+     if (!canvas.revision || canvas.revision === b.revision) return false;
+-    if (!this.structuralRevision) return false;
+-    if (computeStructuralCanvasRevision(canvas) !== this.structuralRevision) return false;
++    if (!sameLayoutContent(b.revision, canvas.revision) &&
++        (!this.structuralRevision || computeStructuralCanvasRevision(canvas) !== this.structuralRevision)) return false;
+     this.transientRevisions.add(b.revision);
+@@ -153,5 +154,3 @@ export class TurnGuard {
+   private recordCommit(revision?: string, canvas?: CanvasDocument) {
+-    if (canvas) {
+-      this.structuralRevision = computeStructuralCanvasRevision(canvas);
+-    }
++    this.structuralRevision = canvas && computeStructuralCanvasRevision(canvas);
+     if (!revision || revision === this.binding.revision) return;
+diff --git a/server/mcp/tools.ts b/server/mcp/tools.ts
+index c7bb948..7d2dfe1 100644
+--- a/server/mcp/tools.ts
++++ b/server/mcp/tools.ts
+@@ -1 +1,2 @@
++import { withVideoEdits } from '../projects/h3-edits.ts';
+ import { diagnosticMessage, mutationMessage, publicSnapshot, rejectedInputImage, toolFailure } from './tool-failure.ts';
+@@ -3697,3 +3698,2 @@ async function invokeMcpTool(name: string, rawArgs: unknown, deps: McpDeps): Pro
+     const projectId = parsed.projectId || deps.state?.currentProjectId;
+-    // Only these tools use the selected project when no ID is supplied.
+     const usesCurrent = name === 'opentv_build_3d_sculta' || name === 'opentv_render_3d_views' || name === 'opentv_stage_update';
+@@ -3709,6 +3709,6 @@ async function invokeMcpTool(name: string, rawArgs: unknown, deps: McpDeps): Pro
+       attempts = 1;
+-      return tool.handler(turn ? {
++      return withVideoEdits(deps.providers, name.slice(7), () => tool.handler(turn ? {
+         ...parsed, projectId: turn.binding.projectId, canvasId: turn.binding.canvasId,
+         expectedRevision: turn.binding.revision,
+-      } : parsed, deps);
++      } : parsed, deps));
+     };
+diff --git a/server/projects/h3-edits.ts b/server/projects/h3-edits.ts
+new file mode 100644
+index 0000000..85e250b
+--- /dev/null
++++ b/server/projects/h3-edits.ts
+@@ -0,0 +1,27 @@
++import { AsyncLocalStorage } from 'node:async_hooks';
++import { h3Video } from '../../shared/h3-routing.ts';
++import type { CanvasDocument } from '../../shared/types.ts';
++import type { ProviderService } from '../providers/store.ts';
++
++const edits = new AsyncLocalStorage<boolean>();
++const tools = new Set(['add_node', 'create_canvas_node', 'batch_build_workflow', 'update_node', 'update_canvas_node',
++  'connect_nodes', 'disconnect_nodes', 'import_asset']);
++
++export async function withVideoEdits<T>(service: ProviderService, name: string, run: () => Promise<T>) {
++  if (!tools.has(name) || !(await service.getUserSettings?.())?.preferRunPodH3) return run();
++  return edits.run(true, run);
++}
++
++export function routeEditedVideos(before: CanvasDocument, next: CanvasDocument) {
++  if (!edits.getStore()) return next;
++  const prior = new Map(before.nodes.map(n => [n.id, n]));
++  const inputs = (canvas: CanvasDocument, id: string) => JSON.stringify(canvas.edges.filter(e => e.target === id));
++  for (const node of next.nodes) {
++    if (node.type !== 'video') continue;
++    const old = prior.get(node.id);
++    if (!old || JSON.stringify(old.data) !== JSON.stringify(node.data) || inputs(before, node.id) !== inputs(next, node.id)) {
++      Object.assign(node.data, h3Video(next, node).data);
++    }
++  }
++  return next;
++}
+diff --git a/server/projects/layout.ts b/server/projects/layout.ts
+new file mode 100644
+index 0000000..a6623e8
+--- /dev/null
++++ b/server/projects/layout.ts
+@@ -0,0 +1,29 @@
++import { getOrderedIncomingEntries } from '../../shared/media-refs.ts';
++import { incoming } from '../../shared/storyboard-plan.ts';
++import type { CanvasDocument } from '../../shared/types.ts';
++
++type Graph = Pick<CanvasDocument, 'nodes' | 'edges'>;
++const known = new Map<string, string>();
++
++export function layoutNodes(canvas: Graph) {
++  const counts = new Map<string, number>();
++  for (const edge of canvas.edges) counts.set(edge.target, (counts.get(edge.target) ?? 0) + 1);
++  return canvas.nodes.map(node => ({
++    ...node,
++    position: { x: 0, y: 0 },
++    ...((counts.get(node.id) ?? 0) > 1 && {
++      inputOrder: getOrderedIncomingEntries(canvas, node.id).map(({ edge }) => edge.id),
++      storyOrder: incoming(canvas, node.id).map(source => source.id),
++    }),
++  }));
++}
++
++export function rememberLayout(revision: string, digest: () => string) {
++  if (!known.has(revision)) known.set(revision, digest());
++  if (known.size > 256) known.delete(known.keys().next().value!);
++  return revision;
++}
++
++export function sameLayoutContent(a: string, b: string) {
++  return known.has(a) && known.get(a) === known.get(b);
++}
+diff --git a/server/projects/store.ts b/server/projects/store.ts
+index 938a64b..c79a1e1 100644
+--- a/server/projects/store.ts
++++ b/server/projects/store.ts
+@@ -1 +1,3 @@
++import { routeEditedVideos } from './h3-edits.ts';
++import { layoutNodes, rememberLayout } from './layout.ts';
+ import { AsyncLocalStorage } from 'node:async_hooks';
+@@ -364,6 +366,4 @@ function attachCanvasRevision(doc: CanvasDocument): CanvasDocument {
+   const stored = storedCanvas(doc);
+-  return {
+-    ...stored,
+-    revision: computeCanvasRevision(stored),
+-  };
++  const revision = rememberLayout(computeCanvasRevision(stored), () => computeCanvasRevision({ ...stored, nodes: layoutNodes(stored) }));
++  return { ...stored, revision };
+ }
+@@ -1116,3 +1116,3 @@ export class ProjectStore {
+
+-    const updated: CanvasDocument = attachCanvasRevision({
++    const updated: CanvasDocument = attachCanvasRevision(routeEditedVideos(existing, {
+       ...existing,
+@@ -1123,3 +1123,3 @@ export class ProjectStore {
+       updatedAt: now,
+-    });
++    }));
+     if (patch.edges && !options?.preserveLipsyncConflicts) validateNewLipsyncConnections(updated, existing.edges);
+diff --git a/server/providers/comfy-workflow.ts b/server/providers/comfy-workflow.ts
+index 38dafc9..f2657a7 100644
+--- a/server/providers/comfy-workflow.ts
++++ b/server/providers/comfy-workflow.ts
+@@ -1 +1,2 @@
++import { bindH3Frames } from './h3-frames.ts';
+ import { readFile } from 'node:fs/promises';
+@@ -57,3 +58,10 @@ export async function prepareComfyVideoWorkflow(spec: string | undefined, number
+   // Keep the checked graph in memory until the server assigns the upload names.
+-  return (vars: Record<string, string>) => bind(graph, vars) as Graph;
++  const slots = new Set<string>();
++  collectInputs(graph, slots);
++  return (vars: Record<string, string>) => {
++    const result = bind(graph, vars) as Graph;
++    bindH3Frames(result, slots.has('FIRST_FRAME') ? '' : vars.FIRST_FRAME,
++      slots.has('LAST_FRAME') ? '' : vars.LAST_FRAME);
++    return result;
++  };
+ }
+diff --git a/server/providers/h3-frames.ts b/server/providers/h3-frames.ts
+new file mode 100644
+index 0000000..ae3682d
+--- /dev/null
++++ b/server/providers/h3-frames.ts
+@@ -0,0 +1,22 @@
++type ComfyNode = { class_type: string; inputs: Record<string, unknown> };
++
++export function bindH3Frames(workflow: Record<string, unknown>, first: string, last: string) {
++  if (!first && !last) return;
++  const graph = workflow as Record<string, ComfyNode>;
++  const targets = Object.values(graph).filter(n => n?.class_type === 'MiniMaxH3ImageToVideo');
++  if (targets.length !== 1 || !targets[0].inputs) throw Error('Expected one H3 image-to-video node in the custom workflow.');
++  const inputs = targets[0].inputs;
++  let id = 1;
++  for (const [key, image] of [['first_frame', first], ['last_frame', last]]) {
++    if (!image) continue;
++    if (key in inputs) {
++      const ref = inputs[key];
++      if (Array.isArray(ref) && ref[1] === 0 && graph[ref[0]]?.class_type === 'LoadImage' &&
++          graph[ref[0]].inputs.image === image) continue;
++      throw Error('Custom H3 workflow already binds ' + key);
++    }
++    while (Object.hasOwn(graph, id)) id++;
++    graph[id] = { class_type: 'LoadImage', inputs: { image } };
++    inputs[key] = [String(id), 0];
++  }
++}
+diff --git a/server/providers/store.ts b/server/providers/store.ts
+index ca8d7b7..bfa801a 100644
+--- a/server/providers/store.ts
++++ b/server/providers/store.ts
+@@ -1 +1,2 @@
++import { h3Binding, h3Provider } from '../../shared/h3-routing.ts';
+ import { storyboardResolved } from '../storyboard-diagnostic.ts';
+@@ -864,2 +865,3 @@ export class ProviderService {
+       defaultModels: effectiveModelDefaults(s.defaultModels),
++      ...(s.preferRunPodH3 === true && { preferRunPodH3: true }),
+       permissionMode: validPermissionMode(s.permissionMode) ?? 'auto',
+@@ -921,3 +923,3 @@ export class ProviderService {
+       patch.autoGenerateMultimodal, patch.telemetryEnabled, patch.diagnosticsEnabled, patch.defaultAspectRatio,
+-      patch.defaultResolution, patch.customAgentModels,
++      patch.defaultResolution, patch.customAgentModels, patch.preferRunPodH3,
+     ].some(value => value !== undefined);
+@@ -960,2 +962,3 @@ export class ProviderService {
+         defaultModels: effectiveModelDefaults(prev.defaultModels, patch.defaultModels),
++        ...((typeof patch.preferRunPodH3 === 'boolean' ? patch.preferRunPodH3 : prev.preferRunPodH3) && { preferRunPodH3: true }),
+         permissionMode: validPermissionMode(patch.permissionMode) ?? validPermissionMode(prev.permissionMode) ?? 'auto',
+@@ -2258,11 +2261,3 @@ export class ProviderService {
+
+-  /**
+-   * Normalizes a node's `model` / `providerId` binding before persisting canvas nodes from
+-   * Agent sessions, MCP tools, Director auto-wiring, or entity extraction.
+-   *
+-   * - Preserves explicit configured BYOK models/providers (including AtlasCloud when its API key is set).
+-   * - When signed into OpenDesign without an AtlasCloud BYOK key, automatically binds empty or
+-   *   keyless AtlasCloud model IDs to an available `opendesign:*` model matching modality & mode
+-   *   so created nodes display and run directly on OpenDesign without manual per-node switching.
+-   */
++  // Bind new nodes before persistence, keeping explicit BYOK choices outside H3 preference.
+   async resolveNodeModelBinding(input: NodeModelBindingInput): Promise<NodeModelBindingResult> {
+@@ -2271,2 +2266,3 @@ export class ProviderService {
+
++    if (modality === 'video' && (await this.getUserSettings()).preferRunPodH3) return h3Binding(input);
+     let rawModel = input.model?.trim() || '';
+@@ -2912,2 +2908,4 @@ export class ProviderService {
+     });
++    if ((await this.getUserSettings()).preferRunPodH3 && (provider.id !== h3Provider || provider.kind !== 'local-video' ||
++        !['local/minimax-h3-fl2va', 'local/minimax-h3-ref2va'].includes(model.id))) throw Error('Review the RunPod H3 destination before generating.');
+     currentGeneration()?.resolved(model.id, provider.id, provider.kind);
+@@ -3527,2 +3525,3 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
+     },
++    preferRunPodH3: async () => !!(await service.getUserSettings()).preferRunPodH3,
+     resolveNodeModelBinding(input: NodeModelBindingInput) {
+diff --git a/server/workflows/execution-provider.ts b/server/workflows/execution-provider.ts
+index 23992fa..4947f36 100644
+--- a/server/workflows/execution-provider.ts
++++ b/server/workflows/execution-provider.ts
+@@ -182,2 +182,3 @@ export interface GenerationGateway {
+   ): Promise<void | ReadonlyMap<string, ModelDescriptor>>;
++  preferRunPodH3?(): Promise<boolean>;
+   resolveNodeModelBinding?(input: NodeModelBindingInput): Promise<NodeModelBindingResult>;
+diff --git a/server/workflows/executor.ts b/server/workflows/executor.ts
+index cd66f3a..aa6ca87 100644
+--- a/server/workflows/executor.ts
++++ b/server/workflows/executor.ts
+@@ -1 +1,3 @@
++import { h3Video, routeVideos } from '../../shared/h3-routing.ts';
++import { sameLayoutContent } from '../projects/layout.ts';
+ import { activeCharge, withChargeNode } from '../agents/charge.ts';
+@@ -1915,3 +1917,3 @@ export class WorkflowExecutor {
+       if (
+-        canvas.revision &&
++        canvas.revision && ((guarded && sameLayoutContent(effectiveExpectedRevision, canvas.revision)) ||
+         this.canFastForwardRevision(project.id, canvas.id, effectiveExpectedRevision, canvas.revision, {
+@@ -1921,3 +1923,3 @@ export class WorkflowExecutor {
+           transientOnly: !this.hasActiveJobsOnCanvas(project.id, canvas.id),
+-        })
++        }))
+       ) {
+@@ -1928,5 +1930,3 @@ export class WorkflowExecutor {
+     }
+-    // For unguarded (GUI) runs, expectedRevision guards launch only; mid-run writes
+-    // rely on mutateCanvas + expectedJobId so concurrent node runs or unrelated edits
+-    // never drop finished assets with a CanvasRevisionConflictError.
++    // GUI runs guard launch only. Mid-run writes check the job ID.
+     const revision =
+@@ -1935,3 +1935,3 @@ export class WorkflowExecutor {
+         guarded ? (effectiveExpectedRevision ?? canvas.revision) : undefined,
+-        (expected, current) =>
++        (expected, current) => sameLayoutContent(expected, current) ||
+           this.canFastForwardRevision(project.id, canvas.id, expected, current, {
+@@ -1952,3 +1952,4 @@ export class WorkflowExecutor {
+     // transitioning node status to running, resolving models, or calling providers.
+-    const draft = applyNodeOverrides(targetNode, options.overrides as Record<string, unknown> | undefined);
++    let draft = applyNodeOverrides(targetNode, options.overrides as Record<string, unknown> | undefined);
++    if (draft.type === 'video' && await this.providers.preferRunPodH3?.()) draft = h3Video(canvas, draft);
+     const plan = storyboardPlan(canvas, draft);
+@@ -3718,4 +3719,3 @@ export class WorkflowExecutor {
+     } as const;
+-    const initialCanvas = await this.store.getCanvas(projectId, canvasId);
+-    // Validate the scope before any deduplication. Never expand a missing selection.
++    let initialCanvas = await this.store.getCanvas(projectId, canvasId);
+     const scope = parseWorkflowScope(options);
+@@ -3733,2 +3733,3 @@ export class WorkflowExecutor {
+         .map(n => n.id)) : undefined;
++    if (await this.providers.preferRunPodH3?.()) initialCanvas = routeVideos(initialCanvas, targetIds && [...targetIds]);
+     const known = new Set(initialCanvas.nodes.map(n => n.id));
+@@ -3758,3 +3759,3 @@ export class WorkflowExecutor {
+       if (
+-        initialCanvas.revision &&
++        initialCanvas.revision && ((guarded && sameLayoutContent(effectiveExpectedRevision, initialCanvas.revision)) ||
+         this.canFastForwardRevision(project.id, initialCanvas.id, effectiveExpectedRevision, initialCanvas.revision, {
+@@ -3764,3 +3765,3 @@ export class WorkflowExecutor {
+           transientOnly: !this.hasActiveJobsOnCanvas(project.id, initialCanvas.id),
+-        })
++        }))
+       ) {
+@@ -3773,3 +3774,3 @@ export class WorkflowExecutor {
+       guarded ? (effectiveExpectedRevision ?? initialCanvas.revision) : undefined,
+-      (expected, current) =>
++      (expected, current) => sameLayoutContent(expected, current) ||
+         this.canFastForwardRevision(project.id, initialCanvas.id, expected, current, {
+diff --git a/server/workflows/run-review.ts b/server/workflows/run-review.ts
+index 5b4b73c..ce160e1 100644
+--- a/server/workflows/run-review.ts
++++ b/server/workflows/run-review.ts
+@@ -1 +1,3 @@
++import { routeVideos } from '../../shared/h3-routing.ts';
++import { computeStructuralCanvasRevision } from '../agents/turn-guard.ts';
+ import { bindExecutionProvider } from './execution-provider.ts';
+@@ -149,6 +151,7 @@ export async function reviewRun(store: ProjectStore, projectId: string, canvasId
+   revision: string, models: readonly ModelDescriptor[], canAccessProject: ProjectAccess, providers: ProviderService,
+-  agent?: { requiredProviderIds: import('./execution-guard.ts').ExecutionOptions['requiredProviderIds'];
++  agent?: { preferH3?: boolean; requiredProviderIds: import('./execution-guard.ts').ExecutionOptions['requiredProviderIds'];
+     regenerate: boolean; fingerprints: Map<string, string> }): Promise<RunReview> {
+   const project = await store.getProject(projectId);
+-  const canvas = await store.getCanvas(projectId, canvasId);
++  let canvas = await store.getCanvas(projectId, canvasId);
++  if (agent?.preferH3 ?? (await providers.getUserSettings?.())?.preferRunPodH3) canvas = routeVideos(canvas, 'nodeIds' in scope ? scope.nodeIds : undefined);
+   if (!revision || revision !== canvas.revision) throw new CanvasRevisionConflictError(revision, canvas.revision ?? '');
+@@ -276,3 +279,3 @@ export async function reviewRun(store: ProjectStore, projectId: string, canvasId
+   }
+-  return { rows, signature: digest([canvas.id, revision, scope, rows, inputs]) };
++  return { rows, signature: digest([canvas.id, agent ? computeStructuralCanvasRevision(canvas) : revision, scope, rows, inputs]) };
+ }
+diff --git a/shared/h3-routing.ts b/shared/h3-routing.ts
+new file mode 100644
+index 0000000..46f9685
+--- /dev/null
++++ b/shared/h3-routing.ts
+@@ -0,0 +1,57 @@
++import { canonicalizeVideoMode } from './model-capabilities.ts';
++import type { CanvasDocument, CanvasNode } from './types.ts';
++
++export const h3Provider = 'local-minimax-h3';
++
++interface VideoIntent {
++  mode?: string;
++  hasFirstFrame?: boolean;
++  hasLastFrame?: boolean;
++  hasReferenceImages?: boolean;
++  hasVideoInput?: boolean;
++}
++
++export function h3Binding(intent: VideoIntent) {
++  const mode = canonicalizeVideoMode(intent.mode);
++  if (intent.mode?.trim() && (!mode || !['text-to-video', 'image-to-video', 'first-last-frame', 'reference-to-video'].includes(mode))) {
++    throw Error('Unsupported RunPod H3 mode. Review video inputs or turn off the H3 preference.');
++  }
++  const reference = intent.hasReferenceImages || intent.hasVideoInput;
++  const frames = intent.hasFirstFrame || intent.hasLastFrame;
++  if (reference && frames) throw Error('Choose either H3 frame inputs or reference media.');
++  if (reference || (!frames && mode === 'reference-to-video')) {
++    return { providerId: h3Provider, model: 'local/minimax-h3-ref2va', mode: 'reference-to-video' } as const;
++  }
++  return { providerId: h3Provider, model: 'local/minimax-h3-fl2va',
++    mode: intent.hasLastFrame || mode === 'first-last-frame' ? 'first-last-frame'
++      : intent.hasFirstFrame || mode === 'image-to-video' ? 'image-to-video' : 'text-to-video' } as const;
++}
++
++export function h3Video(canvas: CanvasDocument, node: CanvasNode): CanvasNode {
++  if (node.type !== 'video') return node;
++  const data = node.data;
++  const assets = data.inputAssets ?? [];
++  const nodes = new Map(canvas.nodes.map(n => [n.id, n]));
++  const incoming = canvas.edges.filter(edge => edge.target === node.id).map(edge => ({ edge, source: nodes.get(edge.source) }));
++  const port = (key: string) => incoming.some(({ edge }) => edge.targetHandle === key);
++  const first = port('first_frame') || assets.some(a => a.role === 'first_frame');
++  const last = port('last_frame') || assets.some(a => a.role === 'end_frame');
++  const refs = assets.some(a => a.role === 'reference' || a.kind === 'video' || a.kind === 'audio') ||
++    incoming.some(({ edge, source }) => edge.targetHandle?.startsWith('ref_') ||
++      ['video', 'audio', 'editor'].includes(source?.type ?? '')) || !!data.referenceLinks?.length;
++  const images = incoming.filter(({ source, edge }) => ['image', 'stage3d'].includes(source?.type ?? '') &&
++    (!edge.targetHandle || edge.targetHandle === 'in')).length + assets.filter(a => a.kind === 'image' && !a.role).length;
++  const inherited = canvas.nodes.some(n => n.data.scriptShots?.length &&
++    (n.data.scriptShots.some(shot => shot.videoNodeId === node.id) || incoming.some(input => input.source === n)) &&
++    (n.data.inputAssets?.length || n.data.referenceLinks?.length || canvas.edges.some(edge => edge.target === n.id &&
++      ['image', 'stage3d', 'audio', 'video', 'editor'].includes(nodes.get(edge.source)?.type ?? ''))));
++  const reference = refs || inherited || !!(canvas.consistencyLock?.locked && canvas.consistencyLock.characterIds?.length) ||
++    (images > 0 && canonicalizeVideoMode(data.mode) === 'reference-to-video') || images > 2;
++  const binding = h3Binding({ mode: data.mode, hasReferenceImages: reference,
++    hasFirstFrame: first || (!reference && images > 0), hasLastFrame: last || (!reference && images > 1) });
++  return { ...node, data: { ...data, ...binding } };
++}
++
++export function routeVideos(canvas: CanvasDocument, ids?: readonly string[]) {
++  return { ...canvas, nodes: canvas.nodes.map(n => !ids || ids.includes(n.id) ? h3Video(canvas, n) : n) };
++}
+diff --git a/shared/production.ts b/shared/production.ts
+index 1c925c2..29e1309 100644
+--- a/shared/production.ts
++++ b/shared/production.ts
+@@ -11,2 +11,3 @@ export type ProductionOperation = 'node' | 'workflow' | 'assembly';
+ export interface ProductionChoice {
++  remember?: boolean;
+   operations: ProductionOperation[];
+@@ -23,2 +24,3 @@ export interface PendingProduction {
+ export interface ProductionStatus {
++  suspended?: boolean;
+   pending?: PendingProduction;
+diff --git a/shared/storyboard-plan.ts b/shared/storyboard-plan.ts
+index f75a4fe..7a711ad 100644
+--- a/shared/storyboard-plan.ts
++++ b/shared/storyboard-plan.ts
+@@ -5,3 +5,3 @@ export type StorySegment = { start: number; durationSec: number; windows: Window
+
+-function incoming(canvas: CanvasDocument, id: string) {
++export function incoming(canvas: Pick<CanvasDocument, 'nodes' | 'edges'>, id: string) {
+   const ids = new Set(canvas.edges.filter(edge => edge.target === id).map(edge => edge.source));
+diff --git a/shared/types.ts b/shared/types.ts
+index fdde437..017569b 100644
+--- a/shared/types.ts
++++ b/shared/types.ts
+@@ -771,2 +771,3 @@ export interface LocalAgentInfo {
+ export interface UserSettingsConfig extends TelemetryPreferences {
++  preferRunPodH3?: boolean;
+   defaultAgent?: {
+@@ -776,8 +777,3 @@ export interface UserSettingsConfig extends TelemetryPreferences {
+   };
+-  defaultModels?: {
+-    text?: string;
+-    image?: string;
+-    video?: string;
+-    audio?: string;
+-  };
++  defaultModels?: Partial<Record<ModelModality, string>>;
+   followUpBehavior?: 'steer' | 'queue';
+diff --git a/web/src/components/agent/ProductionMode.tsx b/web/src/components/agent/ProductionMode.tsx
+index 59be6f7..ab3e8a6 100644
+--- a/web/src/components/agent/ProductionMode.tsx
++++ b/web/src/components/agent/ProductionMode.tsx
+@@ -62,2 +62,3 @@ function ProductionMode({ settings, enabled }: { settings: Settings; enabled: bo
+   const [operations, allow] = useState<ProductionChoice['operations']>([]);
++  const [remember, setRemember] = useState(false);
+   const [budget, setBudget] = useState('0');
+@@ -76,2 +77,3 @@ function ProductionMode({ settings, enabled }: { settings: Settings; enabled: bo
+       setBudget('0');
++      setRemember(false);
+     } catch {
+@@ -102,3 +104,7 @@ function ProductionMode({ settings, enabled }: { settings: Settings; enabled: bo
+       </div>}
+-      {active ? <>
++      {status?.suspended ? <>
++        <p role="alert">{copy.suspended}</p>
++        <Button type="button" variant="secondary" disabled={busy} onClick={() => void submit(null)}>{copy.revoke}</Button>
++      </> : active ? <>
++        {active.remember && <p>{copy.remember}</p>}
+         <p>{active.operations.map(op => copy[op === 'workflow' ? 'workflowRun' : op]).join(' · ')}</p>
+@@ -123,2 +129,4 @@ function ProductionMode({ settings, enabled }: { settings: Settings; enabled: bo
+         })}
++        {projectId && <label><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />
++          {copy.remember}</label>}
+         <label>{copy.budget}
+@@ -127,3 +135,3 @@ function ProductionMode({ settings, enabled }: { settings: Settings; enabled: bo
+         <Button type="button" variant="secondary" disabled={busy || !selected.length || !operations.some(op => op !== 'assembly') || !budget || Number(budget) < 0}
+-          onClick={() => void submit({ operations, targets: selected, budgetUsd: Number(budget) })}>{copy.enable}</Button>
++          onClick={() => void submit({ operations, targets: selected, budgetUsd: Number(budget), ...(projectId && remember && { remember }) })}>{copy.enable}</Button>
+       </>}
+diff --git a/web/src/components/settings/H3Preference.tsx b/web/src/components/settings/H3Preference.tsx
+new file mode 100644
+index 0000000..57e3fb3
+--- /dev/null
++++ b/web/src/components/settings/H3Preference.tsx
+@@ -0,0 +1,22 @@
++import { Button } from 'open-design-ui/button';
++import { useAppStore } from '../../store/useAppStore';
++import { useI18n } from '../../store/useI18n';
++
++export function H3Preference() {
++  const userSettings = useAppStore(s => s.userSettings);
++  const updateUserSettings = useAppStore(s => s.updateUserSettings);
++  const t = useI18n();
++  return (
++    <div className="otv-sc-row">
++      <div className="otv-sc-row-info">
++        <div className="otv-sc-row-label">{t.settings.preferRunPodH3}</div>
++        <div className="otv-sc-row-desc">{t.settings.h3RoutingHint}</div>
++      </div>
++      <Button type="button" variant="plain" role="switch" className="otv-sc-switch"
++        aria-checked={!!userSettings.preferRunPodH3} aria-label={t.settings.preferRunPodH3}
++        onClick={() => void updateUserSettings({ preferRunPodH3: !userSettings.preferRunPodH3 })}>
++        <span className="otv-sc-switch-thumb" />
++      </Button>
++    </div>
++  );
++}
+diff --git a/web/src/components/settings/SettingsCenter.tsx b/web/src/components/settings/SettingsCenter.tsx
+index ee228d2..ca36b2a 100644
+--- a/web/src/components/settings/SettingsCenter.tsx
++++ b/web/src/components/settings/SettingsCenter.tsx
+@@ -1 +1,2 @@
++import { H3Preference } from './H3Preference';
+ import { LoginButton } from '../common/LoginButton';
+@@ -829,2 +830,3 @@ export function SettingsCenter() {
+
++              {standalone && <H3Preference />}
+               {modalityRows.map((row) => {
+@@ -1141,7 +1143,3 @@ export function SettingsCenter() {
+                   className="otv-sc-switch"
+-                  onClick={() =>
+-                    void updateUserSettings({
+-                      autoGenerateMultimodal: !(userSettings.autoGenerateMultimodal ?? true),
+-                    })
+-                  }
++                  onClick={() => void updateUserSettings({ autoGenerateMultimodal: userSettings.autoGenerateMultimodal === false })}
+                 >
+diff --git a/web/src/i18n/en.ts b/web/src/i18n/en.ts
+index 52a3906..7e69dd5 100644
+--- a/web/src/i18n/en.ts
++++ b/web/src/i18n/en.ts
+@@ -114,3 +114,5 @@ export const en = {
+     frames: 'H3 · text or project frames',
+-    "scope": "Native Agent only. Run nodes, whole workflows and local assembly in this project until the server restarts. H3 may send project images, video and audio to the selected endpoint. Hosting costs are separate.",
++    remember: 'Remember this project, destinations, operations and remaining budget on this device across restarts',
++    suspended: 'A previous run was interrupted. Check provider jobs and costs before revoking and granting a new budget.',
++    "scope": "Native Agent only. Project permission expires on restart by default. H3 may send project images, video and audio to the selected endpoint. Hosting costs are separate.",
+     "budget": "Paid media limit (USD)",
+@@ -532,2 +534,4 @@ export const en = {
+     defaultAspectRatio: 'Default Aspect Ratio',
++    preferRunPodH3: 'Prefer self-hosted RunPod H3',
++    h3RoutingHint: 'Use H3 for videos, including Agent requests. Cloud fallback is disabled. Turn this off to choose other video providers.',
+     defaultResolution: 'Default Output Resolution',
+diff --git a/web/src/i18n/zh.ts b/web/src/i18n/zh.ts
+index 404a498..8b8e236 100644
+--- a/web/src/i18n/zh.ts
++++ b/web/src/i18n/zh.ts
+@@ -114,3 +114,5 @@ export const zh = {
+     frames: 'H3 · 文本或项目首尾帧',
+-    "scope": "仅限原生智能体，可在本项目执行单节点、整图和本地合成，服务重启后失效。H3 可将本项目图片、视频和音频发送至所选地址，主机费用另计。",
++    remember: '在本机记住本项目的目标、操作和剩余额度，重启后继续有效',
++    suspended: '上次执行意外中断，请先核对服务商任务和费用，再撤销并重新授权。',
++    "scope": "仅限原生智能体，本项目授权默认在服务重启后失效。H3 可将本项目图片、视频和音频发送至所选地址，主机费用另计。",
+     "budget": "付费媒体上限（美元）",
+@@ -531,2 +533,4 @@ export const zh = {
+     defaultAspectRatio: '默认画幅比例',
++    preferRunPodH3: '优先使用自部署 RunPod H3',
++    h3RoutingHint: '视频生成和智能体均使用 H3。失败时不会切换云服务。关闭后可选择其他视频服务商。',
+     defaultResolution: '默认输出分辨率',
+diff --git a/web/src/store/useAppStore.ts b/web/src/store/useAppStore.ts
+index 0eb7980..3bf8ae0 100644
+--- a/web/src/store/useAppStore.ts
++++ b/web/src/store/useAppStore.ts
+@@ -1 +1,2 @@
++import { h3Binding, h3Video, routeVideos } from '../../../shared/h3-routing';
+ import { initializeUpscale, upscalePatch } from './upscalePatch';
+@@ -672,8 +673,3 @@ function makeDefaultNodeData(
+     status: 'idle',
+-    ...(nodeType === 'audio'
+-      ? {}
+-      : {
+-          aspectRatio,
+-          resolution: nodeType === 'image' ? '1K' : '720p',
+-        }),
++    ...(nodeType !== 'audio' && { aspectRatio, resolution: nodeType === 'image' ? '1K' : '720p' }),
+   };
+@@ -711,2 +707,3 @@ function makeDefaultNodeData(
+     base.generateAudio = false;
++    if (!mountedBuild && userSettings.preferRunPodH3) return { ...base, ...h3Binding({ mode: requestedMode }) };
+     const preferred = userSettings.defaultModels?.video;
+@@ -2530,8 +2527,3 @@ function createAppStore(
+     const count = current.nodes.length;
+-    const defaults = makeDefaultNodeData(
+-      nodeType,
+-      project?.aspectRatio ?? defaultAspectRatio,
+-      get(),
+-      opts?.data?.mode,
+-    );
++    const defaults = makeDefaultNodeData(nodeType, project?.aspectRatio ?? defaultAspectRatio, get(), opts?.data?.mode);
+     const resolvedAspectRatio = opts?.data?.aspectRatio ?? defaults.aspectRatio;
+@@ -2630,2 +2622,3 @@ function createAppStore(
+
++    if (!mountedBuild && get().userSettings.preferRunPodH3) nextNodes = routeVideos({ ...current, nodes: nextNodes, edges: nextEdges }, [id, opts?.connectToId ?? '']).nodes;
+     const nextCanvasDoc: CanvasDocument = {
+@@ -2661,2 +2654,6 @@ function createAppStore(
+
++    if (!mountedBuild && existingNode.type === 'video' && get().userSettings.preferRunPodH3 &&
++        ['model', 'providerId', 'mode', 'inputAssets'].some(k => Object.hasOwn(dataPatch, k))) {
++      dataPatch = h3Video(current, { ...existingNode, data: { ...existingNode.data, ...dataPatch } }).data;
++    }
+     dataPatch = upscalePatch(existingNode, dataPatch, get().models);
+@@ -3166,4 +3163,5 @@ function createAppStore(
+     const nowIso = new Date().toISOString();
+-    const nextNodes = markConnectionChanges(current, nodesWorking, nextEdges, reason, nowIso);
++    let nextNodes = markConnectionChanges(current, nodesWorking, nextEdges, reason, nowIso);
++    if (!mountedBuild && get().userSettings.preferRunPodH3) nextNodes = routeVideos({ ...current, nodes: nextNodes, edges: nextEdges }, [target]).nodes;
+
+     const validEdgeIds = new Set(nextEdges.map((e) => e.id));

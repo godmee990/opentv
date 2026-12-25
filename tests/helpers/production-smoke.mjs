@@ -1,3 +1,6 @@
+import { setEnvironmentData } from 'node:worker_threads';
+import { configureDesktopPaths } from '../../scripts/opentv-desktop-paths.mjs';
+import { existsSync } from 'node:fs';
 import { Socket } from 'node:net';
 import { registerHooks } from 'node:module';
 import { pathToFileURL } from 'node:url';
@@ -9,6 +12,12 @@ const root = new URL(import.meta.url).searchParams.get('root');
 const entry = join(root, 'server/index.mjs');
 if (!process.argv[1]?.endsWith('.test.ts') ||
     hashFile(readFileSync(entry)) !== productionServer) throw Error('Run the isolated production smoke test');
+if (process.argv[1].endsWith('h3-submit.test.ts')) {
+  const env = { OPENTV_DESKTOP_APP: '1', OPENTV_DESKTOP_PACKAGED: '1' };
+  configureDesktopPaths(env, existsSync);
+  if (!env.OPENTV_LOCAL_H3_WORKFLOW) throw Error('Missing packaged H3 template');
+  setEnvironmentData('test-h3-template', env.OPENTV_LOCAL_H3_WORKFLOW);
+}
 let used = false;
 let external = 0;
 let offlineReads = 0;
@@ -34,6 +43,9 @@ Socket.prototype.connect = function (...args) {
 };
 registerHooks({
   resolve(specifier, context, next) {
+    if (specifier === '../server/agents/pi-tools.ts' && context.parentURL?.endsWith('/tests/h3-routing.test.ts')) {
+      return { url: pathToFileURL(join(root, 'chunks/pi-tools-TEPDX73W.mjs')).href, shortCircuit: true };
+    }
     if (specifier === '../../server/index.ts' && context.parentURL?.endsWith('/tests/fixtures/server.ts')) {
       used = true;
       return { url: pathToFileURL(entry).href, shortCircuit: true };
