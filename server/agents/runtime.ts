@@ -6,7 +6,9 @@ import { buildExternalAgentEnv } from './environment.ts';
 import { spawnManaged as spawn, stopAndCloseChild } from '../child-processes.ts';
 import { currentTextTarget, describeTextTarget, type TextRoute } from './text-target.ts';
 import { hasTextHistory, type CreateSessionInput, type UpdateAgentSessionPatch } from '../../shared/agent-session-utils.ts';
-import { activeCharge, chargeDetail, chargeScope, chargeSnapshot, withOriginalSettings, type ChargeSnapshot } from './charge.ts';
+import { authorizeRun } from './run-approval.ts';
+import { Production } from './production.ts';
+import { activeCharge, chargeScope, type ChargeSnapshot } from './charge.ts';
 import { agentModelRequest, agentProviderModelId } from '../../shared/agent-model-id.ts';
 import { SessionCanvasMismatchError, AgentImportError, importTurnFiles, requestedVideoVersions, requiresConfirmation, turnAuthorization, workflowPreflight } from './turn-policy.ts';
 import { actionBlockMessage, generationLabel, mayUseCredits } from '../../shared/agent-action.ts';
@@ -80,7 +82,7 @@ import { loadCreativeSopBundle } from '../remake/creative-sop.ts';
 import { ffmpegMedia } from '../media/ffmpeg.ts';
 import { storedAsset } from '../projects/asset-paths.ts';
 import { extractProjectEntities } from '../projects/entities.ts';
-import { CanvasRevisionConflictError, computeCanvasRevision, ProjectStore, readJsonFile, sanitizeId, writeJsonAtomic } from '../projects/store.ts';
+import { CanvasRevisionConflictError, ProjectStore, readJsonFile, sanitizeId, writeJsonAtomic } from '../projects/store.ts';
 import {
   audioTrackForBinding,
   loadGraphModels,
@@ -1195,6 +1197,7 @@ export class AgentRuntime {
   private readonly tracker?: OpenTvTracker;
   private defaultMcpUrl: string;
   private readonly repoRoot: string;
+  readonly production = new Production();
   private readonly grants = new Map<string, Set<string>>();
   private grantLogin?: string;
   private readonly selecting = new Set<string>();
@@ -2009,58 +2012,15 @@ ${choiceHint}
   ): Promise<ChargeSnapshot | undefined> {
     const { projectId, id } = session;
     const key = runKey(projectId, id);
-    const providers = guard.binding.requiredProviderIds;
-    const read = async () => {
-      const account = await this.providers.getAccountStatus(true);
-      const canvas = await this.projectStore.getCanvas(projectId, turnCanvas.id);
-      return { account, canvas, snapshot: chargeSnapshot(account, canvas, tool, args, providers) };
-    };
-    let current = await read();
-    const original = current.canvas;
-    // Keep a local editor grant separate from paid BYOK tools and other providers.
-    const grantKey = ({ scope, nodes }: ChargeSnapshot) => JSON.stringify([
-      tool, scope ?? [...new Set(nodes.filter(node => node.type !== 'editor').map(node => node.provider))].sort(),
-    ]);
-    const sameTurn = current.snapshot.scope === null || turnScope === current.snapshot.scope;
-    if (sameTurn && this.grants.get(key)?.has(grantKey(current.snapshot))) return current.snapshot;
-    if (sameTurn && explicit && JSON.stringify(current.snapshot) ===
-        JSON.stringify(chargeSnapshot(current.account, turnCanvas, tool, { ...args, overrides: undefined }, providers))) return current.snapshot;
-
-    let changed = !sameTurn || explicit;
-    while (true) {
-      const { account, snapshot, canvas } = current;
-      const workspaceId = snapshot.scope ? account.activeWorkspace?.workspaceId : undefined;
-      const workspace = workspaceId && account.workspaceName ? account.workspaceName + ' (' + workspaceId + ')' : workspaceId;
-      const localOnly = snapshot.nodes.length > 0 && snapshot.nodes.every(node => node.type === 'editor');
-      const { description: settings, videoAudio } = chargeDetail(snapshot, await this.promptModels());
-      const description = settings || detail;
-      let remember = false;
-      const workflow = tool === 'opentv_run_workflow';
-      if (!await this.requestApproval(id, projectId, meta ? 'generation' : 'tool', title, workflow ? detail : description, meta ?? tool,
-        { workspace, changed, videoAudio, localOnly, ...(workflow && { settings: description }) }, () => { remember = true; })) return;
-      current = await read();
-      if (JSON.stringify(current.snapshot) !== JSON.stringify(snapshot)) {
-        changed = true;
-        continue;
-      }
-      // A fresh approval may cover a settings-only edit or transient background status drift.
-      // Never accept concurrent prompt, graph or other edits as a new baseline for the turn.
-      if (current.canvas.revision !== guard.binding.revision && !guard.acceptTransientDrift(current.canvas)) {
-        if (!changed || original.revision !== guard.binding.revision ||
-            !current.canvas.revision || canvas.revision !== current.canvas.revision ||
-            computeCanvasRevision(withOriginalSettings(current.canvas, original, snapshot)) !== original.revision) {
-          throw new CanvasRevisionConflictError(guard.binding.revision, current.canvas.revision ?? '');
-        }
-        guard.binding.revision = current.canvas.revision;
-      }
-      if (remember) await guard.checkLogin?.();
-      if (remember && this.activeRuns.get(key)?.stopped === false) {
+    return authorizeRun(this.projectStore, this.providers, this.production, turnCanvas, guard, tool, args, explicit, turnScope,
+      () => this.promptModels(), key => this.grants.get(runKey(projectId, id))?.has(key),
+      token => {
+        if (this.activeRuns.get(key)?.stopped !== false) return;
         const grants = this.grants.get(key) ?? new Set<string>();
-        grants.add(grantKey(snapshot));
+        grants.add(token);
         this.grants.set(key, grants);
-      }
-      return snapshot;
-    }
+      }, (settings, charge, remember) => this.requestApproval(id, projectId, meta ? 'generation' : 'tool', title,
+        settings || detail, meta ?? tool, charge, remember), detail);
   }
 
   private async requestApproval(
@@ -2152,6 +2112,7 @@ ${choiceHint}
   // Revocation cannot wait for an upstream model that ignores cancellation.
   invalidateAccountTurns() {
     this.accountGeneration++;
+    this.production.clear();
     this.pendingFunding.clear();
     this.grants.clear();
     this.grantLogin = undefined;
@@ -2203,6 +2164,7 @@ ${choiceHint}
     const approved = decision === 'approve' || (decision === 'session' && !!tool);
     if (!approved && tool) {
       const paid = mayUseCredits(tool);
+      if (decision === 'expired' && paid) this.production.pause(projectId, 'approval');
       active.guard.blockReason = decision === 'expired' ? 'expired' : paid ? 'chargeDenied' : 'denied';
     }
     const resolversToRun = [{ resolve: resolver, value: approved }];
@@ -4691,6 +4653,7 @@ ${choiceHint}
       projectId, canvasId: canvas.id, revision: canvas.revision!,
       structuralRevision: computeStructuralCanvasRevision(canvas),
       mode: effectiveMode,
+      production: native && effectiveMode === 'auto' ? this.production.current(projectId) : undefined,
       executionScope: input.explicitSettings?.executionScope, selectedNodeIds: selected, requiredProviderIds,
       initialNodeIds: canvas.nodes.map(n => n.id),
       videoVersions: requestedVideoVersions(input.content, selected),

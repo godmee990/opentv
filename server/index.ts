@@ -89,6 +89,7 @@ import { confirmRun, reviewRun } from './workflows/run-review.ts';
 import type { RunConfirmation } from '../shared/run-review.ts';
 import { type ExpectedVideoSpecs, parseWorkflowScope } from '../shared/workflow-scope.ts';
 import { validFirstTurn, type CreateSessionInput, type UpdateAgentSessionPatch } from '../shared/agent-session-utils.ts';
+import { productionRoutes } from './agents/production-routes.ts';
 import { AgentRuntime, readSwitchedAgentModel, type SendAgentMessageInput } from './agents/runtime.ts';
 import { closeEventStreamOnAbort, emitEvent, eventBus } from './events.ts';
 import { managedSessionRecovery, syncStartupIntegrations, waitForStartupMcpReady } from './mcp/startup.ts';
@@ -2856,11 +2857,10 @@ export async function createServer(
       return c.json({ error: msg }, 404);
     }
   });
-
+  api.route('/', productionRoutes(agentRuntime));
   api.get('/projects/:id/agent/sessions', async (c) => {
     const canvasId = c.req.query('canvasId')?.trim() || undefined;
-    const sessions = await agentRuntime.listSessions(c.req.param('id'), canvasId ? { canvasId } : undefined);
-    return c.json({ sessions });
+    return c.json({ sessions: await agentRuntime.listSessions(c.req.param('id'), canvasId ? { canvasId } : undefined) });
   });
 
   api.post('/projects/:id/agent/sessions', async (c) => {

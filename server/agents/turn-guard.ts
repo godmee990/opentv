@@ -1,3 +1,4 @@
+import { activeCharge } from './charge.ts';
 import { transientExecutionKeys } from '../workflows/node-status.ts';
 import { actionBlockMessage, type ActionBlockReason } from '../../shared/agent-action.ts';
 import { randomUUID } from 'node:crypto';
@@ -28,6 +29,7 @@ export function computeStructuralCanvasRevision(
 }
 
 interface TurnBinding {
+  production?: ReturnType<import('./production.ts').Production['current']>;
   videoVersions?: number;
   projectId: string;
   canvasId: string;
@@ -181,6 +183,7 @@ export class TurnGuard {
 
   executionOptions(nodeId?: string) {
     const b = this.binding;
+    const charge = activeCharge.getStore();
     const completed = nodeId ? this.videos.get(nodeId)?.count ?? 0 : 0;
     const operation = nodeId && completed > 0 && completed < this.versionLimit(nodeId)
       ? this.taskId + '/' + (completed + 1) : this.taskId;
@@ -188,7 +191,12 @@ export class TurnGuard {
       guarded: true,
       videoRuns: nodeId ? this.videos : undefined,
       videoVersionLimit: nodeId ? this.versionLimit(nodeId) : undefined,
-      checkLogin: this.checkLogin,
+      referenceReviews: charge?.reviewed?.referenceReviews,
+      ...(!nodeId && charge?.reviewed && { nodeIds: charge.reviewed.nodeIds, all: undefined }),
+      checkLogin: charge?.production ? async () => {
+        await this.checkLogin?.();
+        await charge.production!.check();
+      } : this.checkLogin,
       onRejected: (revision: string, canvas?: CanvasDocument) => this.recordCommit(revision, canvas),
       expectedRevision: b.revision,
       idempotencyKey: nodeId ? operation + ':' + nodeId : this.taskId,
@@ -228,14 +236,14 @@ export class TurnGuard {
       if (!b.selectedNodeIds.length) return 'selection';
       if ('all' in scope || scope.nodeIds.some(id => !b.selectedNodeIds.includes(id))) return selectedTargets();
     }
-    if ('all' in scope) return b.executionScope === 'all' ? undefined : 'scope';
+    if ('all' in scope) return b.executionScope === 'all' || b.production ? undefined : 'scope';
     const next = new Set([...this.executed, ...scope.nodeIds]);
     if (this.requiresWholeCanvas(next)) return 'scope';
   }
 
   private requiresWholeCanvas(next: Set<string>) {
     const b = this.binding;
-    if (b.executionScope || b.initialNodeIds.length <= 1 || !b.initialNodeIds.every(id => next.has(id))) return false;
+    if (b.production || b.executionScope || b.initialNodeIds.length <= 1 || !b.initialNodeIds.every(id => next.has(id))) return false;
     return !this.selectedWorkflow || [...next].some(id => !b.selectedNodeIds.includes(id));
   }
 
@@ -314,7 +322,28 @@ export class TurnGuard {
       ) {
         throw new CanvasRevisionConflictError(String(args.expectedRevision), b.revision);
       }
-      const result = await run();
+      const charge = activeCharge.getStore();
+      const executing = name === 'run_node' || name === 'run_workflow';
+      if (executing && b.production && !charge?.prepareRun) throw new Error('Missing production authorization.');
+      if (executing && charge?.prepareRun) {
+        if (charge.reviewed || charge.tool !== 'opentv_' + name) throw new Error('Review this run again.');
+        charge.reviewed = await charge.prepareRun(args);
+        if (!charge.reviewed.nodeIds.length) return { reused: true, canvasRevision: canvas.revision } as T;
+      }
+      let result: T;
+      try {
+        result = await run();
+      } finally {
+        if (charge?.production) {
+          let completed: string[] = [];
+          try {
+            const latest = await store.getCanvas(b.projectId, b.canvasId);
+            completed = latest.nodes.filter(n => n.data.status === 'completed' && !n.data.batchWarning).map(n => n.id);
+          } finally {
+            charge.production.finish(completed);
+          }
+        }
+      }
       const output = result as { canvasId?: string; canvasRevision?: string; name?: string; canvas?: CanvasDocument };
       if (name === 'instantiate_template' || name === 'create_canvas') {
         const created = output.canvasId ?? output.canvas?.id;

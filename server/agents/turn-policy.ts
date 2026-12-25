@@ -104,7 +104,7 @@ export function workflowPreflight(guard: TurnGuard, text: string, args: Record<s
   const command = currentCommand(text);
   const issue = guard.workflowIssue(args, selectedRun.test(command));
   if (issue) return issue;
-  if (workflowRun.test(command) && !guard.binding.executionScope) return 'scope';
+  if (workflowRun.test(command) && !guard.binding.executionScope && !guard.binding.production) return 'scope';
 }
 
 // Only the current user's direct instruction for one selected target can

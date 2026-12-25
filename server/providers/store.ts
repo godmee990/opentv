@@ -121,6 +121,8 @@ import { DEFAULT_FAL_QUEUE_URL, falCatalogUrl, generateFalMedia, listFalModels }
 import { LOCAL_CODING_AGENT_PROVIDER_ID, parseLocalCodingAgentId } from '../../shared/local-agent-models.ts';
 import type { VideoOrderUpdate } from './media-recovery.ts';
 import { preflightSyncVideo, confirmedSyncRequest, assertLipsyncAudioSupport, canResolveCompatibleVideo, checkCompatibleLimits, checkProviderSupport, localFallback, pinnedCompatibleVideo } from './provider-support.ts';
+import { sanitizeProviderForClient } from './client-config.ts';
+import { activeCharge } from '../agents/charge.ts';
 import { generateRef2va, localReferenceRequest, usesRef2vaCompanion } from './local-ref2va.ts';
 import { localH3Model, routedH3Model } from './local-video-models.ts';
 import { unavailableLocalImage } from './local-image.ts';
@@ -525,13 +527,6 @@ function isConfigured(value: unknown): boolean {
   return typeof value === 'string' && value.trim() !== '';
 }
 
-function maskApiKey(key?: string): string | undefined {
-  const trimmed = key?.trim();
-  if (!trimmed) return undefined;
-  if (trimmed.length <= 8) return `${trimmed.slice(0, 2)}***`;
-  return `${trimmed.slice(0, 6)}...${trimmed.slice(-4)}`;
-}
-
 function endpointChanged(provider: ProviderConfig | undefined, input: ProviderEndpointExpectation): boolean {
   return input.expectedKind !== undefined &&
     (input.expectedKind !== provider?.kind || input.expectedBaseUrl !== provider?.baseUrl);
@@ -545,17 +540,6 @@ function withDefaultKey(provider: ProviderConfig, fallback?: ProviderConfig): Pr
 
 function writableProviders(cfg: OpenTvConfigFile, defaults: ProviderConfig[]): ProviderConfig[] {
   return Array.isArray(cfg.providers) ? [...cfg.providers] : defaults.map(({ apiKey, ...provider }) => provider);
-}
-
-function sanitizeProviderForClient(provider: ProviderConfig): ProviderConfig {
-  const { apiKey, ...rest } = provider;
-  const hasApiKey = Boolean(apiKey?.trim());
-  const apiKeyPreview = maskApiKey(apiKey);
-  return {
-    ...rest,
-    hasApiKey,
-    ...(apiKeyPreview ? { apiKeyPreview } : {}),
-  };
 }
 
 const environmentProviderRevision = new Date().toISOString();
@@ -2730,6 +2714,9 @@ export class ProviderService {
       hasReferenceImages: Boolean(req.referenceImages?.length),
     });
     currentGeneration()?.resolved(model.id, provider.id, provider.kind);
+    await activeCharge.getStore()?.production?.dispatch(model, provider, {
+      resolution: req.resolution, hasInputs: Boolean(req.referenceImages?.length || req.consistencyImagePaths?.length || req.resolvedMask),
+    });
     checkProviderSupport(provider, 'image', model.id);
     const { checkMaskDestination, withConsistencyImages } = await import('./image-references.ts');
     checkMaskDestination(provider, model, req.resolvedMask);
@@ -2923,6 +2910,10 @@ export class ProviderService {
       hasAudioInput: Boolean(req.audio),
     });
     currentGeneration()?.resolved(model.id, provider.id, provider.kind);
+    await activeCharge.getStore()?.production?.dispatch(model, provider, {
+      duration: req.duration, resolution: req.resolution,
+      hasInputs: Boolean(req.image || req.lastImage || req.referenceImages?.length || req.video || req.audio || hasReferenceMedia(req.references)),
+    });
     if (req.videoReview && ((provider.kind !== 'openai-compatible' && provider.kind !== 'runway') || req.providerId !== provider.id || req.model !== model.id)) {
       throw new NodeValidationError('The video upscale channel changed. Review it again.');
     }
@@ -3134,6 +3125,7 @@ export class ProviderService {
       audioTrackKind: req.audioTrackKind,
     });
     currentGeneration()?.resolved(model.id, provider.id, provider.kind);
+    await activeCharge.getStore()?.production?.dispatch(model, provider, {});
     checkProviderSupport(provider, 'audio', model.id);
     if (provider.kind === 'fal' || provider.kind === 'wavespeed') {
       if (req.voice?.trim() || model.capabilities?.voiceRequired) {

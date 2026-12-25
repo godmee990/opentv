@@ -39,7 +39,14 @@ export function chargeSnapshot(
   return { tool, scope: usesAccount ? chargeScope(account) : null, canvasId: canvas.id, nodes };
 }
 
-export type ChargeSnapshot = ReturnType<typeof chargeSnapshot>;
+export type ChargeSnapshot = ReturnType<typeof chargeSnapshot> & {
+  prepareRun?: (args: Record<string, unknown>) => Promise<{
+    referenceReviews?: Map<string, import('../../shared/video-references.ts').ReferenceReview>;
+    nodeIds: string[];
+  }>;
+  reviewed?: Awaited<ReturnType<NonNullable<ChargeSnapshot['prepareRun']>>>;
+  production?: Awaited<ReturnType<import('./production.ts').Production['reserve']>>;
+};
 
 export function chargeDetail(snapshot: ChargeSnapshot, models: ModelDescriptor[]) {
   const videoAudio: NonNullable<AgentApproval['charge']>['videoAudio'] = [];
