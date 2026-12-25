@@ -4,6 +4,7 @@ import { h3Video, routeVideos } from '../../shared/h3-routing.ts';
 import { sameLayoutContent } from '../projects/layout.ts';
 import { activeCharge, withChargeNode } from '../agents/charge.ts';
 import { diagnoseStoryboard, storyboardDirectory, storyboardRequest } from '../storyboard-diagnostic.ts';
+import { incompleteEdit, independentStoryboard, shotTreatment } from '../../shared/independent-storyboard.ts';
 import { storyboardPlan, storyboardNode, storyboardDirections } from '../../shared/storyboard-plan.ts';
 import { decisionKey, resolveTreatment, resolveSensitiveWriter } from '../../shared/treatment.ts';
 import { parseShotsFromLlm } from '../storyboard-parser.ts';
@@ -1254,6 +1255,12 @@ export class WorkflowExecutor {
 
     const plan = storyboardPlan(canvas, node);
     if (plan?.error) throw new NodeValidationError(plan.error);
+    if (plan?.mode === 'independent' || (node.id.startsWith('story-clip-') && plan?.mode !== 'bound')) {
+      throw new NodeValidationError('Build the independent storyboard before running this video.');
+    }
+    if (node.type === 'editor' && incompleteEdit(canvas, node.id, plannedUpstreamNodeIds)) {
+      throw new NodeValidationError('Missing storyboard clip or connection.', 'editor_missing_media');
+    }
     const promptParts = upstreamTextParts(incomingEntries.filter(e => !plan?.sources.includes(e.source)), plannedUpstreamNodeIds);
     const connectedShots: ScriptShot[] = [];
     const imageEntries: Array<{ ref: AssetRef; targetHandle?: string; orderIdx: number }> = [];
@@ -1857,7 +1864,7 @@ export class WorkflowExecutor {
     const plan = storyboardPlan(canvas, effectiveNode);
     const extra = await this.composePrompt(effectiveNode, upstream.promptParts);
     const combinedPrompt = plan ? storyboardDirections(plan.segments[0], plan.manifest,
-      !effectiveNode.data.generateAudio, plan.mode === 'bound' ? '' : extra) : (h3Opening(canvas, effectiveNode)?.prefix ?? '') + extra;
+      !effectiveNode.data.generateAudio, plan.mode === 'bound' && effectiveNode.data.storyboardMode !== 'independent' ? '' : extra) : (h3Opening(canvas, effectiveNode)?.prefix ?? '') + extra;
     const hasDirectOrMissingImage = upstream.directImagePaths.length > 0 || upstream.missingDirectImages.length > 0;
     const hasDirectOrMissingVideo = upstream.videoClipPaths.length > 0 || upstream.missingVideos.length > 0;
     const videoMode = effectiveNode.type === 'video'
@@ -2529,7 +2536,7 @@ export class WorkflowExecutor {
         updatePatch.scriptDecision = route;
         updatePatch.decisionKey = treatment === 'auto' ? decisionKey(canvas, effectiveNode) : 'manual';
         const shouldAutoWire = director && (options.autoCreateWorkflow ?? effectiveNode.data.autoCreateWorkflow ?? true) &&
-          !canvas.edges.some(e => e.source === nodeId && canvas.nodes.some(n => n.id === e.target && n.type === 'video'));
+          (effectiveNode.data.storyboardMode === 'independent' || !canvas.edges.some(e => e.source === nodeId && canvas.nodes.some(n => n.id === e.target && n.type === 'video')));
         updatePatch.scriptShots =
           shouldAutoWire && !options.authorizedNodeIds
             ? parsed.shots
@@ -2552,7 +2559,8 @@ export class WorkflowExecutor {
             upstreamRefImageNodeIds,
             revision,
           );
-          updatePatch.scriptShots = parsed.shots;
+          updatePatch.scriptShots = effectiveNode.data.storyboardMode === 'independent'
+            ? canvas.nodes.find(n => n.id === nodeId)!.data.scriptShots : parsed.shots;
         }
       } else if (effectiveNode.type === 'image') {
         const imageMode = normalizeImageMode(
@@ -2711,7 +2719,7 @@ export class WorkflowExecutor {
         resolvedTakeAspectRatio = aspectRatio;
         resolvedTakeDurationSec = durationSec;
         if (!videoReview && !atlasUpscalerId('video', effectiveNode.data)) resolvedTakeResolution ??= '720p';
-        const { treatment } = resolveTreatment(canvas, effectiveNode);
+        const treatment = shotTreatment(canvas, effectiveNode, plan, resolveTreatment(canvas, effectiveNode).treatment);
         updatePatch.decisionKey = 'manual';
         const videoPrompt = await videoGenerationPrompt(this.providers, combinedPrompt, videoMode,
           { ...effectiveNode, data: { ...effectiveNode.data, videoTreatment: treatment } },
@@ -3519,15 +3527,18 @@ export class WorkflowExecutor {
     const canvas = await this.store.getCanvas(projectId, canvasId);
     const newNodes: CanvasNode[] = [];
     const newEdges: CanvasEdge[] = [];
-
     const editorId = `editor-${directorNode.id.slice(-6)}-${randomUUID().slice(0, 4)}`;
     const videoNodeIds: string[] = [];
     const audioNodeIds: string[] = [];
-
     const aspectRatio = directorNode.data.aspectRatio ?? '9:16';
     const legacyBranch = !directorNode.data.storyboardMode && (directorNode.data.autoCreateWorkflow === true || canvas.edges.some(edge =>
       edge.source === directorNode.id && canvas.nodes.some(n => n.id === edge.target && n.type === 'image')));
-    if (!legacyBranch) {
+    const independent = directorNode.data.storyboardMode === 'independent'
+      ? independentStoryboard({ ...canvas, nodes: canvas.nodes.map(n => n.id === directorNode.id
+        ? { ...n, data: { ...n.data, scriptShots: shots } } : n) }, directorNode.id) : undefined;
+    if (independent) {
+      newNodes.push(...independent.canvas.nodes.filter(n => !canvas.nodes.some(old => old.id === n.id)));
+    } else if (!legacyBranch) {
       const videoId = 'story-' + randomUUID();
       const position = directorNode.position;
       newNodes.push({ id: videoId, type: 'video', position: { x: position.x + 550, y: position.y },
@@ -3727,8 +3738,8 @@ export class WorkflowExecutor {
       const beforeRev = canvas.revision;
       const saved = await revision.write(async expectedRevision => ({
         canvas: await this.store.updateCanvas(projectId, canvasId, {
-          nodes: [...canvas.nodes, ...newNodes],
-          edges: [...canvas.edges, ...newEdges],
+          nodes: independent?.canvas.nodes ?? [...canvas.nodes, ...newNodes],
+          edges: independent?.canvas.edges ?? [...canvas.edges, ...newEdges],
         }, { expectedRevision }),
       }));
       this.recordCanvasTransition(

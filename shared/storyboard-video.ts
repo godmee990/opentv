@@ -1,8 +1,16 @@
 import type { CanvasDocument, CanvasNode, ScriptShot } from './types.ts';
 
+export const editorPrefix = 'story-editor-';
+
+export function independentOrder(nodes: CanvasNode[], editorId: string) {
+  if (!editorId.startsWith(editorPrefix)) return;
+  const source = nodes.find(n => n.id === editorId.slice(editorPrefix.length));
+  return source?.data.scriptShots?.map(s => s.videoNodeId) ?? [];
+}
+
 export interface TreatmentSettings {
   h3ShotOnly?: boolean;
-  storyboardMode?: 'whole' | 'per-shot';
+  storyboardMode?: 'whole' | 'per-shot' | 'independent';
   scriptTreatment?: 'auto' | 'normal' | 'sensitive';
   sensitiveWriter?: { model: string; providerId: string };
   scriptDecision?: 'general' | 'sensitive';

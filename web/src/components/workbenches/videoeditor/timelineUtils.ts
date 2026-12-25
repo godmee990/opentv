@@ -1,4 +1,5 @@
 import { buildAssetUrl, isExternalAssetUrl, localAssetLocation, timelineThumbnailUrl } from '../../../../../shared/asset-urls.ts';
+import { independentOrder } from '../../../../../shared/storyboard-video.ts';
 import { storyboardPlan } from '../../../../../shared/storyboard-plan.ts';
 import { refDuration } from '../../../../../shared/ref2va-duration.ts';
 import type {
@@ -251,9 +252,7 @@ export function buildInitialTimelineFromCanvas(
   const edges = canvas?.edges ?? [];
   const editorNode = nodes.find((n) => n.id === editorNodeId);
 
-  const upstreamIds = new Set(
-    edges.filter((e) => e.target === editorNodeId).map((e) => e.source),
-  );
+  const upstreamIds = new Set(edges.filter(e => e.target === editorNodeId).map(e => e.source));
 
   const wiredNodes = sortNodesLeftToRight(
     nodes.filter(
@@ -264,7 +263,8 @@ export function buildInitialTimelineFromCanvas(
     ),
   );
 
-  const sourceNodes =
+  const order = independentOrder(nodes, editorNodeId);
+  const sourceNodes = order ? wiredNodes.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)) :
     wiredNodes.length > 0
       ? wiredNodes
       : sortNodesLeftToRight(

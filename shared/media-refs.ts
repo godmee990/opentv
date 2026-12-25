@@ -1,3 +1,4 @@
+import { independentOrder } from './storyboard-video.ts';
 import { h3Opening } from './h3-opening.ts';
 import { endpoints } from './api-environment.ts';
 import { hasAnySelectedPreset } from './node-presets.ts';
@@ -142,6 +143,7 @@ export function getOrderedIncomingEntries(
   const node = target ?? byId.get(nodeId);
   const opening = node && h3Opening(canvas, node);
   if (opening) return opening.entries;
+  const order = independentOrder(canvas.nodes, nodeId);
   return canvas.edges
     .filter((edge) => edge.target === nodeId)
     .map((edge) => ({ edge, source: byId.get(edge.source) }))
@@ -150,6 +152,7 @@ export function getOrderedIncomingEntries(
         Boolean(entry.source),
     )
     .sort((a, b) => {
+      if (order) return order.indexOf(a.source.id) - order.indexOf(b.source.id);
       const dy = a.source.position.y - b.source.position.y;
       if (Math.abs(dy) > 20) return dy;
       const dx = a.source.position.x - b.source.position.x;

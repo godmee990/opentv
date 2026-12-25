@@ -29,7 +29,7 @@ export function refLimit(images: number, videos: number, audio: number) {
   if (images > 9 || videos > 3 || audio > 3) return 'Ref2VA supports up to 9 images, 3 videos and 3 audio files.';
 }
 
-function media(canvas: CanvasDocument, node: CanvasNode) {
+export function media(canvas: CanvasDocument, node: CanvasNode) {
   return incoming(canvas, node.id).flatMap(n => {
     if (!['image', 'video', 'audio', 'editor', 'stage3d'].includes(n.type)) return [];
     const outputs = n.data.outputAssets?.length ? n.data.outputAssets : n.data.inputAssets ?? [];
@@ -52,7 +52,8 @@ export function storyboardPlan(canvas: CanvasDocument | null | undefined, node: 
   if (bound.length && (shots.length !== 1 || shots[0].durationSec == null)) return;
   const mode = bound.length ? 'bound' : node.data.storyboardMode ?? sources[0].data.storyboardMode ?? 'whole';
   const direct = media(canvas, node);
-  const attached = [...node.data.inputAssets ?? [], ...sources.flatMap(n => [...media(canvas, n), ...n.data.inputAssets ?? []])];
+  const independent = bound.length && node.data.storyboardMode === 'independent';
+  const attached = [...node.data.inputAssets ?? [], ...(independent ? [] : sources).flatMap(n => [...media(canvas, n), ...n.data.inputAssets ?? []])];
   const refs = new Map<string, AssetRef>();
   const inputs: AssetRef[] = [];
   for (const ref of [...direct, ...attached]) {
@@ -76,11 +77,13 @@ export function storyboardPlan(canvas: CanvasDocument | null | undefined, node: 
   let durationSec = 0;
   for (const shot of shots) {
     let part = segments.at(-1);
-    if (!part || (local && (mode === 'per-shot' || part.durationSec + shot.durationSec > 15))) {
+    if (!part || (local && (mode === 'per-shot' || mode === 'independent' || part.durationSec + shot.durationSec > 15))) {
       part = { start: durationSec, durationSec: 0, windows: [] };
       segments.push(part);
     }
-    part.windows.push({ shot, start: part.durationSec, end: part.durationSec + shot.durationSec });
+    const scene = independent && shot.storyEvent && !shot.scene?.includes(shot.storyEvent)
+      ? shot.storyEvent + '\n' + shot.scene : shot.scene;
+    part.windows.push({ shot: scene === shot.scene ? shot : { ...shot, scene }, start: part.durationSec, end: part.durationSec + shot.durationSec });
     part.durationSec += shot.durationSec;
     durationSec += shot.durationSec;
   }
@@ -137,5 +140,5 @@ export function storyboardDirections(segment: StorySegment, manifest: StoryManif
 
 export function storyboardPreview(plan: NonNullable<ReturnType<typeof storyboardPlan>>, sensitive: boolean) {
   return plan.segments.map(part => storyboardDirections(part, plan.manifest, !plan.video.data.generateAudio,
-    plan.mode === 'bound' ? '' : plan.video.data.prompt?.trim()) + (sensitive ? '\n' + sensitiveFraming : '')).join('\n\n');
+    plan.mode === 'bound' && plan.video.data.storyboardMode !== 'independent' ? '' : plan.video.data.prompt?.trim()) + (sensitive ? '\n' + sensitiveFraming : '')).join('\n\n');
 }
