@@ -21,6 +21,8 @@ export function configureDesktopPaths(env, exists) {
   if (!exists(projects) || !exists(exportsDir)) throw Error('OpenTV E drive folders unavailable');
   env.OPENTV_PROJECTS_DIR = projects;
   env.OPENTV_EXPORTS_DIR = exportsDir;
+  const workflow = projects + '/.workflows/runpod-h3-t2v.json';
+  if (!env.OPENTV_LOCAL_H3_WORKFLOW?.trim() && exists(workflow)) env.OPENTV_LOCAL_H3_WORKFLOW = workflow;
 }
 
 export const startupAnchor = 'function prepareDesktopEnvironment(env){';

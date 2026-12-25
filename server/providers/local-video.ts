@@ -1,3 +1,4 @@
+import { bindH3Frames } from './h3-frames.ts';
 import { detectLocalVideoEngine, parseLocalVideoNotes, type LocalVideoEngine } from '../../shared/local-video-engine.ts';
 import { probeH3cWeights, readH3Output, resolveH3cExecutable } from './h3-cli.ts';
 import { checkLocalImageEndpoint, LocalImageError, localImageFetch } from './local-image.ts';
@@ -361,10 +362,7 @@ async function loadCustomWorkflowTemplate(vars: Record<string, string | number>)
   const spec = process.env.OPENTV_LOCAL_H3_WORKFLOW?.trim();
   if (!spec) return null;
 
-  let rawText = spec;
-  if (!spec.startsWith('{') && existsSync(spec)) {
-    rawText = await readFile(spec, 'utf8');
-  }
+  const rawText = !spec.startsWith('{') && existsSync(spec) ? await readFile(spec, 'utf8') : spec;
 
   let substituted = rawText;
   for (const [key, val] of Object.entries(vars)) {
@@ -372,7 +370,10 @@ async function loadCustomWorkflowTemplate(vars: Record<string, string | number>)
     const replacement = typeof val === 'number' ? String(val) : JSON.stringify(val).slice(1, -1);
     substituted = substituted.split(token).join(replacement);
   }
-  return JSON.parse(substituted) as Record<string, unknown>;
+  const graph = JSON.parse(substituted) as Record<string, unknown>;
+  bindH3Frames(graph, rawText.includes('{{FIRST_FRAME}}') ? '' : String(vars.FIRST_FRAME),
+    rawText.includes('{{LAST_FRAME}}') ? '' : String(vars.LAST_FRAME));
+  return graph;
 }
 
 async function buildComfyVideoWorkflow(opts: {
