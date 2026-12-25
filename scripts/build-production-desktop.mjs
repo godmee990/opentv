@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdirSync, existsSync, cpSync, readdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, cpSync, readdirSync, statSync } from 'node:fs';
+import { checkBudgets } from '../desktop/scripts/budgets.cjs';
 import { join, resolve } from 'node:path';
 import { integrationBase as labRevision } from './production-bundles.mjs';
 import { compilePrompt } from './deploy-opentv-prompts.mjs';
@@ -66,6 +67,16 @@ function build(dir) {
   run(desktop, process.execPath, 'scripts/production-sidecar.mjs');
   const output = join(desktop, '.stage');
   cpSync(join(dir, 'web/dist'), join(output, 'web/dist'), { recursive: true });
+  const total = files => files.reduce((sum, file) => sum + statSync(join(output, file)).size, 0);
+  const assets = Array.from(read(join(output, 'web/dist/index.html')).matchAll(/(?:src|href)="\/(assets\/[^"]+\.(?:js|css))"/g),
+    match => 'web/dist/' + match[1]);
+  checkBudgets('production-desktop', {
+    entryJs: total(assets.filter(file => file.endsWith('.js'))),
+    entryCss: total(assets.filter(file => file.endsWith('.css'))),
+    serverEntry: total(['server/index.mjs']),
+    serverStartup: total(JSON.parse(read(join(output, 'startup-files.json')))),
+    serverChunks: total(readdirSync(join(output, 'chunks')).filter(f => f.endsWith('.mjs')).map(f => 'chunks/' + f)),
+  });
   for (const file of readdirSync(output, { recursive: true })) {
     if (file.endsWith('.mjs') || file.endsWith('.js')) {
       const path = join(output, file);
