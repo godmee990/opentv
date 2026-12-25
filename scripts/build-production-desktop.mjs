@@ -1,0 +1,76 @@
+import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, cpSync, readdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { compilePrompt } from './deploy-opentv-prompts.mjs';
+
+const root = resolve(import.meta.dirname, '..');
+const release = '20bbb2d7fe05c221f48f1fe781e0d7351ec35486';
+import { integrationBase } from './production-bundles.mjs';
+const run = (cwd, command, ...args) => execFileSync(command, args, { cwd, windowsHide: true, stdio: 'inherit' });
+const read = path => readFileSync(path, 'utf8');
+const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+const write = (path, text) => writeFileSync(path, text);
+
+function prepare(dir) {
+  const tree = git('merge-tree', '--write-tree', '-Xtheirs', integrationBase, release);
+  if (tree !== '4ad6dc41f8e6699aedd40bd897188d837c383bcc') throw Error('Unexpected desktop source tree');
+  if (existsSync(join(dir, 'server'))) throw Error('Use a fresh build directory');
+  mkdirSync(dir, { recursive: true });
+  const archive = join(dir, 'source.tar');
+  run(root, 'git', 'archive', '-o', archive, tree);
+  run(dir, 'tar', '-xf', archive);
+  run(dir, 'git', 'apply', '--no-index', join(root, 'scripts/opentv-0.1.13.patch'));
+  const tools = join(dir, 'server/desktop-tools.ts');
+  write(tools, "import { existsSync } from 'node:fs';\nimport { configureDesktopPaths } from '../scripts/opentv-desktop-paths.mjs';\n" +
+    read(tools).replace('  const desktop = env.', '  configureDesktopPaths(env, existsSync);\n  const desktop = env.'));
+  for (const [name, file] of [['sensitiveGuidance', 'server/creative-decision.ts'], ['sensitiveFraming', 'shared/storyboard-plan.ts']]) {
+    const path = join(dir, file);
+    const source = read(path);
+    const { raw } = compilePrompt(name, source);
+    const prefix = 'OPENTV_' + name + '_';
+    write(path, source.replace(raw, () => 'String("' + prefix + '").slice(' + prefix.length + ')'));
+  }
+}
+
+function build(dir) {
+  const desktop = join(dir, 'desktop');
+  const script = read(join(desktop, 'scripts/build.mjs'));
+  const section = (start, end) => {
+    const from = script.indexOf(start), to = script.indexOf(end, from);
+    if (from < 0 || to <= from) throw Error('Desktop build changed');
+    return script.slice(from, to);
+  };
+  const sidecar = [
+    "import { build } from 'esbuild';",
+    "import { resourceDeliveryOrigin } from '@powerformer/prism-client/contract';",
+    "import { testEndpointDefine } from '../../shared/test-endpoints.ts';",
+    "import { dirname, join } from 'node:path';",
+    "import { copyFile, readFile, writeFile } from 'node:fs/promises';",
+    "import roots from '../config/runtime-config-roots.json' with { type: 'json' };",
+    "const environment = { define: { __OPENTV_DESKTOP_ENV__: JSON.stringify({environment:'prod',testChannel:false}) } };",
+    "const desktopDefines = {__OPENTV_UPDATE_CHANNEL__: JSON.stringify('stable')};",
+    "const channel = 'stable', rootSpki = roots.stable;",
+    section('const common =', 'const desktopDefines =').replace("sourcemap: 'external'", 'sourcemap: false'),
+    section('const { metafile }', "await stageSkills('.stage')"),
+    section("await writeFile('.stage/startup-files.json'", 'const mainEntries ='),
+    section('const config = Object.keys(metafile.inputs)', '// Desktop does not support pi'),
+  ].join('\n');
+  write(join(desktop, 'scripts/production-sidecar.mjs'), sidecar);
+  run(dir, process.execPath, 'node_modules/vite/bin/vite.js', 'build', '--config', 'web/vite.config.ts');
+  run(desktop, process.execPath, 'scripts/production-sidecar.mjs');
+  const output = join(desktop, '.stage');
+  cpSync(join(dir, 'web/dist'), join(output, 'web/dist'), { recursive: true });
+  for (const file of readdirSync(output, { recursive: true })) {
+    if (file.endsWith('.mjs') || file.endsWith('.js')) {
+      const path = join(output, file);
+      if (read(path).includes('OPENTV_sensitive')) console.log('Prompt module', file);
+    }
+  }
+}
+
+if (import.meta.main) {
+  const dir = resolve(process.argv[2]);
+  if (process.argv[3] === 'prepare') prepare(dir);
+  else if (process.argv[3] === 'build') build(dir);
+  else throw Error('Choose prepare or build');
+}

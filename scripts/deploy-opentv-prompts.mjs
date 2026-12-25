@@ -8,6 +8,7 @@ import { existsSync, statSync, mkdirSync, readFileSync, renameSync, writeFileSyn
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import ts from 'typescript';
+import { integrationBase, productionServer, promptChanges, promptModules } from './production-bundles.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const desktop = 'E:/Apps/OpenTV';
@@ -55,8 +56,8 @@ export function compilePrompt(name, source) {
   return { raw: expr.getText(), value: JSON.stringify(value), rest: source.slice(0, expr.getStart()) + source.slice(expr.end) };
 }
 
-function compileSources() {
-  const other = git('diff', '--name-only', desktopBaseline, '--', 'server', 'shared', 'web/src')
+export function compileSources(base = desktopBaseline) {
+  const other = git('diff', '--name-only', base, '--', 'server', 'shared', 'web/src')
     .split(/\r?\n/).filter(f => f && !Object.values(sources).includes(f));
   if (other.length) throw Error('Other source changes require a separate build: ' + other.join(', '));
   return Object.entries(sources).map(([name, file]) => {
@@ -112,7 +113,15 @@ export function patchBundle(input, file, prompts, fingerprint) {
 }
 
 export function plan() {
-  const prompts = compileSources();
+  const sidecar = join(installed, 'app-server');
+  if (hash(readFileSync(join(sidecar, 'server/index.mjs'))) === productionServer) {
+    if (hash(readFileSync(join(installed, 'app.asar'))) !== '1949f4a539534b1035388cea65baa66bd04ba9a3d350e1b746a02bfd7f5c3155' ||
+        hash(readFileSync(join(sidecar, 'web/dist/index.html'))) !== '876821c0e9c3757a62896b68c95034ec7b016b723757f648b56129c6dcb1f857') {
+      throw Error('Unrecognized production desktop');
+    }
+    return promptChanges(sidecar, compileSources(integrationBase), promptModules).filter(c => c.before !== c.after);
+  }
+  const prompts = compileSources(integrationBase);
   const changes = Object.entries(bundles).map(([file, fingerprint]) => {
     const before = read(join(installed, 'app-server', file));
     const after = patchBundle(before, file, prompts, fingerprint);
@@ -171,7 +180,7 @@ export function install(directory, changes) {
   }
 }
 
-function desktopRunning() {
+export function desktopRunning() {
   const status = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
     "$ErrorActionPreference='Stop'; if ((Get-Item 'E:/Apps/OpenTV/OpenTV.exe').VersionInfo.ProductVersion -ne '0.1.13.0') {throw 'Unexpected OpenTV version'}; " +
     "if ((Get-Process OpenTV -ErrorAction SilentlyContinue) -or (Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object {$_.CommandLine -match 'OpenTV[\\\\/]resources[\\\\/]app-server[\\\\/]server[\\\\/]index.mjs'})) {'running'} else {'closed'}",

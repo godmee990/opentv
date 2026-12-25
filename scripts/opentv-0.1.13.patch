@@ -1,0 +1,458 @@
+diff --git a/server/index.ts b/server/index.ts
+index fdf03aff..215450cb 100644
+--- a/server/index.ts
++++ b/server/index.ts
+@@ -953,6 +953,7 @@ export async function createServer(
+     const deleteFiles = c.req.query('deleteFiles') === 'true';
+     const resume = watcher.unwatchProject(projectId);
+     await store.deleteProject(projectId, { deleteFiles }).catch(error => { resume?.(); throw error; });
++    agentRuntime.production.revoke(projectId);
+     emitEvent({
+       type: 'project:updated',
+       projectId,
+diff --git a/server/providers/store.ts b/server/providers/store.ts
+index 23ed3b85..ca8d7b78 100644
+--- a/server/providers/store.ts
++++ b/server/providers/store.ts
+@@ -120,6 +120,8 @@ import { DEFAULT_FAL_QUEUE_URL, falCatalogUrl, generateFalMedia, listFalModels }
+ import { LOCAL_CODING_AGENT_PROVIDER_ID, parseLocalCodingAgentId } from '../../shared/local-agent-models.ts';
+ import type { VideoOrderUpdate } from './media-recovery.ts';
+ import { preflightSyncVideo, confirmedSyncRequest, assertLipsyncAudioSupport, canResolveCompatibleVideo, checkCompatibleLimits, checkProviderSupport, endpointChanged, isConfigured, localFallback, pinnedCompatibleVideo, sanitizeProviderForClient, withDefaultKey } from './provider-support.ts';
++import { activeCharge } from '../agents/charge.ts';
++import { generateRef2va, localReferenceRequest, usesRef2vaCompanion } from './local-ref2va.ts';
+ import { localH3Model, routedH3Model } from './local-video-models.ts';
+ import { unavailableLocalImage } from './local-image.ts';
+ import { localFailure } from './local-diagnostics.ts';
+@@ -2934,7 +2936,8 @@ export class ProviderService {
+       throw new NodeValidationError('Ref2VA requires reference media.', 'video_ref_missing_image');
+     }
+     const singleInput = provider.kind === 'fal' || provider.kind === 'wavespeed' || engine === 'sglang';
+-    assertVideoReferenceCount(provider, videoMode, req.referenceImages?.length ?? 0);
++    const companion = referenceOnly && usesRef2vaCompanion(provider, model.id, engine);
++    if (!companion) assertVideoReferenceCount(provider, videoMode, req.referenceImages?.length ?? 0);
+     const image = referenceOnly && singleInput ? req.referenceImages?.[0] ?? (engine ? req.image : undefined) : req.image;
+     if (singleInput) currentGeneration()?.frames(!!image, engine === 'sglang' && !!req.lastImage);
+     if (provider.kind === 'imagineart') await validateImagineArtVideo(provider, model, req, image);
+@@ -3454,8 +3457,9 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
+         if (type === 'video' && (multipleRefs || mixed || (rawModel && checkVideoSpecs) || (checkCompatible &&
+             (rawModel || data.providerId || inputs?.image || inputs?.lastImage || inputs?.referenceImages.length || inputs?.video)))) {
+           const { model, provider } = await resolveBinding().catch(error => videoBindingError(error, data, compatibleProviders));
+-          if (multipleRefs) assertVideoReferenceCount(provider, context.mode, inputs.referenceImages.length);
+-          if (mixed || referenceProtocol(model.compatible?.protocol)) {
++          if (multipleRefs && !usesRef2vaCompanion(provider, model.id)) assertVideoReferenceCount(provider, context.mode, inputs.referenceImages.length);
++          if (context.referenceReview || referenceProtocol(model.compatible?.protocol) ||
++              (mixed && !localReferenceRequest(provider, model.id, context.mode, inputs?.references, inputs?.referenceImages.length))) {
+             const { preflightReferences } = await import('./reference-inputs.ts');
+             await preflightReferences(model, provider, data, context, workflowPreflight, signal);
+           }
+diff --git a/server/workflows/execution-provider.ts b/server/workflows/execution-provider.ts
+index 290e9144..23992faf 100644
+--- a/server/workflows/execution-provider.ts
++++ b/server/workflows/execution-provider.ts
+@@ -206,6 +206,7 @@ export interface GenerationGateway {
+     signal?: AbortSignal;
+   }): Promise<{
+     text: string;
++    finishReason?: string;
+     model: string;
+     providerId?: string;
+     costUsd?: number;
+diff --git a/server/workflows/executor.ts b/server/workflows/executor.ts
+index dcbc15c4..cd66f3a6 100644
+--- a/server/workflows/executor.ts
++++ b/server/workflows/executor.ts
+@@ -1,3 +1,12 @@
++import { activeCharge, withChargeNode } from '../agents/charge.ts';
++import { diagnoseStoryboard, storyboardDirectory, storyboardRequest } from '../storyboard-diagnostic.ts';
++import { storyboardPlan, storyboardNode, storyboardDirections } from '../../shared/storyboard-plan.ts';
++import { decisionKey, resolveTreatment, resolveSensitiveWriter } from '../../shared/treatment.ts';
++import { parseShotsFromLlm } from '../storyboard-parser.ts';
++import { storyboardWriting } from '../storyboard.ts';
++import { videoGenerationPrompt } from '../video-treatment.ts';
++import { requestsWriting, writingGuidance, type CreativeWriter } from '../creative-decision.ts';
++import { refDuration } from '../../shared/ref2va-duration.ts';
+ import { expiredVideoSubmission } from '../../shared/video-order-inputs.ts';
+ import { refreshVideoRetry, restoreOrderFailure } from './restore-order-failure.ts';
+ import { recoveryWarning, nodeFailure, VideoOrderConfirmationError } from './failure-summary.ts';
+@@ -101,7 +110,7 @@ export interface ExecutionTrackingContext {
+   runScope?: TrackingRunScope;
+ }
+
+-export type ProviderGatewayLike = AudioModelSource & GenerationGateway;
++export type ProviderGatewayLike = AudioModelSource & GenerationGateway & CreativeWriter;
+
+ export interface RunNodeOptions extends ExecutionOptions {
+   videoReservations?: import('./video-reservation.ts').WorkflowReservations;
+@@ -255,77 +264,6 @@ function resolveEditorShots(
+   return matched.size ? clipNodeIds.map((_, i) => matched.get(i) ?? {}) : [];
+ }
+
+-function extractJsonObject(raw: string): unknown {
+-  const trimmed = raw.trim();
+-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+-  const candidate = fenced ? fenced[1].trim() : trimmed;
+-  try {
+-    return JSON.parse(candidate);
+-  } catch {
+-    const firstBrace = candidate.indexOf('{');
+-    const lastBrace = candidate.lastIndexOf('}');
+-    if (firstBrace !== -1 && lastBrace > firstBrace) {
+-      return JSON.parse(candidate.slice(firstBrace, lastBrace + 1));
+-    }
+-    const firstBracket = candidate.indexOf('[');
+-    const lastBracket = candidate.lastIndexOf(']');
+-    if (firstBracket !== -1 && lastBracket > firstBracket) {
+-      return JSON.parse(candidate.slice(firstBracket, lastBracket + 1));
+-    }
+-    throw new Error('Director LLM output did not contain valid JSON');
+-  }
+-}
+-
+-function parseShotsFromLlm(raw: string, shot: string): {
+-  title?: string;
+-  shots: ScriptShot[];
+-} {
+-  const parsed = extractJsonObject(raw) as
+-    | { title?: string; shots?: Array<Record<string, unknown>> }
+-    | Array<Record<string, unknown>>;
+-
+-  const rawShots = Array.isArray(parsed)
+-    ? parsed
+-    : Array.isArray(parsed?.shots)
+-      ? parsed.shots
+-      : [];
+-
+-  const shots: ScriptShot[] = rawShots.map((item, idx) => ({
+-    id: String(item.id || `shot-${idx + 1}`),
+-    index: Number(item.index ?? idx + 1),
+-    title: String(item.title || `${shot} ${idx + 1}`),
+-    scene: String(item.scene || item.description || item.visualPrompt || ''),
+-    camera: item.camera ? String(item.camera) : undefined,
+-    lighting: item.lighting ? String(item.lighting) : undefined,
+-    characters: Array.isArray(item.characters)
+-      ? item.characters.map(String)
+-      : undefined,
+-    visualPrompt: String(
+-      item.visualPrompt || item.visual_prompt || item.scene || item.prompt || '',
+-    ),
+-    motionPrompt: item.motionPrompt
+-      ? String(item.motionPrompt)
+-      : item.motion_prompt
+-        ? String(item.motion_prompt)
+-        : undefined,
+-    dialogue: item.dialogue ? String(item.dialogue) : undefined,
+-    sfxPrompt: item.sfxPrompt
+-      ? String(item.sfxPrompt)
+-      : item.sfx_prompt
+-        ? String(item.sfx_prompt)
+-        : undefined,
+-    durationSec: Math.max(2, Math.min(12, Number(item.durationSec ?? item.duration ?? 5) || 5)),
+-  }));
+-
+-  if (shots.length === 0) {
+-    throw new Error('No shots returned in director JSON');
+-  }
+-
+-  return {
+-    title: !Array.isArray(parsed) && parsed.title ? String(parsed.title) : undefined,
+-    shots,
+-  };
+-}
+
+ export { NodeValidationError };
+ export class CancelledNodeRun extends Error {}
+@@ -2012,7 +1950,9 @@ export class WorkflowExecutor {
+
+     // Validate required inputs by nodeType + mode BEFORE creating any job,
+     // transitioning node status to running, resolving models, or calling providers.
+-    let requestedNode = applyNodeOverrides(targetNode, options.overrides as Record<string, unknown> | undefined);
++    const draft = applyNodeOverrides(targetNode, options.overrides as Record<string, unknown> | undefined);
++    const plan = storyboardPlan(canvas, draft);
++    let requestedNode = plan?.video ?? draft;
+     const media = this.store.mediaBatches && ['image', 'video'].includes(targetNode.type) ? helpers : undefined;
+     const images = targetNode.type === 'image' ? media : undefined;
+     const manualMedia = !guarded && !workflowRevision && !options.externalMcp;
+@@ -2029,6 +1969,7 @@ export class WorkflowExecutor {
+     let { node: effectiveNode, requiredProviderId } = !guarded && isVideoEditOrder(accepted)
+       ? { node: requestedNode, requiredProviderId: undefined } : bindExecutionProvider(requestedNode, options);
+     if (!accepted && !pending) requireUpscaleReview(effectiveNode, options);
++    await activeCharge.getStore()?.reviewed?.verifyInputs?.(canvas, effectiveNode);
+     const requestedCount = !(replace && switched) && (effectiveNode.type === 'image' || effectiveNode.type === 'video')
+       ? Math.max(1, Math.min(4, Math.round(effectiveNode.data.batchCount ?? 1))) : 1;
+     let succeededCount = 0;
+@@ -2372,6 +2313,7 @@ export class WorkflowExecutor {
+         job = this.upsertJob({ ...job, totalCostUsd: total });
+       };
+       const modeLower = (effectiveNode.data.mode || '').toLowerCase();
++      const guidance = () => writingGuidance(this.providers, combinedPrompt, controller.signal);
+       const manualScript = effectiveNode.type === 'script' && modeLower === 'manual' && Boolean(effectiveNode.data.scriptShots?.length);
+       const executionIdempotencyKey = supersededOrder && isVideoEditOrder(supersededOrder)
+         ? `replace-edit:${project.id}:${supersededOrder.id}` : options.idempotencyKey?.trim() || `${jobId}:${effectiveNode.id}`;
+@@ -2412,7 +2354,7 @@ export class WorkflowExecutor {
+         } else {
+           const { treatment } = resolveTreatment(canvas, effectiveNode);
+           const writing = await storyboardWriting(this.providers, treatment,
+-            combinedPrompt, upstream.referenceImagePaths.length, controller.signal);
++            combinedPrompt, inputs!.upstream.referenceImagePaths.length, controller.signal);
+           dispatched = !this.providers.checksDispatch;
+           const parsed = await diagnoseStoryboard(this.diagnosticDirectory, {
+             jobId, projectId: project.id, canvasId: canvas.id, nodeId, treatment, route: writing.route,
+@@ -2431,18 +2373,12 @@ export class WorkflowExecutor {
+             usedProviderId = res.providerId ?? usedProviderId;
+             costUsd = res.costUsd ?? computeEstimatedCostUsd(res.model);
+             trace.move('save');
+-            return parseShotsFromLlm(res.text, shotName, combinedPrompt, res.finishReason, writing.route === 'sensitive');
++            return parseShotsFromLlm(res.text, (await this.store.creationNames(options.locale)).shot, combinedPrompt, res.finishReason, writing.route === 'sensitive');
+           });
+-          usedModel = res.model;
+-          usedProviderId = res.providerId ?? usedProviderId;
+-          costUsd = res.costUsd ?? computeEstimatedCostUsd(res.model);
+-          trace.move('save');
+-          const parsed = parseShotsFromLlm(res.text, (await this.store.creationNames(options.locale)).shot);
+-          updatePatch.scriptShots = preserveShotNodeBindings(
+-            effectiveNode.data.scriptShots,
+-            parsed.shots,
+-            canvas.nodes,
+-          );
++          updatePatch.scriptDurationSec = parsed.totalDurationSec;
++          updatePatch.scriptDecision = writing.route;
++          updatePatch.decisionKey = treatment === 'auto' ? decisionKey(canvas, effectiveNode) : 'manual';
++          updatePatch.scriptShots = preserveShotNodeBindings(effectiveNode.data.scriptShots, parsed.shots, canvas.nodes);
+           updatePatch.outputText = parsed.shots
+             .map(
+               (s) =>
+@@ -2461,7 +2397,7 @@ export class WorkflowExecutor {
+             : '';
+
+         const { treatment } = resolveTreatment(canvas, effectiveNode);
+-        const writing = await storyboardWriting(this.providers, treatment, combinedPrompt, upstream.referenceImagePaths.length, controller.signal);
++        const writing = await storyboardWriting(this.providers, treatment, combinedPrompt, inputs!.upstream.referenceImagePaths.length, controller.signal);
+         dispatched = !this.providers.checksDispatch;
+         const parsed = await diagnoseStoryboard(this.diagnosticDirectory, {
+           jobId, projectId: project.id, canvasId: canvas.id, nodeId, treatment, route: writing.route,
+@@ -2477,16 +2413,14 @@ export class WorkflowExecutor {
+           usedProviderId = res.providerId ?? usedProviderId;
+           costUsd = res.costUsd ?? computeEstimatedCostUsd(res.model);
+           trace.move('save');
+-          return parseShotsFromLlm(res.text, shotName, combinedPrompt, res.finishReason, writing.route === 'sensitive');
++          return parseShotsFromLlm(res.text, (await this.store.creationNames(options.locale)).shot, combinedPrompt, res.finishReason, writing.route === 'sensitive');
+         });
+-        usedModel = res.model;
+-        usedProviderId = res.providerId ?? usedProviderId;
+-        costUsd = res.costUsd ?? computeEstimatedCostUsd(res.model);
+-        trace.move('save');
+         const names = await this.store.creationNames(options.locale);
+-        const parsed = parseShotsFromLlm(res.text, names.shot);
+-        const shouldAutoWire =
+-          options.autoCreateWorkflow ?? effectiveNode.data.autoCreateWorkflow ?? true;
++        updatePatch.scriptDurationSec = parsed.totalDurationSec;
++        updatePatch.scriptDecision = writing.route;
++        updatePatch.decisionKey = treatment === 'auto' ? decisionKey(canvas, effectiveNode) : 'manual';
++        const shouldAutoWire = (options.autoCreateWorkflow ?? effectiveNode.data.autoCreateWorkflow ?? true) &&
++          !canvas.edges.some(e => e.source === nodeId && canvas.nodes.some(n => n.id === e.target && n.type === 'video'));
+         updatePatch.scriptShots =
+           shouldAutoWire && !options.authorizedNodeIds
+             ? parsed.shots
+@@ -2503,7 +2437,7 @@ export class WorkflowExecutor {
+           canvas = await this.autoWireDirectorShots(
+             project.id,
+             canvas.id,
+-            effectiveNode,
++            writing.route === 'sensitive' ? { ...effectiveNode, data: { ...effectiveNode.data, storyboardMode: effectiveNode.data.storyboardMode ?? 'whole' } } : effectiveNode,
+             parsed.shots, names,
+             upstreamRefImageNodeIds,
+             revision,
+@@ -2572,7 +2506,7 @@ export class WorkflowExecutor {
+                   ...(images && !batch && { requireImageBatch: true }),
+                   ...(batch && { batchItem: batch.item(batchIdx) }),
+                   upscaleReview: upscale && !('kind' in upscale) ? upscale : undefined,
+-                  beforeDispatch: batch || batchIdx === 0 || options.externalMcp || validationContext.resolvedMask ? beforeDispatch : undefined, onDispatchRejected: () => { dispatched = false; },
++                  beforeDispatch: batch || batchIdx === 0 || guarded || validationContext.resolvedMask ? beforeDispatch : undefined, onDispatchRejected: () => { dispatched = false; },
+                   model: requestedModel,
+                   ...mediaRoute,
+                   prompt: imagePrompt,
+@@ -2686,7 +2620,11 @@ export class WorkflowExecutor {
+           });
+
+         const inputKey = videoOrderInputKey(project, canvas, requestedNode, Boolean(editModel));
+-        const batchCount = supersededOrder ? 1 : Math.max(1, Math.min(4, Math.round(effectiveNode.data.batchCount ?? 1)));
++        const parts = plan && plan.segments.length > 1 ? plan.segments : undefined;
++        const segmentKey = parts && !options.idempotencyKey
++          ? [project.id, canvas.id, nodeId, targetNode.data.takeHistory?.at(-1)?.id ?? 'first'].join(':')
++          : executionIdempotencyKey;
++        const batchCount = parts?.length ?? (supersededOrder ? 1 : Math.max(1, Math.min(4, Math.round(effectiveNode.data.batchCount ?? 1))));
+         const fill = verified?.fill;
+         const batch = media?.videoBatchRun(
+             choice ? undefined : project.videoOrders?.findLast(o => o.canvasId === canvas.id && o.nodeId === nodeId), batchCount,
+@@ -2697,12 +2635,15 @@ export class WorkflowExecutor {
+         const sharedQueueTicket =
+           options.queueTicket ?? (batchCount > 1 ? getOpenDesignVideoQueue().allocateTicket() : undefined);
+         for (let batchIdx = fill?.saved ?? 0; batchIdx < batchCount; batchIdx++) {
+-          priorDispatch ||= !!options.externalMcp && dispatched;
++          priorDispatch ||= guarded && dispatched;
+           trace.move('generate');
+           priorVideoTake ||= savedBatchTake;
+           dispatched = priorVideoTake || !this.providers.checksDispatch;
+           const batchSeed = effectiveNode.data.seed !== undefined ? effectiveNode.data.seed + batchIdx : undefined;
+           const orderId = batchIdx === batchCount - 1 ? jobId : `${jobId}-b${batchIdx}`;
++          const part = parts?.[batchIdx];
++          const partPrompt = part && batchIdx ? storyboardDirections(part, plan!.manifest,
++            !effectiveNode.data.generateAudio, effectiveNode.data.prompt) + videoPrompt.slice(combinedPrompt.length) : videoPrompt;
+           const draft = { id: orderId, jobId, canvasId: canvas.id, nodeId, inputKey, imageInputs, completionDigest: guarded ? receipt.completionDigest : undefined };
+           const makeTake = (modelId: string): NodeTake => ({
+             id: `take-${orderId}`, createdAt: startedAt, modelId, providerId: 'opendesign-account',
+@@ -3198,7 +3139,7 @@ export class WorkflowExecutor {
+       };
+       const appendTake = await prepareTakeHistory(this.store, project.id, take, videoOrder ? latestNode : currentNode,
+         pending ? pending.inputFingerprint : reviewInputs ? reviewFingerprint(reviewInputs, submittedVideoSpec) : undefined, options.canAccessProject);
+-      if (!pending && !latestNode.data.model && !options.overrides?.model && usedModel) {
++      if (!pending && updatePatch.scriptDecision !== 'sensitive' && !latestNode.data.model && !options.overrides?.model && usedModel) {
+         updatePatch.model = usedModel;
+         if (usedProviderId) {
+           updatePatch.providerId = usedProviderId;
+@@ -3309,7 +3250,7 @@ export class WorkflowExecutor {
+       const task = job.videoTask;
+       const refused = task?.status === 'failed' && !task.actualCostUsd &&
+         (imageRejection || (error instanceof OpenDesignMediaError && error.status === 402));
+-      const possibleCharge = succeededCount > 0 || costUsd !== undefined || (!refused && (!!videoOrder || (dispatched && !rejected)));
++      const possibleCharge = priorDispatch || succeededCount > 0 || costUsd !== undefined || (!refused && (!!videoOrder || (dispatched && !rejected)));
+       const warningCount = (recovering && targetNode.data.batchWarning) || requestedCount;
+       const warning = isCancelled ? 0 : recovering
+         ? recoveryWarning(recovering.order, recovering.orders, refused, targetNode.data, requestedCount)
+@@ -3898,7 +3839,7 @@ export class WorkflowExecutor {
+           (_, index) => level.slice(index * concurrency, (index + 1) * concurrency)));
+         for (const batch of batches) {
+           for (const original of batch) {
+-            const requested = applyNodeOverrides(original, { ...options.reviewedOverrides?.get(original.id) });
++            const requested = storyboardNode(initialCanvas, applyNodeOverrides(original, { ...options.reviewedOverrides?.get(original.id) }));
+             if (!stopOnError && requested.type !== 'video') {
+               if (images && requested.type === 'image') {
+                 // Only predict the route. Input validation still belongs to this node, not its siblings.
+diff --git a/server/workflows/run-review.ts b/server/workflows/run-review.ts
+index 601287c3..5b4b73c0 100644
+--- a/server/workflows/run-review.ts
++++ b/server/workflows/run-review.ts
+@@ -1,3 +1,6 @@
++import { bindExecutionProvider } from './execution-provider.ts';
++import { storyboardNode } from '../../shared/storyboard-plan.ts';
++import { usesRef2vaCompanion } from '../providers/local-ref2va.ts';
+ import { transientExecutionKeys } from './node-status.ts';
+ import { imageInputKey } from '../../shared/rejected-image.ts';
+ import { isVideoEditOrder, workflowEditOrders } from '../../shared/video-order-inputs.ts';
+@@ -66,6 +69,8 @@ export async function captureRunInputs(store: ProjectStore, project: ProjectMeta
+   model?: ModelDescriptor) {
+   const { takeHistory, activeTakeIndex, lastCostUsd, outputAssets, outputText, ...inputs } = node.data;
+   for (const key of transientExecutionKeys) delete inputs[key];
++  delete inputs.decisionKey;
++  delete inputs.videoDecision;
+   const incoming = canvas.edges.filter(edge => edge.target === node.id).map(edge => {
+     const source = canvas.nodes.find(n => n.id === edge.source);
+     return [edge, source?.data.activeTakeIndex, source?.data.outputText, source?.data.outputAssets, source?.data.prompt];
+diff --git a/web/src/components/canvas/NodeParamDock.tsx b/web/src/components/canvas/NodeParamDock.tsx
+index 6596b452..0ce4cdd8 100644
+--- a/web/src/components/canvas/NodeParamDock.tsx
++++ b/web/src/components/canvas/NodeParamDock.tsx
+@@ -3454,6 +3454,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
+         )}
+
+         </div>
++        {treatment.sensitive && !sync && <WriterHint node={node} models={textModels} />}
+         <MediaRetryActions {...media} run={runChoice} cost={estimate} blocked={isRunBlocked} />
+         <div className="otv-dock-footer-bar">
+           <div className="otv-dock-footer-controls">
+diff --git a/web/src/components/canvas/nodes/ScriptNode.tsx b/web/src/components/canvas/nodes/ScriptNode.tsx
+index ab8fc946..db934b32 100644
+--- a/web/src/components/canvas/nodes/ScriptNode.tsx
++++ b/web/src/components/canvas/nodes/ScriptNode.tsx
+@@ -1,4 +1,3 @@
+-import { useI18n } from '@/store/useI18n';
+ import { shotTiming, storyboardVideo } from '@shared/storyboard-video';
+ import React, { useState } from 'react';
+ import type { NodeProps } from '@xyflow/react';
+@@ -53,6 +52,16 @@ export const ScriptNode: React.FC<NodeProps> = ({ id, data, selected }) => {
+   }, [busy]);
+   const shots = nodeData.scriptShots ?? [];
+   const conflict = !!editor && hasShotConflict(shots, editor);
++  const treatment = useI18n().videoTreatment;
++  const canvas = useAppStore(s => s.getActiveCanvas());
++  const totalSeconds = shots.reduce((sum, shot) => sum + shot.durationSec, 0);
++  const hasVideo = canvas?.edges.some(e => e.source === id && canvas.nodes.some(n => n.id === e.target && n.type === 'video'));
++  function createVideos() {
++    const store = useAppStore.getState();
++    const video = store.addNode('video', { data: { ...storyboardVideo(shots[0]), prompt: '', label: nodeData.label,
++      durationSec: totalSeconds, mode: 'text-to-video', model: 'local/minimax-h3-fl2va' } });
++    if (video) store.connectNodes(id, video.id);
++  }
+   const entities = project?.entities ?? [];
+   const promptTrim = (nodeData.prompt ?? '').trim();
+   const outputTrim = (nodeData.outputText ?? '').trim();
+@@ -134,6 +143,9 @@ export const ScriptNode: React.FC<NodeProps> = ({ id, data, selected }) => {
+     >
+       {shots.length > 0 ? (
+         <div className="nodrag nowheel" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--od-space-6)', maxHeight: 224, overflowY: 'auto' }}>
++          {!hasVideo && shots.every(shot => !shot.videoNodeId) && (
++            <Button type="button" size="xs" disabled={nodeData.status === 'running' || nodeData.status === 'queued'} onClick={createVideos}>{treatment.fast}</Button>
++          )}
+           {shots.map((shot, position) => {
+             const dialogue = shotDialogue(shot);
+             return (
+@@ -145,7 +157,8 @@ export const ScriptNode: React.FC<NodeProps> = ({ id, data, selected }) => {
+                   <RiEditLine size={13} aria-hidden="true" />
+                 </span>
+                 {shot.camera && <span className="otv-subtle">{shot.camera}</span>}
+-                <span className="otv-muted">{shotScene(shot)}</span>
++                <span className="otv-muted">{shot.storyEvent || shotScene(shot)}</span>
++                {shot.videoNodeId && <span>{shotTiming(canvas, shot)}</span>}
+                 {dialogue && <span className="otv-subtle">{dialogue}</span>}
+               </Button>
+             );
+diff --git a/web/src/components/workbenches/videoeditor/timelineUtils.ts b/web/src/components/workbenches/videoeditor/timelineUtils.ts
+index 2981de0b..a6bfafa4 100644
+--- a/web/src/components/workbenches/videoeditor/timelineUtils.ts
++++ b/web/src/components/workbenches/videoeditor/timelineUtils.ts
+@@ -1,4 +1,6 @@
+ import { buildAssetUrl, isExternalAssetUrl, localAssetLocation, timelineThumbnailUrl } from '../../../../../shared/asset-urls.ts';
++import { storyboardPlan } from '../../../../../shared/storyboard-plan.ts';
++import { refDuration } from '../../../../../shared/ref2va-duration.ts';
+ import { incomingTransition, transitionDurationSec } from '../../../../../shared/editor-transition.ts';
+ import { isTemplateMedia } from '../../../../../shared/media-refs.ts';
+ import type {
+diff --git a/web/src/store/workflowActions.ts b/web/src/store/workflowActions.ts
+index a4fc9ea2..40376111 100644
+--- a/web/src/store/workflowActions.ts
++++ b/web/src/store/workflowActions.ts
+@@ -256,7 +256,12 @@ export async function runNode(
+     false,
+   );
+   try {
+-    const res = await api.runNode(activeProjectId, activeCanvasId, nodeId, overrides, revision, accountStatus?.accountScope, expectedVideoSpecs, confirmations[0], confirmations[1], locale, ...(mediaChoice ? [mediaChoice] as const : []));
++    const runOverrides = requestedNode?.type === 'video' && !confirmation
++      ? { ...overrides, videoTreatment: requestedNode.data.videoTreatment ?? 'auto' }
++      : requestedNode?.type === 'script'
++        ? { ...overrides, scriptTreatment: requestedNode.data.scriptTreatment ?? 'auto' }
++        : overrides;
++    const res = await api.runNode(activeProjectId, activeCanvasId, nodeId, runOverrides, revision, accountStatus?.accountScope, expectedVideoSpecs, confirmations[0], confirmations[1], locale, ...(mediaChoice ? [mediaChoice] as const : []));
+     if (res.canvas) {
+       applyRemoteCanvas(activeProjectId, activeCanvasId, res.canvas);
+       const result = res.canvas.nodes.find(node => node.id === nodeId);
+diff --git a/web/src/utils/errorDisplay.ts b/web/src/utils/errorDisplay.ts
+index 1bb1b8e4..36f4ada1 100644
+--- a/web/src/utils/errorDisplay.ts
++++ b/web/src/utils/errorDisplay.ts
+@@ -2,6 +2,7 @@ import { byokBalanceMessage, imagineArtFailureMessage } from '../../../shared/im
+ import imagineArtCopy from '../../../shared/imagineart-copy.json' with { type: 'json' };
+ import { localVideoJobMessage } from '../i18n/local-video-job.ts';
+ import { byok } from '../i18n/byok.ts';
++import { storyboardMessage } from '../i18n/storyboard.ts';
+ import { failureGuide, localizeWorkflowSummary } from '../i18n/workflow-failure.ts';
+ import videoErrors from '../../../shared/local-video-errors.json' with { type: 'json' };
+ import { comfyOperationMessage, localVideoHttpFailure, localMediaMessage } from '../i18n/local-media.ts';
+@@ -234,6 +235,8 @@ export function formatUserError(
+   if (message === byokBalanceMessage('ImagineArt', false)) return byokBalanceMessage('ImagineArt', isZh);
+   const raw = localizeWorkflowSummary(message, locale);
+   if (Object.values(singleImage).includes(raw)) return singleImage[locale];
++  const storyboard = storyboardMessage(raw, locale);
++  if (storyboard) return storyboard;
+   if (opts?.errorCode === 'input_image_rejected' || isInputImageRejection(raw)) return inputImageNotice[locale];
+   const mediaHint = imagineArtCopy.publicMedia;
+   if (raw.endsWith(mediaHint['en-US'])) return raw.slice(0, -mediaHint['en-US'].length) + mediaHint[locale];
