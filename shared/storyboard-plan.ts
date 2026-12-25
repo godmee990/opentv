@@ -3,7 +3,7 @@ import type { AssetRef, CanvasDocument, CanvasNode, ScriptShot } from './types.t
 type Window = { shot: ScriptShot; start: number; end: number };
 export type StorySegment = { start: number; durationSec: number; windows: Window[] };
 
-function incoming(canvas: CanvasDocument, id: string) {
+export function incoming(canvas: Pick<CanvasDocument, 'nodes' | 'edges'>, id: string) {
   const ids = new Set(canvas.edges.filter(edge => edge.target === id).map(edge => edge.source));
   return canvas.nodes.filter(n => ids.has(n.id)).sort((a, b) => {
     const dy = (a.position?.y ?? 0) - (b.position?.y ?? 0);

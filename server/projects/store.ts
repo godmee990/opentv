@@ -1,3 +1,4 @@
+import { layoutNodes, rememberLayout } from './layout.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
 import { FailedVideoOrderReplayError } from '../providers/errors.ts';
@@ -383,10 +384,9 @@ export interface CanvasWriteOptions {
 // Hash the same relative references on read, save and optimistic revision checks.
 function attachCanvasRevision(doc: CanvasDocument): CanvasDocument {
   const stored = storedCanvas(doc);
-  return {
-    ...stored,
-    revision: computeCanvasRevision(stored),
-  };
+  const revision = rememberLayout(computeCanvasRevision(stored), () =>
+    computeCanvasRevision({ ...stored, nodes: layoutNodes(stored) }));
+  return { ...stored, revision };
 }
 
 export interface AddNodeInput {

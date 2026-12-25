@@ -1,3 +1,4 @@
+import { layoutNodes, sameLayoutContent } from '../projects/layout.ts';
 import { activeCharge } from './charge.ts';
 import { transientExecutionKeys } from '../workflows/node-status.ts';
 import { actionBlockMessage, type ActionBlockReason } from '../../shared/agent-action.ts';
@@ -18,7 +19,7 @@ export function computeStructuralCanvasRevision(
     name: canvas.name,
     consistencyLock: canvas.consistencyLock,
     edges: canvas.edges,
-    nodes: canvas.nodes.map((node) => {
+    nodes: layoutNodes(canvas).map((node) => {
       const cleanedData: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(node.data ?? {})) {
         if (!transientExecutionKeys.has(k)) cleanedData[k] = v;
@@ -113,8 +114,8 @@ export class TurnGuard {
   acceptTransientDrift(canvas: CanvasDocument): boolean {
     const b = this.binding;
     if (!canvas.revision || canvas.revision === b.revision) return false;
-    if (!this.structuralRevision) return false;
-    if (computeStructuralCanvasRevision(canvas) !== this.structuralRevision) return false;
+    if (!sameLayoutContent(b.revision, canvas.revision) &&
+        (!this.structuralRevision || computeStructuralCanvasRevision(canvas) !== this.structuralRevision)) return false;
     this.transientRevisions.add(b.revision);
     this.recordCommit(canvas.revision, canvas);
     return true;
@@ -150,9 +151,7 @@ export class TurnGuard {
   }
 
   private recordCommit(revision?: string, canvas?: CanvasDocument) {
-    if (canvas) {
-      this.structuralRevision = computeStructuralCanvasRevision(canvas);
-    }
+    this.structuralRevision = canvas && computeStructuralCanvasRevision(canvas);
     if (!revision || revision === this.binding.revision) return;
     this.committedFrom.add(this.binding.revision);
     this.binding.revision = revision;

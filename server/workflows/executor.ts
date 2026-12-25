@@ -1,3 +1,4 @@
+import { sameLayoutContent } from '../projects/layout.ts';
 import { activeCharge, withChargeNode } from '../agents/charge.ts';
 import { diagnoseStoryboard, storyboardDirectory, storyboardRequest } from '../storyboard-diagnostic.ts';
 import { storyboardPlan, storyboardNode, storyboardDirections } from '../../shared/storyboard-plan.ts';
@@ -2084,27 +2085,25 @@ export class WorkflowExecutor {
     const nodeProtectedSet = this.computeProtectedNodeIds(canvas, nodeTargetSet);
     if (!workflowRevision && effectiveExpectedRevision !== undefined && effectiveExpectedRevision !== canvas.revision) {
       if (
-        canvas.revision &&
+        canvas.revision && ((guarded && sameLayoutContent(effectiveExpectedRevision, canvas.revision)) ||
         this.canFastForwardRevision(project.id, canvas.id, effectiveExpectedRevision, canvas.revision, {
           runId,
           targetNodeIds: nodeTargetSet,
           protectedNodeIds: nodeProtectedSet,
           transientOnly: !this.hasActiveJobsOnCanvas(project.id, canvas.id),
-        })
+        }))
       ) {
         effectiveExpectedRevision = canvas.revision;
       } else {
         throw new CanvasRevisionConflictError(effectiveExpectedRevision, canvas.revision ?? '');
       }
     }
-    // For unguarded (GUI) runs, expectedRevision guards launch only; mid-run writes
-    // rely on mutateCanvas + expectedJobId so concurrent node runs or unrelated edits
-    // never drop finished assets with a CanvasRevisionConflictError.
+    // GUI runs guard launch only. Mid-run writes check the job ID.
     const revision =
       workflowRevision ??
       new ExecutionRevision(
         guarded ? (effectiveExpectedRevision ?? canvas.revision) : undefined,
-        (expected, current) =>
+        (expected, current) => sameLayoutContent(expected, current) ||
           this.canFastForwardRevision(project.id, canvas.id, expected, current, {
             runId,
             targetNodeIds: nodeTargetSet,
@@ -3820,13 +3819,13 @@ export class WorkflowExecutor {
     let effectiveExpectedRevision = options.expectedRevision;
     if (effectiveExpectedRevision !== undefined && effectiveExpectedRevision !== initialCanvas.revision) {
       if (
-        initialCanvas.revision &&
+        initialCanvas.revision && ((guarded && sameLayoutContent(effectiveExpectedRevision, initialCanvas.revision)) ||
         this.canFastForwardRevision(project.id, initialCanvas.id, effectiveExpectedRevision, initialCanvas.revision, {
           runId,
           targetNodeIds: activeWorkflowTargets,
           protectedNodeIds: activeWorkflowProtected,
           transientOnly: !this.hasActiveJobsOnCanvas(project.id, initialCanvas.id),
-        })
+        }))
       ) {
         effectiveExpectedRevision = initialCanvas.revision;
       } else {
@@ -3835,7 +3834,7 @@ export class WorkflowExecutor {
     }
     const revision = new ExecutionRevision(
       guarded ? (effectiveExpectedRevision ?? initialCanvas.revision) : undefined,
-      (expected, current) =>
+      (expected, current) => sameLayoutContent(expected, current) ||
         this.canFastForwardRevision(project.id, initialCanvas.id, expected, current, {
           runId,
           targetNodeIds: activeWorkflowTargets,

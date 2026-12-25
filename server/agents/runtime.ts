@@ -1,3 +1,4 @@
+import { sameLayoutContent } from '../projects/layout.ts';
 import { turnGuidance } from '../creative-decision.ts';
 import { isExcerptTextFile, isCodexLocalImageFile, sliceUtf8Bytes } from './attachment-excerpts.ts';
 import { BRAND } from '../../shared/brand.ts';
@@ -4176,7 +4177,7 @@ ${choiceHint}
     const canvas = await this.projectStore.getCanvas(projectId, canvasId).catch(error => {
       throw new AgentTurnNotSavedError('Could not load the target canvas.', { cause: error });
     });
-    if (input.expectedRevision !== undefined && input.expectedRevision !== canvas.revision) {
+    if (input.expectedRevision !== undefined && input.expectedRevision !== canvas.revision && !sameLayoutContent(input.expectedRevision, canvas.revision!)) {
       throw new CanvasRevisionConflictError(input.expectedRevision, canvas.revision ?? '');
     }
     const ids = new Set(canvas.nodes.map(n => n.id));
@@ -4186,8 +4187,7 @@ ${choiceHint}
     return canvas;
   }
 
-  // Compaction and queued sends both replace a persisted snapshot. Reject
-  // concurrent edits before acknowledging a message that would be overwritten.
+  // Reject concurrent edits before replacing a queued or compacted snapshot.
   private async withSessionEdit<T>(projectId: string, sessionId: string, edit: (key: string) => Promise<T>): Promise<T> {
     const id = sanitizeId(sessionId);
     const key = runKey(projectId, id);

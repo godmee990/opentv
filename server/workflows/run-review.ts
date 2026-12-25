@@ -1,3 +1,4 @@
+import { computeStructuralCanvasRevision } from '../agents/turn-guard.ts';
 import { bindExecutionProvider } from './execution-provider.ts';
 import { storyboardNode } from '../../shared/storyboard-plan.ts';
 import { usesRef2vaCompanion } from '../providers/local-ref2va.ts';
@@ -241,7 +242,7 @@ export async function reviewRun(store: ProjectStore, projectId: string, canvasId
     inputs.push([input, model?.providerId, model?.id, model?.available, model?.supportedModes, model?.capabilities,
       model && models.includes(model), alternatives]);
   }
-  return { rows, signature: digest([canvas.id, revision, scope, rows, inputs]) };
+  return { rows, signature: digest([canvas.id, agent ? computeStructuralCanvasRevision(canvas) : revision, scope, rows, inputs]) };
 }
 
 export function confirmRun(review: RunReview, confirmation: RunConfirmation, canvas: CanvasDocument,
