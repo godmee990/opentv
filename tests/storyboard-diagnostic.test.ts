@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { ProjectStore } from '../server/projects/store.ts';
 import { WorkflowExecutor, type ProviderGatewayLike } from '../server/workflows/executor.ts';
 import { generateCompatibleText } from '../server/providers/compatible.ts';
-import { diagnoseStoryboard, storyboardRequest, storyboardResolved } from '../server/storyboard-diagnostic.ts';
+import { captureMarker, diagnoseStoryboard, storyboardRequest, storyboardResolved } from '../server/storyboard-diagnostic.ts';
 import { parseShotsFromLlm } from '../server/storyboard-parser.ts';
 
 const context = {
@@ -144,4 +144,24 @@ test('script and director record the actual manual and automatic writer requests
     assert.equal(choice.requestedModel, override.model);
     assert.equal(choice.cause, 'success');
   }
+});
+
+test('raw text capture is private, scoped to one writer run and off by default', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'writer-capture-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const marker = captureMarker(dir, context.projectId, context.canvasId, context.nodeId);
+  const text = '  {malformed private reply\r\n  ';
+  const run = (jobId: string, nodeId = 'node', reply = text) => assert.rejects(
+    diagnoseStoryboard(dir, { ...context, jobId, nodeId }, async () => parseShotsFromLlm(reply, 'Shot', 'private brief')),
+    { message: 'Storyboard response was not valid JSON.' });
+  await run('default');
+  await writeFile(marker, '');
+  await run('other', 'other');
+  await run('capture');
+  await run('next');
+  await writeFile(marker, '');
+  await run('secret', 'node', 'Authorization: Bearer private');
+  assert.equal(await readFile(join(dir, 'storyboard-capture.raw.txt'), 'utf8'), text);
+  assert.deepEqual((await readdir(dir)).filter(file => !file.endsWith('.json')), ['storyboard-capture.raw.txt']);
+  assert.doesNotMatch(await readFile(join(dir, 'storyboard-capture.json'), 'utf8'), /private|malformed/);
 });

@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { mkdir, realpath, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { lstat, mkdir, realpath, unlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { CanvasNodeData } from '../shared/types.ts';
 
@@ -33,7 +34,35 @@ export type StoryboardDiagnostic = StoryboardContext & {
   cause: Cause;
 };
 
-const scope = new AsyncLocalStorage<StoryboardDiagnostic>();
+const raw = Symbol('writer response');
+type ActiveDiagnostic = StoryboardDiagnostic & { [raw]?: string | null };
+const scope = new AsyncLocalStorage<ActiveDiagnostic>();
+
+export function captureMarker(directory: string, projectId: string, canvasId: string, nodeId: string) {
+  const key = createHash('sha256').update(JSON.stringify([projectId, canvasId, nodeId])).digest('hex');
+  return join(directory, 'capture-' + key + '.once');
+}
+
+async function claimCapture(directory: string, context: StoryboardContext) {
+  const marker = captureMarker(directory, context.projectId, context.canvasId, context.nodeId);
+  try {
+    if (await realpath(directory) !== resolve(directory)) return false;
+    const stat = await lstat(marker);
+    if (!stat.isFile() || stat.size !== 0 || stat.nlink !== 1) return false;
+    await unlink(marker);
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('Could not check storyboard capture.');
+    return false;
+  }
+}
+
+export function storyboardText(text: string) {
+  const record = scope.getStore();
+  if (record?.[raw] === null && !/(?:\bsk-[\w-]{12,}|bearer\s+\S+|authorization\s*:|x-opentv-token)/i.test(text)) {
+    record[raw] = text;
+  }
+}
 
 export function storyboardDirectory(projectsRoot?: string) {
   if (projectsRoot && resolve(projectsRoot).toLowerCase() === resolve('E:/OpenTV-Projects').toLowerCase()) {
@@ -93,7 +122,8 @@ export function storyboardFailure(cause: Cause, message: string) {
 
 export async function diagnoseStoryboard<T>(directory: string | undefined, context: StoryboardContext, run: () => Promise<T>) {
   if (!directory) return run();
-  const record: StoryboardDiagnostic = {
+  const record: ActiveDiagnostic = {
+    [raw]: await claimCapture(directory, context) ? null : undefined,
     ...context, timestamp: new Date().toISOString(), mode: context.treatment === 'auto' ? 'auto' : 'manual',
     requestedModel: null, requestedProvider: null, resolvedModel: null, resolvedProvider: null,
     returnedModel: null, returnedProvider: null, generationId: null, finish_reason: null,
@@ -111,10 +141,12 @@ export async function diagnoseStoryboard<T>(directory: string | undefined, conte
   }
 }
 
-async function saveDiagnostic(directory: string, record: StoryboardDiagnostic) {
+async function saveDiagnostic(directory: string, record: ActiveDiagnostic) {
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(record.jobId)) throw Error('Invalid job ID');
   await mkdir(directory, { recursive: true });
   if (await realpath(directory) !== resolve(directory)) throw Error('Unexpected diagnostics directory');
-  await writeFile(join(directory, 'storyboard-' + record.jobId + '.json'), JSON.stringify(record, null, 2),
-    { flag: 'wx', mode: 0o600 });
+  const base = join(directory, 'storyboard-' + record.jobId);
+  const options = { flag: 'wx', mode: 0o600 };
+  await writeFile(base + '.json', JSON.stringify(record, null, 2), options);
+  if (typeof record[raw] === 'string') await writeFile(base + '.raw.txt', record[raw], options);
 }

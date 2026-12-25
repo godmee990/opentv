@@ -1,4 +1,4 @@
-import { storyboardFailure } from './storyboard-diagnostic.ts';
+import { storyboardFailure, storyboardText } from './storyboard-diagnostic.ts';
 import type { ScriptShot } from '../shared/types.ts';
 import { checkPlan, shotSeconds } from './storyboard.ts';
 
@@ -57,6 +57,7 @@ function field(sources: Fields[], ...keys: string[]) {
 }
 
 function storyboardOutput(raw: string, finishReason?: string) {
+  storyboardText(raw);
   if (finishReason === 'content_filter' || finishReason === 'refusal') {
     throw storyboardFailure(finishReason === 'refusal' ? 'provider_refusal' : 'provider_filter', 'Storyboard request declined by the model.');
   }
