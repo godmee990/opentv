@@ -63,3 +63,21 @@ test('untimed events recover original punctuation but do not accept changed word
   assert.equal(bind([{ ...shot, storyEvent: 'Train arrives。' }], 'Train  arrives.').shots[0].storyEvent, 'Train  arrives.');
   assert.throws(() => bind([{ ...shot, storyEvent: '车走, 雨停!' }], '车来，雨停！'));
 });
+
+test('freeform staging groups ordered paragraphs without gaps, invented IDs or rewritten speech', () => {
+  const source = 'Station.\r\n\r\nA train arrives.\r\n\r\n“Go!” she calls.\r\n\r\nLights dim.';
+  const plan = [
+    { scene: 'Platform', durationSec: 5, sourceIndices: [1, 2] },
+    { scene: 'Cab', durationSec: 7, sourceIndices: [3, 4] },
+  ];
+  const result = bind(plan, source);
+  assert.equal(result.shots[0].storyEvent, 'Station.\r\n\r\nA train arrives.');
+  assert.equal(result.shots[1].storyEvent, '“Go!” she calls.\r\n\r\nLights dim.');
+  assert.equal(result.shots[1].dialogue, '“Go!”');
+  for (const sourceIndices of [[2, 3, 4], [4, 3], [3], [3, 5], [], ['3', '4']]) {
+    assert.throws(() => bind([plan[0], { ...plan[1], sourceIndices }], source));
+  }
+  for (const extra of [{ refusal: true }, { storyEvent: 'Train explodes.' }, { dialogue: 'Stay!' }, { sourceIndex: 1 }]) {
+    assert.throws(() => bind([{ ...plan[0], ...extra }, plan[1]], source));
+  }
+});
