@@ -306,7 +306,7 @@ export interface CompatibleTextOptions {
   messages: ChatMessage[];
   tools?: ChatToolDefinition[];
   temperature?: number;
-  openRouter?: { top_p?: number; provider: { require_parameters: true } };
+  openRouter?: { top_p?: number; reasoning?: { enabled: boolean } | { effort: string }; provider: { require_parameters: true } };
   maxTokens?: number;
   stream?: boolean;
   responseFormat?: { type: 'json_object' | 'text' };

@@ -2393,7 +2393,7 @@ export async function createServer(
   });
 
   api.route('/file-transcription', fileTranscriptionRoutes(providers));
-  if (!options.canAccessProject) api.route('/model-lab', modelLabRoutes(providers));
+  if (!options.canAccessProject) api.route('/model-lab', modelLabRoutes(providers, store.projectsRoot));
   api.get('/providers/:id/text-target', async (c) => {
     const target = await currentTextTarget(providers, c.req.param('id')).catch(() => null);
     return c.json({ target }, 200, { 'Cache-Control': 'no-store' });

@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { modelLabRoutes } from '../server/model-lab.ts';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { labHistory } from '../server/model-lab-history.ts';
 
 const base = 'https://openrouter.ai/api/v1';
 const model = 'demo/a:free';
@@ -11,6 +15,44 @@ const app = modelLabRoutes({ getAgentProviderApiKey: async expected => {
   return 'fixture';
 } });
 const post = (body: unknown) => app.request('/chat', { method: 'POST', body: JSON.stringify(body) });
+
+test('local chats survive reopening, search answers and reject stale writes', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'model-lab-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const one = { question: 'rain', answer: 'MoonLIGHT', effort: 'minimal', model } as const;
+  const log = labHistory(root);
+  assert.equal(log.append('a', one, 0), true);
+  assert.equal(log.append('b', { ...one, answer: 'wind' }, 0), true);
+  assert.equal(log.append('a', one, 0), false);
+  assert.equal(log.append('a', { ...one, question: 'second' }, 1), true);
+  const reopened = labHistory(root);
+  assert.equal(reopened.search('moonlight').length, 1);
+  assert.equal(reopened.search('second')[0].title, 'rain');
+  assert.equal(reopened.search('second')[0].count, 2);
+  assert.equal(reopened.read('a')[0].answer, one.answer);
+  reopened.remove('a');
+  assert.equal(log.search('').length, 1);
+  assert.equal(log.append('a', one, 2), false);
+});
+
+test('model-specific effort is validated, defaulted and forwarded without other parameters', async t => {
+  const calls: unknown[] = [];
+  t.mock.method(globalThis, 'fetch', async (url: URL | string, init: RequestInit) => {
+    if (String(url) === base + '/models') return Response.json({ data: [
+      { mandatory: true, supported_efforts: ['high', 'low', 'minimal'] },
+      { mandatory: false, supported_efforts: ['high', 'none'] },
+      { mandatory: true }, undefined,
+    ].map((reasoning, i) => ({ id: String(i), name: 'Test', reasoning, supported_parameters: reasoning ? ['reasoning'] : [],
+      architecture: { input_modalities: ['text'], output_modalities: ['text'] } })) });
+    calls.push(JSON.parse(String(init.body)).reasoning);
+    return new Response('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n');
+  });
+  const run = async (model: string, effort?: string) => (await post({ model, system: '', messages, effort })).text();
+  await run('0'); await run('1'); await run('2'); await run('3'); await run('0', 'high'); await run('1', 'default');
+  assert.match(await run('0', 'none'), /unsupported/);
+  assert.match(await run('3', 'high'), /unsupported/);
+  assert.deepEqual(calls, [{ effort: 'minimal' }, { enabled: false }, undefined, undefined, { effort: 'high' }, undefined]);
+});
 
 test('model lab rejects tools, misplaced roles, invalid parameters and oversized history', async () => {
   for (const change of [{ tools: [] }, { baseUrl: 'http://localhost' }, { top_p: -1 }, { temperature: 3 },

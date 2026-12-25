@@ -2,13 +2,16 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { stream } from 'hono/streaming';
 import * as z from 'zod';
-import { parameterLimits, type LabError, type LabEvent, type LabModel, type LabRequest } from '../shared/model-lab.ts';
+import { labEfforts, parameterLimits, type LabEffort, type LabError, type LabEvent, type LabModel, type LabRequest } from '../shared/model-lab.ts';
+import { labHistory } from './model-lab-history.ts';
 import { compatibleFetch, generateByokText } from './providers/compatible.ts';
 import type { ProviderService } from './providers/store.ts';
 import { readBoundedResponse } from './projects/prism-templates.ts';
 
 const baseUrl = 'https://openrouter.ai/api/v1';
 const requestSchema = z.strictObject({
+  sessionId: z.string().uuid().optional(),
+  effort: z.enum(labEfforts).optional(),
   model: z.string().min(1).max(256),
   system: z.string().max(32768),
   temperature: z.number().min(0).max(parameterLimits.temperature[1]).optional(),
@@ -26,8 +29,20 @@ const modelSchema = z.object({
   architecture: z.object({ input_modalities: z.array(z.string()), output_modalities: z.array(z.string()) }),
   context_length: z.number().nullish(),
   supported_parameters: z.array(z.string()).nullish(),
+  reasoning: z.object({ mandatory: z.boolean().optional(), supported_efforts: z.array(z.string()).nullish() }).nullish(),
   pricing: z.record(z.string(), z.unknown()).nullish(),
 });
+
+function choices(row: z.infer<typeof modelSchema>): LabEffort[] | undefined {
+  if (!row.reasoning && !row.supported_parameters?.includes('reasoning')) return;
+  const levels = row.reasoning?.supported_efforts;
+  const options = labEfforts.filter(e => e !== 'default' && e !== 'enabled' && e !== 'none' &&
+    (levels === null || levels?.includes(e)));
+  const result: LabEffort[] = row.reasoning?.mandatory || row.reasoning == null ? [] : ['none'];
+  result.push(...options);
+  if (result.length === 1 && result[0] === 'none') result.push('enabled');
+  return [...result, 'default'];
+}
 
 async function catalog(signal: AbortSignal): Promise<LabModel[]> {
   const response = await compatibleFetch(baseUrl + '/models', {
@@ -45,7 +60,7 @@ async function catalog(signal: AbortSignal): Promise<LabModel[]> {
     const known = price?.prompt != null && price.completion != null &&
       Number.isFinite(input + output) && input >= 0 && output >= 0;
     models.push({
-      id: row.id, name: row.name, parameters: row.supported_parameters ?? [],
+      id: row.id, name: row.name, parameters: row.supported_parameters ?? [], efforts: choices(row),
       context: row.context_length ?? undefined,
       free: known && Object.values(price).every(v => v != null && String(v).trim() && Number(v) === 0),
       prices: known ? [input * 1e6, output * 1e6] : undefined,
@@ -65,8 +80,31 @@ function providerFailure(status?: number): LabError {
   }
 }
 
-export function modelLabRoutes(providers: Pick<ProviderService, 'getAgentProviderApiKey'>) {
+export function modelLabRoutes(providers: Pick<ProviderService, 'getAgentProviderApiKey'>, root?: string) {
   const app = new Hono();
+  const history = root && labHistory(root);
+  if (history) {
+    app.use('/sessions/*', async (c, next) => {
+      c.header('Cache-Control', 'no-store');
+      await next();
+    });
+    app.post('/sessions/search', bodyLimit({ maxSize: 4096 }), async c => {
+      let value: unknown;
+      try {
+        value = await c.req.json();
+      } catch {
+        return c.json({ error: 'invalid' }, 400);
+      }
+      const query = z.string().max(512).safeParse(value);
+      if (!query.success) return c.json({ error: 'invalid' }, 400);
+      return c.json(history.search(query.data.trim()));
+    });
+    app.get('/sessions/:id', c => c.json(history.read(c.req.param('id'))));
+    app.delete('/sessions/:id', c => {
+      history.remove(c.req.param('id'));
+      return c.json({ ok: true });
+    });
+  }
   async function credential() {
     try {
       const apiKey = await providers.getAgentProviderApiKey({ id: 'openrouter', kind: 'openai-compatible', baseUrl });
@@ -106,13 +144,17 @@ export function modelLabRoutes(providers: Pick<ProviderService, 'getAgentProvide
       try {
         const model = (await catalog(signal)).find(m => m.id === body.model);
         if (!model) return await emit({ error: 'unavailable' });
+        const effort = body.effort ?? model.efforts?.[0];
+        if (effort && !model.efforts?.includes(effort)) return await emit({ error: 'unsupported' });
+        const reasoning = !effort || effort === 'default' ? undefined
+          : effort === 'none' || effort === 'enabled' ? { enabled: effort === 'enabled' } : { effort };
         const params = Object.keys(parameterLimits).filter(k => Object.hasOwn(body, k));
         if (params.some(k => !model.parameters.includes(k))) return await emit({ error: 'unsupported' });
         const answer = await generateByokText({
           baseUrl, apiKey, signal, redirect: 'error', model: body.model,
           messages: body.system.trim() ? [{ role: 'system', content: body.system }, ...body.messages] : body.messages,
           temperature: body.temperature, maxTokens: body.max_tokens,
-          openRouter: params.length ? { top_p: body.top_p, provider: { require_parameters: true } } : undefined,
+          openRouter: params.length || reasoning ? { top_p: body.top_p, reasoning, provider: { require_parameters: true } } : undefined,
           onDelta: delta => emit({ delta }),
           httpError(status, payload) {
             error = providerFailure(status ?? Number((payload as { error?: { code?: unknown } })?.error?.code));
@@ -121,6 +163,17 @@ export function modelLabRoutes(providers: Pick<ProviderService, 'getAgentProvide
         });
         if (!answer.content?.trim()) return await emit({ error: 'empty' });
         if (!['stop', 'length'].includes(answer.finishReason ?? '')) return await emit({ error: 'interrupted' });
+        if (signal.aborted) return;
+        if (body.sessionId && history) {
+          let saved = false;
+          try {
+            saved = history.append(body.sessionId, { question: body.messages.at(-1)!.content,
+              answer: answer.content, model: model.id, effort }, (body.messages.length - 1) / 2);
+          } catch {
+            saved = false;
+          }
+          if (!saved) return await emit({ done: true, unsaved: true });
+        }
         await emit({ done: true });
       } catch {
         await emit({ error });
