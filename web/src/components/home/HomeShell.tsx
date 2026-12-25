@@ -133,12 +133,14 @@ export function HomeShell({ hostChrome: hostChromeProp }: { hostChrome?: boolean
     { id: 'plugins', label: t.app.plugins, icon: RiPuzzleLine },
   ];
 
-  const communityNav: Array<{ id: HomeTab; label: string; icon: typeof RiBookOpenLine }> = [
+  if (standalone) mainNav.push({ id: 'model-lab', label: t.modelLab.title, icon: RiChat3Line });
+
+  const communityNav = [
     { id: 'featured', label: t.app.featured, icon: RiSparkling2Line },
     { id: 'skills', label: t.app.skills, icon: RiStackLine },
     { id: 'academy', label: t.app.academy, icon: RiBookOpenLine },
     { id: 'challenge', label: t.app.challenge, icon: RiAwardLine },
-  ];
+  ] as const;
 
   const isZh = locale === 'zh-CN';
   const hasLocalByokKey = providers.some(
@@ -178,7 +180,7 @@ export function HomeShell({ hostChrome: hostChromeProp }: { hostChrome?: boolean
                 onMouseEnter={() => void preloadHomeTab(item.id)}
                 onFocus={() => void preloadHomeTab(item.id)}
                 onClick={() =>
-                  trackUiClick('sidebar', 'nav_item', {
+                  item.id !== 'model-lab' && trackUiClick('sidebar', 'nav_item', {
                     option_value: item.id,
                     nav_target: item.id,
                   })

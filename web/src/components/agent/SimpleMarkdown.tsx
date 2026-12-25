@@ -23,6 +23,7 @@ import { useAppStore } from '@/store/useAppStore';
 export interface SimpleMarkdownProps {
   text: string;
   projectId?: string | null;
+  textOnly?: boolean;
   compact?: boolean;
   collapsibleCodeBlocks?: boolean;
   isZh?: boolean;
@@ -421,6 +422,7 @@ MarkdownCodeBlock.displayName = 'MarkdownCodeBlock';
 export const SimpleMarkdown = React.memo<SimpleMarkdownProps>(({
   text,
   projectId,
+  textOnly = false,
   compact = false,
   collapsibleCodeBlocks = true,
   isZh = true,
@@ -428,7 +430,7 @@ export const SimpleMarkdown = React.memo<SimpleMarkdownProps>(({
 }) => {
   const openFilePreview = useAppStore((s) => s.openFilePreview);
   const activeProjectId = useAppStore((s) => s.activeProjectId);
-  const resolvedProjectId = projectId ?? activeProjectId;
+  const resolvedProjectId = textOnly ? null : projectId ?? activeProjectId;
 
   const blocks = useMemo(() => parseMarkdownBlocks(text), [text]);
 
@@ -451,7 +453,7 @@ export const SimpleMarkdown = React.memo<SimpleMarkdownProps>(({
         const altEnd = full.indexOf('](');
         const alt = full.slice(2, altEnd);
         const rawUrl = full.slice(altEnd + 2, -1).trim().replace(/^<([\s\S]*)>$/, '$1');
-        const src = safeImageSrc(rawUrl);
+        const src = !textOnly && safeImageSrc(rawUrl);
         if (src) {
           tokens.push(
             <span key={`${keyPrefix}-img-${key++}`} className="otv-md-image-wrap">

@@ -6,6 +6,7 @@ import type { RunConfirmation, RunReview } from '@shared/run-review';
 import { apiFetch, apiUrl } from './transport';
 import { ApiError, pollJob } from './job-poll';
 export { ApiError, JobCancelledError } from './job-poll';
+export { modelLab } from './model-lab';
 import { buildAssetUrl } from '@shared/asset-urls';
 import { canUsePersonalSummary } from '@shared/workspace-billing';
 import type { ExpectedVideoSpecs, WorkflowScope } from '@shared/workflow-scope';

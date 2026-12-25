@@ -12,7 +12,9 @@ import { enExportTask } from './export-task.ts';
 import { enStageActors, enStageRecording } from './stage3d.ts';
 import { openskydiveEn, voiceCompanionEn, voiceLauncherEn } from './openskydive.ts';
 import { BRAND } from '../../../shared/brand.ts';
+import { labEn } from './model-lab.ts';
 export const en = {
+  modelLab: labEn,
   videoUpscale: {
     checkOutput: 'The upscaled video was saved. Check the result because its dimensions or duration differ from the expected settings.',
     url: 'Source video HTTPS URL', source: '1 source video including original audio',

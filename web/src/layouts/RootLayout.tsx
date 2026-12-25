@@ -553,7 +553,7 @@ export function RootLayout() {
           <LazyUpdateReadyNotice key={updateReady.version} update={updateReady} />
         </Suspense>
       )}
-      {!hosted && voiceEnabled && <VoiceEntry />}
+      {!hosted && voiceEnabled && pathToHomeTab(location.pathname) !== 'model-lab' && <VoiceEntry />}
 
       {(draftNotice || toasts.length > 0) && (
         <div
