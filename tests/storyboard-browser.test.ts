@@ -43,6 +43,13 @@ test('sensitive script and director show the failing field without exposing writ
       await stalled.promise;
       return { modelId: model, providerId, content: '{"plotPreserved":true,"shots":[]}' };
     }
+    if (outcome === 'freeform' || outcome === 'changed') {
+      assert.match(input.messages[1].content, /\[P3\] A bell rings\./);
+      return { modelId: model, providerId, content: JSON.stringify({ plotPreserved: true, shots: [
+        { sourceIndices: [1, 2], scene: 'Platform', durationSec: 5 },
+        { sourceIndices: [3], scene: 'Bell', durationSec: 4, storyEvent: outcome === 'changed' ? 'No bell.' : undefined },
+      ] }) };
+    }
     if (outcome === 'refusal') return { modelId: model, providerId, content: '{"refusal":true}' };
     if (outcome === 'timed') {
       assert.match(input.messages[0].content, /"sourceIndex":3/);
@@ -125,6 +132,23 @@ test('sensitive script and director show the failing field without exposing writ
   assert.deepEqual(draft.data.scriptShots?.map(s => s.storyEvent), events);
   assert.equal(draft.data.status, 'idle');
   assert.equal(requests.length, 6);
+  t.mock.method(server.providers, 'decideWriting', async () => ({ route: 'sensitive', confidence: 1 }));
+  await server.store.updateNode(...ids, 'director', { data: { prompt: events.join('\n\n'), scriptTreatment: 'auto' } });
+  await page.reload({ waitUntil: 'networkidle2' });
+  const director = '.react-flow__node[data-id="director"]';
+  await page.waitForSelector(director);
+  await page.$eval(director, el => (el as HTMLElement).click());
+  outcome = 'freeform';
+  await page.waitForSelector('[data-testid="dock-run-btn"]');
+  await page.click('[data-testid="dock-run-btn"]');
+  const readDirector = async () => (await server.store.getCanvas(...ids)).nodes.find(n => n.id === 'director')!.data;
+  await t.waitFor(async () => assert.equal((await readDirector()).status, 'completed'), { timeout: 5000 });
+  const freeform = await readDirector();
+  assert.equal(freeform.scriptDecision, 'sensitive');
+  assert.deepEqual(freeform.scriptShots?.map(s => s.storyEvent), [events.slice(0, 2).join('\n\n'), events[2]]);
+  outcome = 'changed';
+  await assert.rejects(server.executor.runNode(...ids, 'director'), /shot 2/);
+  assert.deepEqual((await readDirector()).scriptShots, freeform.scriptShots);
   await page.close();
   const schedule = globalThis.setTimeout;
   t.mock.method(globalThis, 'setTimeout', (fn: () => void, ms: number, ...args: unknown[]) =>

@@ -2509,7 +2509,7 @@ export class WorkflowExecutor {
               model: director ? effectiveNode.data.model : effectiveNode.data.model?.trim() || undefined,
               providerId: effectiveNode.data.providerId,
             }),
-            prompt: director ? combinedPrompt + refNote : `请把以下故事或创意按要求的镜数和时长拆解为分镜 JSON（未指定时建议 3-5 镜）：\n\n${combinedPrompt}` +
+            prompt: director ? writing.prompt + refNote : `请把以下故事或创意按要求的镜数和时长拆解为分镜 JSON（未指定时建议 3-5 镜）：\n\n${writing.prompt}` +
                 (sensitive ? '' : '\n\n严格返回 JSON 格式：{"title":"剧名","totalDurationSec":2,"shots":[{"index":1,"title":"镜头标题","scene":"中文场景描述","camera":"运镜","visualPrompt":"detailed English visual prompt for keyframe image generation","motionPrompt":"camera and subject motion prompt for I2V","dialogue":"中文台词","durationSec":2}]}'),
             systemPrompt: director ? 'Direct a compact storyboard. Default to Chinese unless requested otherwise.' +
               (sensitive ? '' : ' Return JSON with title, totalDurationSec, shots containing index, title, scene, camera, visualPrompt, motionPrompt, dialogue and durationSec.') + writing.guidance

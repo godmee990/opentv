@@ -19,6 +19,12 @@ const messages: Record<string, Record<Locale, string>> = {
     'ja-JP': 'シーン番号、本文、秒数と合計を確認してください。',
     'ko-KR': '장면 번호, 본문, 시간 및 총 길이를 확인하세요.',
   },
+  'Check sourceIndices in shot #.': {
+    'zh-CN': '第 # 镜的原文段落编号缺失、重复或顺序有误。请检查 sourceIndices，或给每段添加编号和时长后导入。',
+    'en-US': 'Check sourceIndices in shot #. Use each paragraph once in order, or add timed scene headings to import.',
+    'ja-JP': 'カット # の段落番号と順序を確認してください。',
+    'ko-KR': '#번 장면의 문단 번호와 순서를 확인하세요.',
+  },
   'Check sourceIndex and original text in shot #.': {
     'zh-CN': '第 # 镜的原文编号或内容不符，请检查 sourceIndex 或将原文导入为新脚本。',
     'en-US': 'Check sourceIndex and original text in shot # or import the source as a new script.',

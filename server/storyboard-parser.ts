@@ -1,7 +1,6 @@
 import { storyboardFailure, storyboardText } from './storyboard-diagnostic.ts';
 import type { ScriptShot } from '../shared/types.ts';
-import { storyboardSource, type StoryboardSource } from '../shared/storyboard-source.ts';
-import { checkPlan, shotSeconds } from './storyboard.ts';
+import { checkPlan, shotSeconds, writingSource, type WritingSource } from './storyboard.ts';
 
 function extractJsonObject(raw: string): unknown {
   const trimmed = raw.trim();
@@ -98,6 +97,7 @@ function storyboardOutput(raw: string, finishReason?: string) {
       if (!scene) throw storyboardFailure('missing_scene', 'Missing scene in shot ' + (i + 1) + '.');
       return {
         ...item, scene, visualPrompt,
+        sourceIndices: field([item], 'sourceIndices', 'source_indices'),
         sourceIndex: field([item], 'sourceIndex', 'source_index'),
         motionPrompt: field([item], 'motionPrompt', 'motion_prompt'),
         sfxPrompt: field([item], 'sfxPrompt', 'sfx_prompt'),
@@ -131,7 +131,7 @@ function excerpt(brief: string, event: string, offset: number) {
   return { index, text: brief.slice(index, end) };
 }
 
-export function parseShotsFromLlm(raw: string, shotName: string, input?: string | StoryboardSource, finishReason?: string, sensitive = false) {
+export function parseShotsFromLlm(raw: string, shotName: string, input?: string | WritingSource, finishReason?: string, sensitive = false) {
   const brief = typeof input === 'string' ? input : input?.brief;
   const parsed = (brief === undefined ? extractJsonObject(raw) : storyboardOutput(raw, finishReason)) as
     | { title?: string; shots?: Array<Record<string, unknown>> }
@@ -174,19 +174,42 @@ export function parseShotsFromLlm(raw: string, shotName: string, input?: string 
     throw new Error('No shots returned in director JSON');
   }
 
-  if (sensitive && brief !== undefined) {
+  if (sensitive && input !== undefined && brief !== undefined) {
     if (!parsed || !('plotPreserved' in parsed) || parsed.plotPreserved !== true) {
       throw storyboardFailure('missing_claim', 'Missing plotPreserved confirmation.');
     }
-    const source = typeof input === 'string' ? storyboardSource(input) : input;
-    if (!source) throw storyboardFailure('local_timing', 'Check the numbered scene headings and durations.');
-    const blocks = source.blocks;
+    const { blocks, paragraphs } = typeof input === 'string' ? writingSource(input) : input;
+    let nextParagraph = 1;
     if (blocks && blocks.length !== shots.length) {
       throw storyboardFailure('local_timing', 'Storyboard timing does not match the specified plan. Regenerate or revise the timing.');
     }
     let eventOffset = 0;
     for (const [i, item] of rawShots.entries()) {
       const event = typeof item.storyEvent === 'string' ? item.storyEvent.trim() : '';
+      if (paragraphs) {
+        const ids = item.sourceIndices;
+        const first = paragraphs[nextParagraph - 1];
+        if (item.sourceIndex !== undefined || !Array.isArray(ids) || !ids.length || !first ||
+            ids.some((id, j) => id !== nextParagraph + j) || ids.at(-1) > paragraphs.length ||
+            (i === shots.length - 1 && ids.at(-1) !== paragraphs.length) ||
+            (item.index !== undefined && item.index !== i + 1)) {
+          throw storyboardFailure('local_plot', 'Check sourceIndices in shot ' + (i + 1) + '.');
+        }
+        nextParagraph += ids.length;
+        const original = brief.slice(first.start, paragraphs[nextParagraph - 2].end);
+        if (item.storyEvent != null && item.storyEvent !== original) {
+          throw storyboardFailure('local_plot', 'Event does not match the original plot in shot ' + (i + 1) + '.');
+        }
+        const speech = [...original.matchAll(/(?:^|[:：]|说|问|答|喊|台词|对白|says?|asks?|replies|dialogue)\s*[:：,，]?\s*([“「"][^”」"\n]+[”」"])/gim)]
+          .map(m => m[1]).join('\n');
+        if (item.dialogue && item.dialogue !== speech) {
+          throw storyboardFailure('local_dialogue', 'The writer changed the original dialogue.');
+        }
+        shots[i].storyEvent = original;
+        shots[i].dialogue = speech || undefined;
+        continue;
+      }
+      if (item.sourceIndices !== undefined) ambiguous();
       const block = blocks?.[i];
       if (block) {
         if (item.sourceIndex !== block.index || (item.index !== undefined && item.index !== block.index) ||
@@ -203,6 +226,7 @@ export function parseShotsFromLlm(raw: string, shotName: string, input?: string 
         shots[i].dialogue = block.dialogue;
         continue;
       }
+      if (item.sourceIndex !== undefined) ambiguous();
       const match = excerpt(brief, event, eventOffset);
       if (!event) throw storyboardFailure('missing_event', 'Missing storyEvent in shot ' + (i + 1) + '.');
       if (!match) throw storyboardFailure('local_plot', 'Event does not match the original plot in shot ' + (i + 1) + '.');
