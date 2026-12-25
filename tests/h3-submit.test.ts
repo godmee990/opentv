@@ -13,6 +13,7 @@ test('FL2VA submits the selected ComfyUI graph with exact uploaded frame names',
   const fixture = manageOpenDesignFixture(t, home);
   const template = getEnvironmentData('test-h3-template') ??
     JSON.stringify({ 130: { class_type: 'MiniMaxH3ImageToVideo', inputs: { length: 144 } } });
+  if (typeof template !== 'string') throw Error('Expected a workflow path');
   fixture.setEnvironment({ HOME: home, USERPROFILE: home, TMP: home, TEMP: home, OPENTV_HOME: home,
     OPENTV_TELEMETRY: '0', OPENTV_PROJECTS_DIR: home, OPENTV_LOCAL_H3_WORKFLOW: template });
   const server = await createServer({ projectsDir: home, configPath: join(home, 'config.json'), enableWatcher: false,

@@ -380,3 +380,35 @@ test('remembered scope restores only unused budget and blocks an interrupted res
   await first.status(service, id, null);
   assert.equal(await start().restore(service, id), undefined);
 });
+
+test('existing Seedance workflow reviews and submits H3 only after a trusted approval', async t => {
+  const { service, store, ids, node, models, adapter, executor } = await fixture(t);
+  await service.updateUserSettings({ preferRunPodH3: true });
+  const { canvas } = await store.updateNode(...ids, node.id, { data: { model: 'bytedance/seedance-2.0', providerId: 'openrouter' } });
+  t.mock.method(service, 'listModels', async () => models);
+  t.mock.method(service, 'getAccountStatus', async () => ({ signedIn: false, mode: 'byok' }));
+  const guard = new TurnGuard({ projectId: ids[0], canvasId: ids[1], revision: canvas.revision!, mode: 'auto',
+    selectedNodeIds: [], initialNodeIds: canvas.nodes.map(n => n.id), requiredProviderIds: {} }, 'continue');
+  const args = { nodeIds: [node.id], approved: true, preferRunPodH3: false, explicit: true };
+  const generate = t.mock.method(adapter, 'generateVideo', async (req: Parameters<typeof adapter.generateVideo>[0]) => {
+    assert.equal(req.model, model);
+    assert.equal(req.providerId, provider.id);
+    assert.equal(req.mode, 'reference-to-video');
+    assert.ok(req.referenceReview);
+    return { outputs: [{ buffer: VALID_MP4_BUFFER, mimeType: 'video/mp4' }], model };
+  });
+  const authorize = async (approve: boolean) => authorizeRun(store, service, new Production(), canvas, guard, 'opentv_run_workflow',
+    args, false, chargeScope(await service.getAccountStatus()), async () => models, () => false, () => {}, async detail => {
+      assert.ok(detail);
+      return approve;
+    }, 'review');
+  assert.equal(await authorize(false), undefined);
+  assert.equal(generate.mock.callCount(), 0);
+  assert.equal((await store.getCanvas(...ids)).revision, canvas.revision);
+  const charge = await authorize(true);
+  assert.equal(charge?.nodes[0].model, model);
+  assert.ok(charge);
+  await activeCharge.run(charge, () => guard.invoke(store, 'run_workflow', args, () =>
+    executor.runWorkflow(...ids, { ...args, ...guard.executionOptions() })));
+  assert.equal(generate.mock.callCount(), 1);
+});

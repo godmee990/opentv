@@ -62,6 +62,20 @@ test('native project settings show the reviewed H3 scope and revoke it without s
   await page.waitForSelector('.otv-production input[type=checkbox]:not([data-operation])');
   assert.equal(server.agentRuntime.production.current(project.id), undefined);
   assert.equal(server.executor.listJobs(project.id).length, 0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.down('Control');
+  await page.keyboard.press(',');
+  await page.keyboard.up('Control');
+  const defaults = '[data-testid="settings-nav-defaults"]';
+  await page.waitForSelector(defaults);
+  await page.click(defaults);
+  const toggle = '[role="switch"][aria-label*="RunPod H3"]';
+  await page.waitForSelector(toggle);
+  for (const expected of [true, false]) {
+    await page.click(toggle);
+    await page.waitForSelector(toggle + '[aria-checked="' + expected + '"]');
+    assert.equal(!!(await server.providers.getUserSettings()).preferRunPodH3, expected);
+  }
   await page.setViewport({ width: 820, height: 760 });
   await page.goto(url + '/?lang=en-US', { waitUntil: 'networkidle2' });
   await page.waitForSelector('[data-testid="home-composer-settings-btn"]');
