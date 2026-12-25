@@ -1,3 +1,4 @@
+import { routeEditedVideos } from './h3-edits.ts';
 import { layoutNodes, rememberLayout } from './layout.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash, randomUUID } from 'node:crypto';
@@ -384,8 +385,7 @@ export interface CanvasWriteOptions {
 // Hash the same relative references on read, save and optimistic revision checks.
 function attachCanvasRevision(doc: CanvasDocument): CanvasDocument {
   const stored = storedCanvas(doc);
-  const revision = rememberLayout(computeCanvasRevision(stored), () =>
-    computeCanvasRevision({ ...stored, nodes: layoutNodes(stored) }));
+  const revision = rememberLayout(computeCanvasRevision(stored), () => computeCanvasRevision({ ...stored, nodes: layoutNodes(stored) }));
   return { ...stored, revision };
 }
 
@@ -1144,14 +1144,14 @@ export class ProjectStore {
 
     const now = new Date().toISOString();
 
-    const updated: CanvasDocument = attachCanvasRevision({
+    const updated: CanvasDocument = attachCanvasRevision(routeEditedVideos(existing, {
       ...existing,
       ...patch,
       schemaVersion: PROJECT_SCHEMA_VERSION,
       id: existing.id,
       projectId: project.id,
       updatedAt: now,
-    });
+    }));
     if (patch.edges && !options?.preserveLipsyncConflicts) validateNewLipsyncConnections(updated, existing.edges);
 
     const nextCanvases = project.canvases.map((item) =>

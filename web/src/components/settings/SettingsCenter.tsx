@@ -1,3 +1,4 @@
+import { H3Preference } from './H3Preference';
 import { LoginButton } from '../common/LoginButton';
 import { mcpConfigPreview } from '../../utils/mcpConfigPreview';
 import { OPENTV_GITHUB_REPOSITORY } from '../../utils/githubRepository';
@@ -827,6 +828,7 @@ export function SettingsCenter() {
                 </Button>
               </div>
 
+              <H3Preference />
               {modalityRows.map((row) => {
                 const list = modelsByModality[row.id];
                 const saved = userSettings.defaultModels?.[row.id];
@@ -1139,11 +1141,7 @@ export function SettingsCenter() {
                   aria-checked={userSettings.autoGenerateMultimodal ?? true}
                   aria-label={isZh ? '自动生成多模态素材' : 'Auto-generate multimodal assets'}
                   className="otv-sc-switch"
-                  onClick={() =>
-                    void updateUserSettings({
-                      autoGenerateMultimodal: !(userSettings.autoGenerateMultimodal ?? true),
-                    })
-                  }
+                  onClick={() => void updateUserSettings({ autoGenerateMultimodal: userSettings.autoGenerateMultimodal === false })}
                 >
                   <span className="otv-sc-switch-thumb" />
                 </Button>

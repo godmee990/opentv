@@ -1,3 +1,4 @@
+import { routeVideos } from '../../shared/h3-routing.ts';
 import { computeStructuralCanvasRevision } from '../agents/turn-guard.ts';
 import { bindExecutionProvider } from './execution-provider.ts';
 import { storyboardNode } from '../../shared/storyboard-plan.ts';
@@ -115,10 +116,11 @@ export async function prepareTakeHistory(store: ProjectStore, projectId: string,
 
 export async function reviewRun(store: ProjectStore, projectId: string, canvasId: string, scope: WorkflowScope,
   revision: string, models: readonly ModelDescriptor[], canAccessProject: ProjectAccess, providers: ProviderService,
-  agent?: { requiredProviderIds: import('./execution-guard.ts').ExecutionOptions['requiredProviderIds'];
+  agent?: { preferH3?: boolean; requiredProviderIds: import('./execution-guard.ts').ExecutionOptions['requiredProviderIds'];
     regenerate: boolean; fingerprints: Map<string, string> }): Promise<RunReview> {
   const project = await store.getProject(projectId);
-  const canvas = await store.getCanvas(projectId, canvasId);
+  let canvas = await store.getCanvas(projectId, canvasId);
+  if (agent?.preferH3 ?? (await providers.getUserSettings?.())?.preferRunPodH3) canvas = routeVideos(canvas, 'nodeIds' in scope ? scope.nodeIds : undefined);
   if (!revision || revision !== canvas.revision) throw new CanvasRevisionConflictError(revision, canvas.revision ?? '');
   const targets = new Set('nodeIds' in scope ? scope.nodeIds : canvas.nodes.map(n => n.id));
   const selected = canvas.nodes.filter(n => targets.has(n.id));

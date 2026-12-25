@@ -1,3 +1,4 @@
+import { h3Provider, routeVideos } from '../../shared/h3-routing.ts';
 import type { AgentApproval } from '../../shared/agent-types.ts';
 import { referenceProtocol } from '../../shared/video-references.ts';
 import { reviewModel } from '../../shared/run-review.ts';
@@ -22,6 +23,8 @@ export async function agentReview(store: ProjectStore, service: ProviderService,
   guard: TurnGuard, tool: string, args: Record<string, unknown>) {
   const { projectId, requiredProviderIds, production } = guard.binding;
   const scope = parseWorkflowScope(tool === 'opentv_run_node' ? { nodeIds: [args.nodeId] } : args);
+  const preferH3 = (await service.getUserSettings?.())?.preferRunPodH3;
+  if (preferH3) canvas = routeVideos(canvas, 'nodeIds' in scope ? scope.nodeIds : undefined);
   const selected = canvas.nodes.filter(n => 'all' in scope || scope.nodeIds.includes(n.id));
   if (!production && !selected.some(n => n.type === 'video')) return;
   const models = await service.listModels({ refresh: true });
@@ -32,7 +35,7 @@ export async function agentReview(store: ProjectStore, service: ProviderService,
   })) return;
   const fingerprints = new Map<string, string>();
   const review = await reviewRun(store, projectId, canvas.id, scope, canvas.revision!, models, singleProjectInputs(projectId), service,
-    { requiredProviderIds, regenerate: !production && tool === 'opentv_run_node', fingerprints });
+    { requiredProviderIds, preferH3, regenerate: !production && tool === 'opentv_run_node', fingerprints });
   const references = [];
   const nodes = [];
   for (const row of review.rows) {
@@ -98,7 +101,15 @@ export async function authorizeRun(store: ProjectStore, service: ProviderService
   const providers = guard.binding.requiredProviderIds;
   const read = async () => {
     const account = await service.getAccountStatus(true);
-    const canvas = await store.getCanvas(projectId, turnCanvas.id);
+    let canvas = await store.getCanvas(projectId, turnCanvas.id);
+    if ((await service.getUserSettings?.())?.preferRunPodH3) {
+      providers.video = h3Provider;
+      if (args.overrides && Object.keys(args.overrides).length && canvas.nodes.some(n => n.type === 'video' && n.id === args.nodeId)) {
+        throw new NodeValidationError('Save the H3 settings before running.');
+      }
+      const ids = tool === 'opentv_run_node' ? [String(args.nodeId)] : Array.isArray(args.nodeIds) ? args.nodeIds.map(String) : undefined;
+      canvas = routeVideos(canvas, ids);
+    }
     return { account, canvas, snapshot: chargeSnapshot(account, canvas, tool, args, providers) };
   };
   let current = await read();

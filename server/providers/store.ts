@@ -1,3 +1,4 @@
+import { h3Binding, h3Provider } from '../../shared/h3-routing.ts';
 import { storyboardResolved } from '../storyboard-diagnostic.ts';
 import { videoUpscaleProtocol } from '../../shared/video-upscale.ts';
 import { runwayModel, runwayVideoModel, runwayProviderId, runwayUrl, usesRunway, type UpscaleReview } from '../../shared/runway.ts';
@@ -890,6 +891,7 @@ export class ProviderService {
     return {
       defaultAgent: normalizeDefaultAgent(s.defaultAgent),
       defaultModels: effectiveModelDefaults(s.defaultModels),
+      ...(s.preferRunPodH3 === true && { preferRunPodH3: true }),
       permissionMode: validPermissionMode(s.permissionMode) ?? 'auto',
       followUpBehavior: s.followUpBehavior ?? 'steer',
       autoGenerateMultimodal: s.autoGenerateMultimodal ?? true,
@@ -947,7 +949,7 @@ export class ProviderService {
     const hasNonUiPatchFields = [
       patch.defaultAgent, patch.defaultModels, patch.permissionMode, patch.followUpBehavior,
       patch.autoGenerateMultimodal, patch.telemetryEnabled, patch.diagnosticsEnabled, patch.defaultAspectRatio,
-      patch.defaultResolution, patch.customAgentModels,
+      patch.defaultResolution, patch.customAgentModels, patch.preferRunPodH3,
     ].some(value => value !== undefined);
     let nextSettings: UserSettingsConfig | undefined;
     await this.writeConfigFile((cfg, { unreadable }) => {
@@ -986,6 +988,7 @@ export class ProviderService {
       const merged: UserSettingsConfig = {
         defaultAgent: normalizeDefaultAgent(patch.defaultAgent ?? prev.defaultAgent),
         defaultModels: effectiveModelDefaults(prev.defaultModels, patch.defaultModels),
+        ...((typeof patch.preferRunPodH3 === 'boolean' ? patch.preferRunPodH3 : prev.preferRunPodH3) && { preferRunPodH3: true }),
         permissionMode: validPermissionMode(patch.permissionMode) ?? validPermissionMode(prev.permissionMode) ?? 'auto',
         followUpBehavior: patch.followUpBehavior ?? prev.followUpBehavior ?? 'steer',
         autoGenerateMultimodal:
@@ -2275,19 +2278,12 @@ export class ProviderService {
     );
   }
 
-  /**
-   * Normalizes a node's `model` / `providerId` binding before persisting canvas nodes from
-   * Agent sessions, MCP tools, Director auto-wiring, or entity extraction.
-   *
-   * - Preserves explicit configured BYOK models/providers (including AtlasCloud when its API key is set).
-   * - When signed into OpenDesign without an AtlasCloud BYOK key, automatically binds empty or
-   *   keyless AtlasCloud model IDs to an available `opendesign:*` model matching modality & mode
-   *   so created nodes display and run directly on OpenDesign without manual per-node switching.
-   */
+  // Bind new nodes before persistence, keeping explicit BYOK choices outside H3 preference.
   async resolveNodeModelBinding(input: NodeModelBindingInput): Promise<NodeModelBindingResult> {
     const modality = modalityForNodeType(input.nodeType);
     if (!modality) return {};
 
+    if (modality === 'video' && (await this.getUserSettings()).preferRunPodH3) return h3Binding(input);
     let rawModel = input.model?.trim() || '';
     const h3 = localH3Model(rawModel);
     const retainBinding = h3 && ('previousModel' in input ? input.previousModel?.trim() === rawModel : h3.id !== rawModel);
@@ -2909,6 +2905,8 @@ export class ProviderService {
       hasVideoInput: Boolean(req.video),
       hasAudioInput: Boolean(req.audio),
     });
+    if ((await this.getUserSettings()).preferRunPodH3 && (provider.id !== h3Provider || provider.kind !== 'local-video' ||
+        !['local/minimax-h3-fl2va', 'local/minimax-h3-ref2va'].includes(model.id))) throw Error('Review the RunPod H3 destination before generating.');
     currentGeneration()?.resolved(model.id, provider.id, provider.kind);
     await activeCharge.getStore()?.production?.dispatch(model, provider, {
       duration: req.duration, resolution: req.resolution,
@@ -3513,6 +3511,7 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
       }
       return videoBindings;
     },
+    preferRunPodH3: async () => !!(await service.getUserSettings()).preferRunPodH3,
     resolveNodeModelBinding(input: NodeModelBindingInput) {
       return service.resolveNodeModelBinding(input);
     },

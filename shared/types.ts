@@ -769,17 +769,13 @@ export interface LocalAgentInfo {
 }
 
 export interface UserSettingsConfig extends TelemetryPreferences {
+  preferRunPodH3?: boolean;
   defaultAgent?: {
     agentId: string;
     modelId?: string;
     reasoning?: string;
   };
-  defaultModels?: {
-    text?: string;
-    image?: string;
-    video?: string;
-    audio?: string;
-  };
+  defaultModels?: Partial<Record<ModelModality, string>>;
   followUpBehavior?: 'steer' | 'queue';
   permissionMode?: AgentPermissionMode;
   autoGenerateMultimodal?: boolean;

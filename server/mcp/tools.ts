@@ -1,3 +1,4 @@
+import { withVideoEdits } from '../projects/h3-edits.ts';
 import { diagnosticMessage, mutationMessage, publicSnapshot, rejectedInputImage, toolFailure } from './tool-failure.ts';
 import type { McpRetryAction } from '../tracking-inputs.ts';
 import { isOpenDesignVideoTake } from '../../shared/video-take.ts';
@@ -3714,7 +3715,6 @@ async function invokeMcpTool(name: string, rawArgs: unknown, deps: McpDeps): Pro
     const { turn } = deps;
     // Outside Studio, the last active tab is not a turn binding. A single canvas is unambiguous.
     const projectId = parsed.projectId || deps.state?.currentProjectId;
-    // Only these tools use the selected project when no ID is supplied.
     const usesCurrent = name === 'opentv_build_3d_sculta' || name === 'opentv_render_3d_views' || name === 'opentv_stage_update';
     const target = usesCurrent ? projectId : parsed.projectId;
     if (tool.inputShape.projectId && !parsed.rootDir && typeof target === 'string') workId ??= target;
@@ -3726,10 +3726,10 @@ async function invokeMcpTool(name: string, rawArgs: unknown, deps: McpDeps): Pro
     const run = () => {
       if (mutation) deps.signal?.throwIfAborted();
       attempts = 1;
-      return tool.handler(turn ? {
+      return withVideoEdits(deps.providers, name.slice(7), () => tool.handler(turn ? {
         ...parsed, projectId: turn.binding.projectId, canvasId: turn.binding.canvasId,
         expectedRevision: turn.binding.revision,
-      } : parsed, deps);
+      } : parsed, deps));
     };
     const output = turn
       ? await turn.invoke(deps.projectStore, name.slice('opentv_'.length), parsed, run, id => deps.executor.getJob(id))

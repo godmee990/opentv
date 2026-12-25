@@ -1,3 +1,5 @@
+import { h3Binding } from '../../shared/h3-routing.ts';
+import { withVideoEdits } from '../projects/h3-edits.ts';
 import { sameLayoutContent } from '../projects/layout.ts';
 import { turnGuidance } from '../creative-decision.ts';
 import { isExcerptTextFile, isCodexLocalImageFile, sliceUtf8Bytes } from './attachment-excerpts.ts';
@@ -1745,11 +1747,10 @@ export class AgentRuntime {
     ]);
     const projectRoot = projectDirRaw ? path.resolve(projectDirRaw) : null;
     const targetCanvasId = canvasId || project?.activeCanvasId;
-    const canvas =
-      snapshot ??
-      (targetCanvasId ? await this.projectStore.getCanvas(projectId, targetCanvasId).catch(() => null) : null);
+    const canvas = snapshot ?? (targetCanvasId ? await this.projectStore.getCanvas(projectId, targetCanvasId).catch(() => null) : null);
 
     const contextLines: string[] = [];
+    const preferH3 = needsModelCatalog && (await this.providers.getUserSettings?.())?.preferRunPodH3;
     const preferredMediaModels: string[] = [];
     const localImagePaths: string[] = [];
     let textModelOverride: string | undefined;
@@ -1831,7 +1832,7 @@ export class AgentRuntime {
         allModels.find((m) => m.id === resolved || m.id === clean) ??
         allModels.find((m) => m.aliases?.some((a) => a.toLowerCase() === clean.toLowerCase()));
       const mod = found?.modality || modalityHint || 'unknown';
-      const targetId = found?.id ?? resolved;
+      const targetId = mod === 'video' && preferH3 ? h3Binding({}).model : found?.id ?? resolved;
       if (mod === 'text' || (mod === 'unknown' && targetId.startsWith('byok:'))) {
         if (textModelOverride && textModelOverride !== targetId) {
           throw new AgentSettingsConflict('本轮指定了多个文本模型，请确认后发送。');
@@ -2276,7 +2277,7 @@ ${choiceHint}
   ): Promise<unknown> {
     const run = async () => {
       const projectDir = await this.resolveProjectDir(session.projectId);
-      const out = await this.executeNativeToolInternal(session, name, rawArgs, projectDir, guard, piOverwriteApproved);
+      const out = await withVideoEdits(this.providers, name, () => this.executeNativeToolInternal(session, name, rawArgs, projectDir, guard, piOverwriteApproved));
       onDetails?.(out);
       return out.result;
     };
@@ -4607,12 +4608,11 @@ ${choiceHint}
     const { prior, decisions, requiredProviderIds } = session.textOnly ? {
       prior: history.filter(sameOrigin), decisions: [], requiredProviderIds: {},
     } : resolveTurnDecisions(
-      history.filter(sameOrigin), userMsg, session, selected, session.compactedDecisions?.filter(sameOrigin),
+      history.filter(sameOrigin), userMsg, session, selected, session.compactedDecisions?.filter(sameOrigin), (await this.providers.getUserSettings?.())?.preferRunPodH3,
     );
     if (switchedModel) session.modelId = switchedModel;
     const oneShot = session.agentId === 'hermes' || session.agentId === 'dsh';
-    // Only known pipe transports can receive raw prior turns. A custom template
-    // or Aider's --message can expose its entire prompt through process arguments.
+    // Raw history is limited to pipe transports to keep prompts out of process arguments.
     const host = getBuiltinAgentDef(session.agentId);
     const stdinHistory = !oneShot && (['codex', 'claude', 'agy', 'pi'].includes(session.agentId)
       || Boolean(host?.acpArgs || host?.acpBin));

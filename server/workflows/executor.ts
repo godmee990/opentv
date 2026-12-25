@@ -1,3 +1,4 @@
+import { h3Video, routeVideos } from '../../shared/h3-routing.ts';
 import { sameLayoutContent } from '../projects/layout.ts';
 import { activeCharge, withChargeNode } from '../agents/charge.ts';
 import { diagnoseStoryboard, storyboardDirectory, storyboardRequest } from '../storyboard-diagnostic.ts';
@@ -123,6 +124,7 @@ export interface ProviderGatewayLike extends AudioModelSource, CreativeWriter {
     contexts?: ReadonlyMap<string, NodeModelValidationContext>,
     workflowPreflight?: boolean,
   ): Promise<void | ReadonlyMap<string, ModelDescriptor>>;
+  preferRunPodH3?(): Promise<boolean>;
   resolveNodeModelBinding?(input: NodeModelBindingInput): Promise<NodeModelBindingResult>;
 
   generateText(input: {
@@ -2118,9 +2120,8 @@ export class WorkflowExecutor {
       throw new Error(`Node not found: ${nodeId}`);
     }
 
-    // Validate required inputs by nodeType + mode BEFORE creating any job,
-    // transitioning node status to running, resolving models, or calling providers.
-    const draft = applyNodeOverrides(targetNode, options.overrides as Record<string, unknown> | undefined);
+    let draft = applyNodeOverrides(targetNode, options.overrides as Record<string, unknown> | undefined);
+    if (draft.type === 'video' && await this.providers.preferRunPodH3?.()) draft = h3Video(canvas, draft);
     const plan = storyboardPlan(canvas, draft);
     const requestedNode = plan?.video ?? draft;
     const upscale = options.upscales?.get(nodeId);
@@ -3782,8 +3783,7 @@ export class WorkflowExecutor {
       workId: project.id, chatId: options.tracking?.chatId, turnId: options.tracking?.turnId,
       caller: options.tracking?.caller ?? 'ui', ctx: options.tracking?.ctx,
     } as const;
-    const initialCanvas = await this.store.getCanvas(projectId, canvasId);
-    // Validate the scope before any deduplication. Never expand a missing selection.
+    let initialCanvas = await this.store.getCanvas(projectId, canvasId);
     const scope = parseWorkflowScope(options);
     const isAdaptation = project.tags?.includes('adaptation');
     const guarded = isGuarded(options);
@@ -3794,6 +3794,7 @@ export class WorkflowExecutor {
         .filter(n => !direct || n.type !== 'image' || !/^adapt-(?:char-\d+|scene-\d+|shot-\d+-img)$/.test(n.id))
         .filter(n => guarded || n.data.status !== 'completed' || !(n.data.outputText || n.data.outputAssets?.length))
         .map(n => n.id)) : undefined;
+    if (await this.providers.preferRunPodH3?.()) initialCanvas = routeVideos(initialCanvas, targetIds && [...targetIds]);
     const known = new Set(initialCanvas.nodes.map(n => n.id));
     const activeWorkflowTargets = new Set<string>(targetIds ?? known);
     let activeWorkflowProtected = this.computeProtectedNodeIds(initialCanvas, activeWorkflowTargets);

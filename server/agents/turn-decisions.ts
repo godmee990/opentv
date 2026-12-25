@@ -1,3 +1,4 @@
+import { h3Provider } from '../../shared/h3-routing.ts';
 import type { AgentExplicitSettings, AgentMessage, AgentSession } from '../../shared/types.ts';
 
 type Media = 'image' | 'video' | 'audio';
@@ -49,7 +50,7 @@ export class AgentSettingsConflict extends Error {}
 // supersede an individual fact without a second, independently mutable memory store.
 export function resolveTurnDecisions(
   history: AgentMessage[], current: AgentMessage, session: Pick<AgentSession, 'agentId' | 'modelId' | 'mode'>,
-  selected: string[], archived: Decision[] = [],
+  selected: string[], archived: Decision[] = [], preferH3 = false,
 ) {
   const settings = current.explicitSettings;
   validateSettings(settings, session, selected);
@@ -162,6 +163,11 @@ export function resolveTurnDecisions(
       throw new AgentSettingsConflict('本轮明确排除了当前媒体来源，请选择其他来源后再发送。');
     }
     if (pending[type]) facts.delete(type + 'Provider');
+  }
+  if (preferH3) {
+    if (denied.get('video')?.has(h3Provider)) throw new AgentSettingsConflict('Turn off RunPod H3 in settings before switching providers.');
+    pending.video = h3Provider;
+    facts.delete('videoProvider');
   }
   const decisions = [...facts.values()];
   return {
