@@ -30,7 +30,7 @@ export function referenceReview(model: ModelDescriptor, provider: ProviderConfig
         url.username || url.password || url.search || url.hash || !images && !counts.videos && !counts.audio) invalid();
     localReferenceRequest(provider, model.id, 'reference-to-video', refs, images);
     const binding = createHash('sha256').update(JSON.stringify([
-      provider.id, provider.kind, url.href, model.id, counts,
+      provider.id, provider.kind, url.href, provider.notes, model.id, counts,
     ])).digest('hex');
     return { protocol: 'h3-companion', host: url.host, channel: provider.name, binding, ...counts };
   }

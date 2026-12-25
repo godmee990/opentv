@@ -1,7 +1,8 @@
 import { createServer } from './fixtures/server.ts';
 import { manageOpenDesignFixture } from './opendesign-fixture.ts';
 import { Production } from '../server/agents/production.ts';
-import { authorizeRun } from '../server/agents/run-approval.ts';
+import { validateVideoRequest } from '../server/providers/video-request.ts';
+import { agentReview, authorizeRun } from '../server/agents/run-approval.ts';
 import { TurnGuard } from '../server/agents/turn-guard.ts';
 import { activeCharge, chargeScope } from '../server/agents/charge.ts';
 import type { CanvasNode, ModelDescriptor } from '../shared/types.ts';
@@ -54,12 +55,21 @@ test('H3 review binds linked images and the configured companion destination', a
   const empty = { videos: [], audio: [], links: [] };
   assert.throws(() => checkReferenceReview(descriptor, { ...provider, baseUrl: 'https://changed.test' }, 1, empty, refs));
   assert.throws(() => checkReferenceReview(descriptor, provider, 2, empty, refs));
+  assert.throws(() => checkReferenceReview(descriptor, { ...provider, notes: provider.notes + ';changed' }, 1, empty, refs));
+  await assert.rejects(activeCharge.run({ tool: 'opentv_run_node', scope: null, canvasId: ids[1], nodes: [] },
+    () => validateVideoRequest(descriptor, provider, { prompt: 'test', mode: 'reference-to-video', references: empty },
+      false, async () => undefined)), /Review the references/);
   const generate = t.mock.method(adapter, 'generateVideo', async (req: Parameters<typeof adapter.generateVideo>[0]) => {
     checkReferenceReview(descriptor, provider, req.referenceImagePaths?.length ?? 0, req.references, req.referenceReview);
     return { outputs: [{ buffer: VALID_MP4_BUFFER, mimeType: 'video/mp4' }], model };
   });
-  await executor.runNode(...ids, node.id, { referenceReviews: checked.referenceReviews });
+  const { canvas } = await executor.runNode(...ids, node.id, { referenceReviews: checked.referenceReviews });
   assert.equal(generate.mock.callCount(), 1);
+  t.mock.method(service, 'listModels', async () => models);
+  const guard = new TurnGuard({ projectId: ids[0], canvasId: ids[1], revision: canvas.revision!, mode: 'auto',
+    initialNodeIds: [node.id], selectedNodeIds: [], requiredProviderIds: { video: provider.id } }, 'again');
+  const manual = await agentReview(store, service, canvas, guard, 'opentv_run_node', { nodeId: node.id });
+  assert.equal(manual?.review.rows[0].references?.images, 1);
 });
 
 for (const tool of ['run_node', 'run_workflow']) {

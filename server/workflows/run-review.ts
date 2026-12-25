@@ -1,3 +1,4 @@
+import { bindExecutionProvider } from './execution-provider.ts';
 import { storyboardNode } from '../../shared/storyboard-plan.ts';
 import { usesRef2vaCompanion } from '../providers/local-ref2va.ts';
 import { workflowEditOrders } from '../../shared/video-order-inputs.ts';
@@ -112,14 +113,19 @@ export async function prepareTakeHistory(store: ProjectStore, projectId: string,
 }
 
 export async function reviewRun(store: ProjectStore, projectId: string, canvasId: string, scope: WorkflowScope,
-  revision: string, models: readonly ModelDescriptor[], canAccessProject: ProjectAccess, providers: ProviderService): Promise<RunReview> {
+  revision: string, models: readonly ModelDescriptor[], canAccessProject: ProjectAccess, providers: ProviderService,
+  agent?: { requiredProviderIds: import('./execution-guard.ts').ExecutionOptions['requiredProviderIds'];
+    regenerate: boolean; fingerprints: Map<string, string> }): Promise<RunReview> {
   const project = await store.getProject(projectId);
   const canvas = await store.getCanvas(projectId, canvasId);
   if (!revision || revision !== canvas.revision) throw new CanvasRevisionConflictError(revision, canvas.revision ?? '');
   const targets = new Set('nodeIds' in scope ? scope.nodeIds : canvas.nodes.map(n => n.id));
   const selected = canvas.nodes.filter(n => targets.has(n.id));
   if (!selected.length || targets.size !== selected.length) throw new NodeValidationError('Check the selected nodes again.');
-  const nodes = selected.filter(n => !isWorkflowSource(canvas, n)).map(n => storyboardNode(canvas, n));
+  const nodes = selected.filter(n => !isWorkflowSource(canvas, n)).map(n => {
+    const node = storyboardNode(canvas, n);
+    return agent ? bindExecutionProvider(node, agent).node : node;
+  });
   const scheduled = new Set(nodes.map(node => node.id));
   // A single-node review can also be for an explicitly requested replacement.
   const recovering = workflowEditOrders(project, canvas.id, nodes.length > 1 ? nodes : []);
@@ -128,7 +134,7 @@ export async function reviewRun(store: ProjectStore, projectId: string, canvasId
     : reviewRow(canvas, node, models, scheduled, project.aspectRatio));
   const verified = new Map<string, string>();
   for (const [i, node] of nodes.entries()) {
-    if (recovering.has(node.id)) continue;
+    if (agent?.regenerate || recovering.has(node.id)) continue;
     const takes = node.data.takeHistory ?? [];
     const take = takes[node.data.activeTakeIndex ?? takes.length - 1];
     const assets = node.data.outputAssets;
@@ -193,7 +199,7 @@ export async function reviewRun(store: ProjectStore, projectId: string, canvasId
       const { images, videos, audio, batched } = referencePlan(local, node, planned, project.entities, refs);
       if (batched) throw new NodeValidationError('Review one output per reference node.', 'video_ref_unsupported');
       const provider = h3 ?? (await providers.listProviders()).find(p => p.id === model.providerId);
-      const key = provider && await providers.getAgentProviderApiKey(provider);
+      const key = provider && !h3 ? await providers.getAgentProviderApiKey(provider) : undefined;
       if (!provider || (!h3 && !key)) throw new NodeValidationError('Review one reference video and its provider.');
       const { referenceReview } = await import('../providers/reference-inputs.ts');
       rows[i].state = 'confirm';
@@ -227,6 +233,7 @@ export async function reviewRun(store: ProjectStore, projectId: string, canvasId
     }
     const input = verified.get(node.id) ?? fingerprint(await captureRunInputs(store, project, canvas, node, canAccessProject,
       planned, model));
+    if (rows[i].references) agent?.fingerprints.set(node.id, input);
     const alternatives = rows[i].choices.flatMap(choice => choice.model
       ? models.filter(m => m.id === choice.model && m.providerId === model?.providerId)
         .map(m => [m.id, m.supportedModes, m.capabilities])

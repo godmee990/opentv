@@ -44,6 +44,7 @@ export type ChargeSnapshot = ReturnType<typeof chargeSnapshot> & {
   prepareRun?: (args: Record<string, unknown>) => Promise<{
     referenceReviews?: Map<string, import('../../shared/video-references.ts').ReferenceReview>;
     nodeIds: string[];
+    verifyInputs?: (canvas: CanvasDocument, node: CanvasNode) => Promise<void>;
   }>;
   reviewed?: Awaited<ReturnType<NonNullable<ChargeSnapshot['prepareRun']>>>;
   production?: Awaited<ReturnType<import('./production.ts').Production['reserve']>>;

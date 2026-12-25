@@ -1,3 +1,4 @@
+import { activeCharge } from '../agents/charge.ts';
 import { localReferenceRequest } from './local-ref2va.ts';
 import { generationStep } from '../generation-tracking.ts';
 import { hasReferenceMedia, referenceProtocol } from '../../shared/video-references.ts';
@@ -56,7 +57,11 @@ export async function validateVideoRequest(model: ModelDescriptor, provider: Pro
   edit: boolean, currentKey: () => Promise<string | undefined>, currentProviders?: () => Promise<ProviderConfig[]>): Promise<BeforeVideoDispatch | undefined> {
   const selfContained = referenceProtocol(model.compatible?.protocol);
   const local = localReferenceRequest(provider, model.id, req.mode, req.references, req.referenceImages?.length);
-  if (selfContained || req.referenceReview || (!local && hasReferenceMedia(req.references))) {
+  if (req.referenceReview?.protocol === 'h3-companion' && !local) {
+    throw new NodeValidationError('Review the Ref2VA mode and destination again.');
+  }
+  const agentRef = activeCharge.getStore() && model.id === 'local/minimax-h3-ref2va';
+  if (agentRef || selfContained || req.referenceReview || (!local && hasReferenceMedia(req.references))) {
     const { checkReferenceReview } = await import('./reference-inputs.ts');
     checkReferenceReview(model, provider, req.referenceImages?.length ?? 0, req.references, req.referenceReview);
   }
