@@ -1,3 +1,4 @@
+import { storyboardSource } from '@shared/storyboard-source';
 import { h3Opening } from '@shared/h3-opening';
 import { useRef } from 'react';
 import { Button } from 'open-design-ui/button';
@@ -23,6 +24,7 @@ export function writerPresentation(writer: ReturnType<typeof dockTreatment>['wri
 export function WriterHint({ node, models }: { node: CanvasNode; models: ModelDescriptor[] }) {
   const copy = useI18n().videoTreatment;
   const update = useAppStore(s => s.updateNode);
+  const blocks = node.type === 'video' ? undefined : storyboardSource(node.data.prompt ?? '')?.blocks;
   const active = resolveSensitiveWriter(node.data.sensitiveWriter);
   const choices = models.filter(m => isModelAvailable(m) &&
     (m.id !== sensitiveWriter.model || m.providerId !== sensitiveWriter.providerId));
@@ -41,6 +43,18 @@ export function WriterHint({ node, models }: { node: CanvasNode; models: ModelDe
           {missing && <option value={-2} disabled>{active.providerId} · {active.model}</option>}
           {choices.map((m, i) => <option key={m.providerId + ':' + m.id} value={i}>{m.providerId} · {m.displayName || m.id}</option>)}
         </select></label>}
+      {blocks && <Button type="button" size="xs" variant="plain" data-testid="import-source-shots"
+        disabled={node.data.status === 'running' || node.data.status === 'queued'}
+        onClick={() => {
+          const store = useAppStore.getState();
+          const script = store.addNode('script', { data: {
+            label: copy.sourceDraft, mode: 'manual', status: 'idle', prompt: node.data.prompt,
+            scriptTreatment: node.data.scriptTreatment, sensitiveWriter: node.data.sensitiveWriter,
+            scriptDurationSec: blocks.reduce((sum, shot) => sum + shot.durationSec, 0),
+            scriptShots: blocks.map(shot => ({ ...shot, id: 'shot-' + shot.index, scene: shot.storyEvent, visualPrompt: '' })),
+          } });
+          if (script) store.selectNode(script.id);
+        }}>{copy.importSource}</Button>}
     </div>
   );
 }
