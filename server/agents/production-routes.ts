@@ -30,7 +30,7 @@ export function productionRoutes(agentRuntime: AgentRuntime, executor: WorkflowE
     const { canvasId, nodeId, jobId, verifiedFailed } = await c.req.json<PendingProduction & { verifiedFailed: boolean }>();
     const pending = agentRuntime.production.summary(id).pending;
     const conflict = () => c.json({ error: 'Check the current job in Studio.' }, 409);
-    if (!verifiedFailed || !pending || pending.canvasId !== canvasId || pending.nodeId !== nodeId ||
+    if (verifiedFailed !== true || !pending || pending.canvasId !== canvasId || pending.nodeId !== nodeId ||
         pending.jobId !== jobId || !/^job-[a-z0-9-]+$/i.test(jobId)) return conflict();
     const project = await store.getProject(id);
     const canvas = await store.getCanvas(id, canvasId);

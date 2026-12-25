@@ -15,7 +15,7 @@ async function accountBinding(service: ProviderService) {
   return JSON.stringify([identity?.owner, identity?.login, chargeScope(await service.getAccountStatus(true))]);
 }
 
-type Grant = NonNullable<ProductionStatus['active']> & { account: string; routes: ProductionTarget[] };
+type Grant = NonNullable<ProductionStatus['active']> & { account: string; routes: ProductionTarget[]; checkAssembly: () => Promise<void> };
 type Pause = NonNullable<ProductionStatus['pause']>;
 type Dispatch = { duration?: number; resolution?: string; count?: number; hasInputs?: boolean; framesOnly?: boolean };
 const secret = randomBytes(32);
@@ -122,7 +122,16 @@ export class Production {
           !Array.isArray(tokens) || !tokens.length || !tokens.every(t => targets.some(item => item.token === t))) {
         throw new Error('Review the production destinations and budget again.');
       }
-      this.grants.set(id, { account, operations: [...operations], budgetUsd, targets: [...tokens], routes: targets.filter(t => tokens.includes(t.token)), reservedUsd: 0 });
+      const grant: Grant = {
+        account, operations: [...operations], budgetUsd, targets: [...tokens],
+        routes: targets.filter(t => tokens.includes(t.token)), reservedUsd: 0,
+        checkAssembly: async () => {
+          const current = await accountBinding(service);
+          if (grant !== this.grants.get(id) || account !== current) this.stop(id, 'changed');
+          if (!grant.operations.includes('assembly')) this.stop(id, 'scope');
+        },
+      };
+      this.grants.set(id, grant);
       this.pauses.delete(id);
     }
     const grant = this.grants.get(id);

@@ -322,6 +322,7 @@ export class TurnGuard {
       ) {
         throw new CanvasRevisionConflictError(String(args.expectedRevision), b.revision);
       }
+      if (name === 'stitch_video' || name === 'stitch_video_clips') await b.production?.checkAssembly();
       const charge = activeCharge.getStore();
       const executing = name === 'run_node' || name === 'run_workflow';
       if (executing && b.production && !charge?.prepareRun) throw new Error('Missing production authorization.');

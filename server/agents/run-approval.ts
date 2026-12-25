@@ -107,7 +107,10 @@ export async function authorizeRun(store: ProjectStore, service: ProviderService
   const run = tool === 'opentv_run_node' || tool === 'opentv_run_workflow';
   const projectRun = async (canvas: CanvasDocument) => {
     if (!run || guard.binding.mode !== 'auto') return;
-    const result = await agentReview(store, service, canvas, guard, tool, args);
+    const result = await agentReview(store, service, canvas, guard, tool, args).catch(error => {
+      if (grant) production.pause(projectId, 'review');
+      throw error;
+    });
     if (!result || (!grant && !result.description)) return;
     if (args.overrides && Object.keys(args.overrides).length || args.autoCreateWorkflow) {
       throw new NodeValidationError('Save the node settings before review.');

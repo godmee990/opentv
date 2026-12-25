@@ -3,6 +3,7 @@ import { manageOpenDesignFixture } from './opendesign-fixture.ts';
 import { Production } from '../server/agents/production.ts';
 import { validateVideoRequest } from '../server/providers/video-request.ts';
 import { agentReview, authorizeRun } from '../server/agents/run-approval.ts';
+import { createOpenTvAgentTools } from '../server/agents/pi-tools.ts';
 import { TurnGuard } from '../server/agents/turn-guard.ts';
 import { activeCharge, chargeScope } from '../server/agents/charge.ts';
 import type { CanvasNode, ModelDescriptor } from '../shared/types.ts';
@@ -107,7 +108,12 @@ for (const tool of ['run_node', 'run_workflow']) {
         : await executor.runWorkflow(...ids, { ...args, ...guard.executionOptions() });
       return { canvasRevision: result.canvas.revision };
     }));
-    await execute();
+    const pi = createOpenTvAgentTools({ projectStore: store, providers: service, executor, turn: guard })
+      .find(item => item.name === 'opentv_' + tool)!;
+    const result = await activeCharge.run(charge, () => pi.execute(args, {
+      projectId, canvasId, mode: 'auto', signal: new AbortController().signal, confirm: async () => false,
+    }));
+    assert.ok(!result.isError, JSON.stringify(result.content));
     assert.equal(generate.mock.callCount(), 1);
     await assert.rejects(execute());
     assert.equal(generate.mock.callCount(), 1);
@@ -136,6 +142,7 @@ test('batch reservation is atomic, project-bound and invalidated by account chan
   await assert.rejects(production.reserve(service, 'a', 'c', [{ ...image, type: 'editor' }], grant, 'node'), /scope/);
   await assert.rejects(production.reserve(service, 'a', 'c', [image], grant, 'node', new Map(), new Set([image.id])), /scope/);
   assert.equal(production.summary('a').active?.reservedUsd, 0);
+  await assert.rejects(grant.checkAssembly(), /scope/);
   await assert.rejects(reserve('b'), /changed/);
   const result = await Promise.allSettled([reserve(), reserve()]);
   const success = result.filter(r => r.status === 'fulfilled');
@@ -209,6 +216,7 @@ test('native continue runs a reviewed workflow through the H3 adapter once witho
   const { targets } = await agentRuntime.production.catalog(providers);
   let turns = 0, submissions = 0;
   let lost = false;
+  let singleId = node.id;
   let manual = true;
   let expiredId: string | undefined;
   const unsubscribe = agentRuntime.subscribeSession(project.id, session.id, value => {
@@ -221,7 +229,7 @@ test('native continue runs a reviewed workflow through the H3 adapter once witho
   t.mock.method(providers, 'generateText', async () => {
     if (++turns % 2 === 0) return { modelId: 'test', content: 'done', toolCalls: [] };
     return { modelId: 'test', content: '', toolCalls: [{ id: 'run-' + turns, type: 'function',
-      function: { name: manual ? 'run_node' : 'run_workflow', arguments: JSON.stringify(manual ? { nodeId: node.id } : { all: true }) } }] };
+      function: { name: manual ? 'run_node' : 'run_workflow', arguments: JSON.stringify(manual ? { nodeId: singleId } : { all: true }) } }] };
   });
   t.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
     const url = String(input);
@@ -279,4 +287,23 @@ test('native continue runs a reviewed workflow through the H3 adapter once witho
   lost = false;
   await send();
   assert.equal(submissions, 4);
+  manual = true;
+  singleId = (await store.addNode(...ids, { type: 'video', data: { ...node.data, prompt: 'One more' } })).node.id;
+  await send();
+  assert.equal(submissions, 5);
+  await send();
+  assert.equal(submissions, 5);
+  const paid = { ...provider, id: 'atlascloud', kind: 'atlascloud', baseUrl: 'https://paid.example.test' };
+  const preset = { id: 'paid-test', providerId: paid.id, providerKind: paid.kind, modality: 'image', priceUnit: 'image', priceUsd: 1 };
+  t.mock.method(providers, 'listProviders', async () => [paid]);
+  t.mock.method(providers, 'listModels', async () => [preset]);
+  t.mock.method(providers, 'getAgentProviderApiKey', async () => 'fixture');
+  const prod = agentRuntime.production;
+  prod.revoke(project.id);
+  const catalog = await prod.catalog(providers);
+  await prod.status(providers, project.id, { operations: ['node'], budgetUsd: 0, targets: [catalog.targets[0].token] });
+  await assert.rejects(prod.reserve(providers, project.id, canvas.id, [{ ...node, type: 'image',
+    data: { ...node.data, model: preset.id, providerId: paid.id, inputAssets: [] } }], prod.current(project.id)!, 'node'), /budget/);
+  assert.equal(prod.summary(project.id).active?.reservedUsd, 0);
+  assert.equal(submissions, 5);
 });

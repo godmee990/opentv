@@ -3622,7 +3622,8 @@ ${choiceHint}
                 throw new Error(actionBlockMessage(issue));
               }
             }
-            const needsPolicyApproval =
+            const assembly = (normName === 'stitch_video' || normName === 'stitch_video_clips') && guard.binding.production?.operations.includes('assembly');
+            const needsPolicyApproval = !assembly &&
               (requiresConfirmation(name, parsedArgs) ||
                 (session.permissionMode === 'on-request' &&
                   (GATED_NATIVE_TOOLS.has(normName) || normName === 'stitch_video_clips'))) &&
@@ -5136,7 +5137,8 @@ ${choiceHint}
               return issue && actionBlockMessage(issue);
             },
             blockMessage: () => context.guard.blockReason && actionBlockMessage(context.guard.blockReason),
-            authorized: (name, args) => this.grants.get(key)?.has(name) ||
+            authorized: (name, args) => (name === 'opentv_stitch_video' && context.guard.binding.production?.operations.includes('assembly')) ||
+              this.grants.get(key)?.has(name) ||
               (turn.permissionMode !== 'on-request' && authorize(name, args)),
             takeCharge: callId => {
               const charge = charges.get(callId);
