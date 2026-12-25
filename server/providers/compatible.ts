@@ -306,6 +306,7 @@ export interface CompatibleTextOptions {
   messages: ChatMessage[];
   tools?: ChatToolDefinition[];
   temperature?: number;
+  openRouter?: { top_p?: number; provider: { require_parameters: true } };
   maxTokens?: number;
   stream?: boolean;
   responseFormat?: { type: 'json_object' | 'text' };
@@ -388,6 +389,7 @@ export async function generateCompatibleText(opts: CompatibleTextOptions, reques
       stream: useStream,
       ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}),
       ...(opts.maxTokens !== undefined ? { max_tokens: opts.maxTokens } : {}),
+      ...opts.openRouter,
       ...(opts.responseFormat ? { response_format: opts.responseFormat } : {}),
       ...(opts.tools?.length ? { tools: opts.tools, tool_choice: 'auto' } : {}),
     }),
