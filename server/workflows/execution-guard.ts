@@ -1,3 +1,4 @@
+import { readFileSync, renameSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -132,6 +133,13 @@ export class ExecutionReceipt {
 
   pendingJob() {
     return readJob(this.pending);
+  }
+
+  archiveVerifiedFailure(jobId: string) {
+    if (!/^job-[a-z0-9-]+$/i.test(jobId) || readFileSync(this.pending, 'utf8') !== jobId) {
+      throw new Error('The pending job changed.');
+    }
+    renameSync(this.pending, this.pending + '.' + jobId + '.verified-failed');
   }
 
   async clearIfPending(prior: string) {

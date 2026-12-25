@@ -148,15 +148,15 @@ test('batch reservation is atomic, project-bound and invalidated by account chan
     await assert.rejects(lease.dispatch(m, { ...p, apiKey: 'wrong' }, {}), /scope/);
     await assert.rejects(lease.dispatch(m, actual, { hasInputs: true }), /scope/);
   });
-  lease.finish([]);
+  lease.finish();
   assert.equal(production.summary('a').active?.reservedUsd, 0);
   const next = await reserve();
   await activeCharge.run(charge, async () => {
     for (let index = 0; index < 3; index++) await next.dispatch(m, actual, {});
     await assert.rejects(next.dispatch(m, actual, {}), /scope/);
   });
-  next.finish([]);
-  await assert.rejects(reserve(), /uncertain/);
+  next.finish();
+  assert.equal(production.summary('a').active?.reservedUsd, 0.75);
   await assert.rejects(production.reserve(service, 'a', 'c', [{ ...image, id: 'other' }], grant, 'node'), /budget/);
   await assert.rejects(production.status(service, 'a', choice), /Revoke/);
   await production.status(service, 'a', null);
@@ -208,6 +208,7 @@ test('native continue runs a reviewed workflow through the H3 adapter once witho
   const session = await agentRuntime.createSession(project.id, { agentId: 'opentv-native', modelId: 'test', mode: 'auto', permissionMode: 'auto' });
   const { targets } = await agentRuntime.production.catalog(providers);
   let turns = 0, submissions = 0;
+  let lost = false;
   let manual = true;
   let expiredId: string | undefined;
   const unsubscribe = agentRuntime.subscribeSession(project.id, session.id, value => {
@@ -229,6 +230,7 @@ test('native continue runs a reviewed workflow through the H3 adapter once witho
     if (url.endsWith('.mp4')) return new Response(VALID_MP4_BUFFER, { headers: { 'content-type': 'video/mp4' } });
     assert.equal(init?.method, 'POST');
     submissions++;
+    if (lost) throw new Error('Lost response');
     return Response.json({ id: url.split('/').at(-1), prompt_id: 'offline' });
   });
   const send = () => server.app.request('/api/projects/' + project.id + '/agent/sessions/' + session.id + '/messages?wait=1', {
@@ -254,4 +256,27 @@ test('native continue runs a reviewed workflow through the H3 adapter once witho
     const output = (await store.getCanvas(...ids)).nodes.find(n => n.id === node.id)!;
     assert.equal(output.data.takeHistory?.length, 1);
   }
+  lost = true;
+  const { node: pending } = await store.addNode(...ids, { type: 'video', data: { ...node.data, prompt: 'Lost reply' } });
+  await send();
+  assert.equal(submissions, 3);
+  const receipt = agentRuntime.production.summary(project.id).pending;
+  assert.equal(receipt?.nodeId, pending.id);
+  const restarted = new Production();
+  await assert.rejects(restarted.checkPending(project, canvas.id, [pending]), /uncertain/);
+  assert.deepEqual(restarted.summary(project.id).pending, receipt);
+  await send();
+  assert.equal(submissions, 3);
+  const post = (suffix: string, origin: string, body: object) =>
+    server.app.request('/api/projects/' + project.id + '/agent/production' + suffix, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin }, body: JSON.stringify(body),
+    });
+  assert.equal((await post('', 'https://untrusted.example', {})).status, 403);
+  assert.equal((await post('/reconcile', 'http://localhost', { ...receipt, verifiedFailed: false })).status, 409);
+  assert.equal((await post('/reconcile', 'http://localhost', { ...receipt, verifiedFailed: true })).status, 200);
+  assert.equal(submissions, 3);
+  assert.equal((await post('/reconcile', 'http://localhost', { ...receipt, verifiedFailed: true })).status, 409);
+  lost = false;
+  await send();
+  assert.equal(submissions, 4);
 });

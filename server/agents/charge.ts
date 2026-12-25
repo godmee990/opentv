@@ -47,6 +47,7 @@ export type ChargeSnapshot = ReturnType<typeof chargeSnapshot> & {
     verifyInputs?: (canvas: CanvasDocument, node: CanvasNode) => Promise<void>;
   }>;
   reviewed?: Awaited<ReturnType<NonNullable<ChargeSnapshot['prepareRun']>>>;
+  afterRun?: () => Promise<void>;
   production?: Awaited<ReturnType<import('./production.ts').Production['reserve']>>;
 };
 

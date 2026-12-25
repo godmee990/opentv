@@ -345,12 +345,10 @@ async function readAccount(data: unknown, recheck = true): Promise<AccountStatus
 
 const draftScopeHeaders = { 'X-OpenTV-Draft-Scope': '1' };
 
+import { productionApi } from './production';
+
 export const api = {
-  production(projectId?: string, catalog = false, choice?: import('@shared/production').ProductionChoice | null) {
-    const path = projectId ? '/projects/' + encodeURIComponent(projectId) + '/agent/production' : '/agent/production';
-    return request<import('@shared/production').ProductionStatus>(path + (catalog ? '?catalog=1' : ''),
-      choice === undefined ? undefined : { method: 'POST', body: JSON.stringify(choice) });
-  },
+  ...productionApi(request),
   async getHealth(): Promise<HealthResponse> {
     return request<HealthResponse>('/health');
   },

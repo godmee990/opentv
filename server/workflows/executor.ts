@@ -2606,7 +2606,7 @@ export class WorkflowExecutor {
         let anyResultOutputs = 0;
 
         for (let batchIdx = 0; batchIdx < batchCount; batchIdx++) {
-          priorDispatch ||= !!options.externalMcp && dispatched;
+          priorDispatch ||= guarded && dispatched;
           trace.move('generate');
           dispatched = !(batchIdx === 0 && tail) && !this.providers.checksDispatch;
           const batchSeed =
@@ -2622,7 +2622,7 @@ export class WorkflowExecutor {
                 }
               : await this.providers.generateImage({
                   upscaleReview: upscale && !('kind' in upscale) ? upscale : undefined,
-                  beforeDispatch: batchIdx === 0 || options.externalMcp || validationContext.resolvedMask ? beforeDispatch : undefined,
+                  beforeDispatch: batchIdx === 0 || guarded || validationContext.resolvedMask ? beforeDispatch : undefined,
                   model: requestedModel,
                   ...mediaRoute,
                   prompt: imagePrompt,
@@ -2741,7 +2741,7 @@ export class WorkflowExecutor {
         const sharedQueueTicket =
           options.queueTicket ?? (batchCount > 1 ? getOpenDesignVideoQueue().allocateTicket() : undefined);
         for (let batchIdx = 0; batchIdx < batchCount; batchIdx++) {
-          priorDispatch ||= !!options.externalMcp && dispatched;
+          priorDispatch ||= guarded && dispatched;
           trace.move('generate');
           priorVideoTake ||= savedBatchTake;
           dispatched = priorVideoTake || !this.providers.checksDispatch;
@@ -3324,7 +3324,7 @@ export class WorkflowExecutor {
       if (claimed && !priorDispatch && !priorVideoTake && ((!dispatched && !videoOrder) || error instanceof MissingProviderCredentialsError || rejected)) {
         await receipt.release();
       }
-      const possibleCharge = succeededCount > 0 || costUsd !== undefined || !!videoOrder || recovering || (dispatched && !rejected);
+      const possibleCharge = priorDispatch || succeededCount > 0 || costUsd !== undefined || !!videoOrder || recovering || (dispatched && !rejected);
       const warning = requestedCount > 1 && !isCancelled && possibleCharge ? requestedCount : 0;
       // A digest match can reject a reimport before a new job owns the node.
       const refreshImage = imageRejection && !isCancelled && !recovering && imageInputs;

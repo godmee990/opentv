@@ -14,8 +14,15 @@ export interface ProductionChoice {
   budgetUsd: number;
 }
 
+export interface PendingProduction {
+  canvasId: string;
+  nodeId: string;
+  jobId: string;
+}
+
 export interface ProductionStatus {
+  pending?: PendingProduction;
   targets: ProductionTarget[];
   active?: ProductionChoice & { reservedUsd: number };
-  pause?: 'scope' | 'budget' | 'uncertain' | 'approval' | 'changed' | 'busy';
+  pause?: 'scope' | 'budget' | 'uncertain' | 'approval' | 'changed' | 'busy' | 'review';
 }

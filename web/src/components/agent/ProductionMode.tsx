@@ -23,7 +23,11 @@ export function useProduction(projectId?: string, state?: string) {
       : { targets, active: choice ? { ...choice, reservedUsd: 0 } : undefined };
     setSaved({ id: projectId, status: result });
   };
-  return { projectId, status, save };
+  const reconcile = async () => {
+    if (!projectId || !status?.pending) return;
+    setSaved({ id: projectId, status: await api.reconcileProduction(projectId, status.pending) });
+  };
+  return { projectId, status, save, reconcile };
 }
 
 type Settings = ReturnType<typeof useProduction>;
@@ -58,6 +62,7 @@ function ProductionMode({ settings, enabled }: { settings: Settings; enabled: bo
   const [operations, allow] = useState<ProductionChoice['operations']>([]);
   const [budget, setBudget] = useState('0');
   const [error, setError] = useState(false);
+  const [verified, verify] = useState<string>();
   const [busy, setBusy] = useState(false);
   const active = status?.active;
   async function submit(choice: ProductionChoice | null) {
@@ -85,6 +90,16 @@ function ProductionMode({ settings, enabled }: { settings: Settings; enabled: bo
       <p>{copy.scope} {!projectId && copy.newProject}</p>
       {!enabled && <p>{copy.mode}</p>}
       {error && <p role="alert">{copy.error}</p>}
+      {status?.pending && <div>
+        <p>{status.pending.nodeId} · {status.pending.jobId}</p>
+        <label><input type="checkbox" checked={verified === status.pending.jobId}
+          onChange={e => verify(e.target.checked ? status.pending?.jobId : undefined)} />{copy.verified}</label>
+        <Button type="button" variant="secondary" disabled={busy || verified !== status.pending.jobId}
+          onClick={() => {
+            setBusy(true);
+            void settings.reconcile().then(() => setError(false), () => setError(true)).finally(() => setBusy(false));
+          }}>{copy.reconcile}</Button>
+      </div>}
       {active ? <>
         <p>{active.operations.map(op => copy[op === 'workflow' ? 'workflowRun' : op]).join(' · ')}</p>
         {status.targets.filter(item => active.targets.includes(item.token)).map(item =>
@@ -121,7 +136,7 @@ export function ProductionStatusChip({ settings, open, resume }: { settings: Set
   const { active, pause } = settings.status ?? {};
   if (!active && !pause) return null;
   const reason = pause && ({ budget: copy.limit, scope: copy.outside, changed: copy.changed, uncertain: copy.uncertain,
-    approval: copy.approval, busy: copy.busy })[pause];
+    approval: copy.approval, busy: copy.busy, review: copy.review })[pause];
   return <>
     <Button type="button" variant="plain" className="otv-mode-status-chip" onClick={open}
       title={reason || settings.status?.targets.filter(item => active?.targets.includes(item.token)).map(item => item.model + ' · ' + item.endpoint).join('\n')}>

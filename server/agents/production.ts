@@ -1,3 +1,7 @@
+import { ExecutionReceipt } from '../workflows/execution-guard.ts';
+import { outstandingVideoOrder } from '../../shared/video-order-inputs.ts';
+import type { PendingProduction } from '../../shared/production.ts';
+import type { ProjectMetadata } from '../../shared/types.ts';
 import { createHmac, randomBytes } from 'node:crypto';
 import { quoteModelGenerationCostUsd } from '../../shared/model-presets.ts';
 import type { ProductionChoice, ProductionStatus, ProductionTarget } from '../../shared/production.ts';
@@ -39,7 +43,23 @@ export class Production {
   private pauses = new Map<string, Pause>();
   private running = new Set<string>();
   private revisions = new Map<string, number>();
-  private uncertain = new Set<string>();
+  private pending = new Map<string, PendingProduction>();
+
+  async checkPending(project: ProjectMetadata, canvasId: string, nodes: CanvasNode[]) {
+    for (const node of nodes) {
+      const jobId = await new ExecutionReceipt(project.rootDir, canvasId, node.id).pendingJob();
+      if (jobId) {
+        this.pending.set(project.id, { canvasId, nodeId: node.id, jobId });
+        this.stop(project.id, 'uncertain');
+      }
+      if (outstandingVideoOrder(project, canvasId, node.id)) this.stop(project.id, 'uncertain');
+    }
+  }
+
+  reconciled(id: string) {
+    this.pending.delete(id);
+    this.pause(id, 'review');
+  }
 
   clear() {
     for (const id of this.grants.keys()) this.pause(id, 'changed');
@@ -50,6 +70,7 @@ export class Production {
   revoke(id: string) {
     this.revisions.set(id, (this.revisions.get(id) ?? 0) + 1);
     this.grants.delete(id);
+    this.pending.delete(id);
     this.pauses.delete(id);
   }
 
@@ -113,7 +134,7 @@ export class Production {
   }
 
   summary(id: string): ProductionStatus {
-    return { active: this.publicGrant(id), targets: this.grants.get(id)?.routes ?? [], pause: this.pauses.get(id) };
+    return { pending: this.pending.get(id), active: this.publicGrant(id), targets: this.grants.get(id)?.routes ?? [], pause: this.pauses.get(id) };
   }
 
   private publicGrant(id: string) {
@@ -136,8 +157,8 @@ export class Production {
     for (const node of nodes) {
       const key = JSON.stringify([id, canvas, node.id]);
       const d = node.data;
-      if (this.uncertain.has(key) || d.status === 'running' || d.status === 'queued' || d.batchWarning ||
-          d.status === 'completed' && !d.stale) this.stop(id, 'uncertain');
+      if (d.status === 'running' || d.status === 'queued' || d.status === 'waiting' || d.batchWarning ||
+          d.status === 'completed') this.stop(id, 'uncertain');
       if (node.type === 'editor') {
         if (!grant.operations.includes('assembly')) this.stop(id, 'scope');
         continue;
@@ -186,19 +207,13 @@ export class Production {
         });
         if (cost === undefined || cost > part.cost) this.stop(id, 'budget');
         part.remaining--;
-        this.uncertain.add(part.key);
       },
-      finish: (completed: string[]) => {
+      finish: () => {
         if (closed) return;
         closed = true;
         this.running.delete(id);
         const unused = allocations.reduce((sum, a) => sum + a.remaining * a.cost, 0);
         grant.reservedUsd = Math.max(0, Math.round((grant.reservedUsd - unused) * 1e6) / 1e6);
-        for (const nodeId of completed) {
-          const key = JSON.stringify([id, canvas, nodeId]);
-          if (allocations.some(a => a.key === key)) this.uncertain.delete(key);
-        }
-        if (allocations.some(a => this.uncertain.has(a.key))) this.pause(id, 'uncertain');
       },
     };
   }

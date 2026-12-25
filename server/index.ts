@@ -2854,7 +2854,7 @@ export async function createServer(
       return c.json({ error: msg }, 404);
     }
   });
-  api.route('/', productionRoutes(agentRuntime));
+  api.route('/', productionRoutes(agentRuntime, executor));
   api.get('/projects/:id/agent/sessions', async (c) => {
     const canvasId = c.req.query('canvasId')?.trim() || undefined;
     return c.json({ sessions: await agentRuntime.listSessions(c.req.param('id'), canvasId ? { canvasId } : undefined) });

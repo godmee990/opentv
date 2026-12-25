@@ -335,12 +335,10 @@ export class TurnGuard {
         result = await run();
       } finally {
         if (charge?.production) {
-          let completed: string[] = [];
           try {
-            const latest = await store.getCanvas(b.projectId, b.canvasId);
-            completed = latest.nodes.filter(n => n.data.status === 'completed' && !n.data.batchWarning).map(n => n.id);
+            await charge.afterRun?.();
           } finally {
-            charge.production.finish(completed);
+            charge.production.finish();
           }
         }
       }

@@ -120,8 +120,19 @@ export async function authorizeRun(store: ProjectStore, service: ProviderService
         throw new NodeValidationError('Review the node settings again.');
       }
       const { nodes, referenceReviews, segments, mediaInputs, verifyInputs } = await checkedRun(store, service, guard, tool, actual, review);
-      if (grant && nodes.length) approved.production = await production.reserve(
-        service, projectId, original.id, nodes, grant, tool === 'opentv_run_node' ? 'node' : 'workflow', segments, mediaInputs);
+      if (grant && nodes.length) {
+        await production.checkPending(await store.getProject(projectId), original.id, nodes);
+        approved.production = await production.reserve(service, projectId, original.id, nodes, grant,
+          tool === 'opentv_run_node' ? 'node' : 'workflow', segments, mediaInputs);
+        approved.afterRun = async () => {
+          const latest = await store.getCanvas(projectId, original.id);
+          const ran = latest.nodes.filter(n => nodes.some(item => item.id === n.id));
+          await production.checkPending(await store.getProject(projectId), original.id, ran);
+          if (ran.some(n => n.data.status !== 'completed') && !production.summary(projectId).pause) {
+            production.pause(projectId, 'review');
+          }
+        };
+      }
       return { referenceReviews, nodeIds: nodes.map(n => n.id), verifyInputs };
     };
     return approved;
