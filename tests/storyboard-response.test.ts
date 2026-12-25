@@ -81,3 +81,18 @@ test('freeform staging groups ordered paragraphs without gaps, invented IDs or r
     assert.throws(() => bind([{ ...plan[0], ...extra }, plan[1]], source));
   }
 });
+
+test('all four freeform groups retain the source, including the final three paragraphs', () => {
+  const paragraphs = Array.from({ length: 12 }, (_, i) => 'Platform ' + (i + 1) + '.');
+  const source = paragraphs.join('\n\n');
+  const shots = [1, 4, 7, 10].map(id => ({
+    sourceIndices: [id, id + 1, id + 2], scene: 'Station', durationSec: 4,
+  }));
+  const result = bind(shots, source);
+  assert.equal(result.shots.map(s => s.storyEvent).join('\n\n'), source);
+  assert.equal(result.shots[3].storyEvent, 'Platform 10.\n\nPlatform 11.\n\nPlatform 12.');
+  for (const i of [1, 3]) {
+    const changed = shots.map((shot, j) => i === j ? { ...shot, storyEvent: 'Wrong station.' } : shot);
+    assert.throws(() => bind(changed, source), new RegExp('shot ' + (i + 1)));
+  }
+});
