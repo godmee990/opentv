@@ -1,3 +1,4 @@
+import { WorkflowMode, ProductionStatusChip, useProduction } from '../agent/ProductionMode';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import RiAddLine from 'open-design-ui/icons/add-line';
 import RiArrowUpLine from 'open-design-ui/icons/arrow-up-line';
@@ -70,6 +71,7 @@ function canonicalAgentId(raw?: string): string {
 
 export function HomeView() {
   const t = useI18n();
+  const production = useProduction();
   const navigate = useNavigate();
   const locale = useAppStore((s) => s.locale);
   const isZh = locale === 'zh-CN';
@@ -595,6 +597,7 @@ export function HomeView() {
         draftId,
         initialFiles: filesToUpload.length ? filesToUpload : undefined,
         launchAgent: true,
+        production: production.status?.active,
         agentId: selectedAgentId,
         modelId: selectedModelId || 'default',
         explicitSettings,
@@ -603,6 +606,7 @@ export function HomeView() {
         permissionMode: effectivePermissionMode,
         mentions: activeMentions,
       });
+      void production.save(null, []);
       setPrompt('');
       draftTracking.reset(scope);
       setMentions([]);
@@ -850,6 +854,7 @@ export function HomeView() {
               onClear={clearStagedFiles}
             />
               <div className="otv-agent-chips-row otv-home-chips-row">
+                  {selectedAgentId === 'opentv-native' && executionMode === 'auto' && <ProductionStatusChip settings={production} open={() => setSettingsOpen(true)} />}
                 <Button
                   variant="plain"
                   type="button"
@@ -1252,34 +1257,12 @@ export function HomeView() {
                   </p>
                 </div>
 
-                <div className="otv-composer-settings-group">
-                  <div className="otv-composer-settings-label">
-                    {isZh ? '工作模式' : 'Workflow mode'}
-                  </div>
-                  <div className="otv-composer-seg">
-                    {(
-                      [
-                        { id: 'auto', label: isZh ? '完整执行' : 'Full' },
-                        { id: 'plan', label: isZh ? '仅做规划' : 'Plan only' },
-                        { id: 'canvas-only', label: isZh ? '仅搭画布' : 'Canvas only' },
-                      ] as const
-                    ).map((item) => (
-                      <Button
-                        key={item.id}
-                        variant="plain"
-                        type="button"
-                        className="otv-composer-seg-btn"
-                        data-active={executionMode === item.id || undefined}
-                        onClick={() => {
-                          trackUiClick('home_composer', 'switch_agent_mode', { option_value: item.id });
-                          setExecutionMode(item.id);
-                        }}
-                      >
-                        {item.label}
-                      </Button>
-                    ))}
-                  </div>
-                </div>
+                <WorkflowMode mode={executionMode} settings={selectedAgentId === 'opentv-native' ? production : undefined}
+                  change={mode => {
+                    trackUiClick('home_composer', 'switch_agent_mode', { option_value: mode });
+                    void production.save(null, []);
+                    setExecutionMode(mode);
+                  }} />
 
                 <div className="otv-composer-settings-group">
                   <div className="otv-composer-settings-label">

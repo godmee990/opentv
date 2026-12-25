@@ -1,0 +1,30 @@
+.otv-production {
+  font-size: var(--od-text-xs);
+  color: var(--otv-text-2);
+  overflow-wrap: anywhere;
+}
+
+.otv-production summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: var(--od-space-5);
+}
+
+.otv-production label {
+  display: block;
+  margin-block: var(--od-space-8);
+}
+
+.otv-production input {
+  margin-inline: var(--od-space-5);
+  vertical-align: middle;
+}
+
+.otv-production input[type="number"] {
+  width: 8em;
+  padding: var(--od-space-5);
+  background: var(--otv-inset);
+  color: inherit;
+  border: 1px solid var(--od-border-subtle);
+  border-radius: var(--otv-radius-sm);
+}

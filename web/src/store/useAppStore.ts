@@ -880,6 +880,7 @@ export interface AppState extends ConfirmationState {
     initialPrompt?: string; draftId?: string; source?: 'seedance_banner'; entryId?: string;
     initialFiles?: File[];
     launchAgent?: boolean;
+    production?: import('@shared/production').ProductionChoice;
     agentId?: string;
     modelId?: string;
     explicitSettings?: AgentExplicitSettings;
@@ -2078,6 +2079,10 @@ function createAppStore(
       initialPrompt: filePrompt ?? input.initialPrompt, draftId: input.draftId, source: input.source, entryId: input.entryId,
     }, needsDraftScope(get()));
 
+    if (input.production && input.agentId === 'opentv-native' && input.mode === 'auto') {
+      lifetime.signal.throwIfAborted();
+      await api.production(project.id, false, input.production);
+    }
     const targetCanvasId = canvas?.id ?? project.activeCanvasId ?? project.canvases?.[0]?.id ?? 'canvas-1';
 
     set((state) => ({
@@ -2096,16 +2101,11 @@ function createAppStore(
       syncState: 'synced',
     }));
 
-    if (!canvas) {
-      await get().openCanvas(project.id, targetCanvasId);
-    }
+    if (!canvas) await get().openCanvas(project.id, targetCanvasId);
 
     const uploadedAttachments: AssetRef[] = [];
-    if (input.initialFiles?.length) {
-      for (const file of input.initialFiles) {
-        const asset = await api.uploadAsset(project.id, file);
-        uploadedAttachments.push(asset);
-      }
+    for (const file of input.initialFiles ?? []) {
+      uploadedAttachments.push(await api.uploadAsset(project.id, file));
     }
     void get().refreshProjectAssets(project.id);
     // A blank project can navigate immediately. Waiting for its session list

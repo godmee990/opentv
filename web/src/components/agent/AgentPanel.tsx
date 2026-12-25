@@ -1,3 +1,4 @@
+import { WorkflowMode, ProductionStatusChip, useProduction } from './ProductionMode';
 import { BRAND } from '@shared/brand';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '@/store/useI18n';
@@ -287,6 +288,7 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
         )?.id
       : undefined;
   const currentReasoning = activeSession?.reasoning ?? defaultReasoning;
+  const production = useProduction(activeProjectId ?? undefined, activeSession?.state);
   const currentMode: AgentExecutionMode = activeSession?.mode ?? draftMode;
   const currentPermissionMode: AgentPermissionMode =
     (activeSession ? activeSession.permissionMode : userSettings.permissionMode) ?? 'auto';
@@ -1971,39 +1973,20 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
               </p>
             </div>
 
-            <div className="otv-composer-settings-group">
-              <div className="otv-composer-settings-label">
-                {isZh ? '工作模式' : 'Workflow mode'}
-              </div>
-              <div className="otv-composer-seg">
-                {(
-                  [
-                    { id: 'auto', label: isZh ? '完整执行' : 'Full' },
-                    { id: 'plan', label: isZh ? '仅做规划' : 'Plan only' },
-                    { id: 'canvas-only', label: isZh ? '仅搭画布' : 'Canvas only' },
-                  ] as const
-                ).map((item) => (
-                  <Button
-                    key={item.id}
-                    variant="plain"
-                    type="button"
-                    className="otv-composer-seg-btn"
-                    data-composer-mode={item.id}
-                    data-active={currentMode === item.id || undefined}
-                    onClick={() => {
-                      trackUiClick('agent_panel', 'switch_agent_mode', {
-                        option_value: item.id,
-                        ...(activeProjectId ? { work_id: activeProjectId } : {}),
-                        ...(activeSession?.id ? { chat_id: activeSession.id } : {}),
-                      });
-                      void changeSession({ mode: item.id });
-                    }}
-                  >
-                    {item.label}
-                  </Button>
-                ))}
-              </div>
-            </div>
+            <WorkflowMode mode={currentMode}
+              settings={activeProjectId && currentAgentId === 'opentv-native' ? production : undefined}
+              change={mode => {
+                trackUiClick('agent_panel', 'switch_agent_mode', {
+                  option_value: mode,
+                  ...(activeProjectId ? { work_id: activeProjectId } : {}),
+                  ...(activeSession?.id ? { chat_id: activeSession.id } : {}),
+                });
+                const update = async () => {
+                  if (production.status?.active) await production.save(null, []);
+                  await changeSession({ mode });
+                };
+                void update().catch(() => pushToast(t.production.error, 'error'));
+              }} />
 
             <div className="otv-composer-settings-group">
               <div className="otv-composer-settings-label">
@@ -2091,6 +2074,8 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
 
         {/* Active context chips: mode indicators, selected nodes, mentions */}
           <div className="otv-agent-chips-row">
+              {activeProjectId && currentAgentId === 'opentv-native' && currentMode === 'auto' && <ProductionStatusChip settings={production} open={() => setSettingsOpen(true)}
+                resume={isRunning ? undefined : () => void handleSendText(t.production.continued, { clearInput: false })} />}
             <PopoverTrigger
               render={<Button variant="plain" type="button" />}
               data-permission-mode={currentPermissionMode}

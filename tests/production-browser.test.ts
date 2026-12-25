@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { mkdtemp } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { test } from 'node:test';
+import { createServer } from './fixtures/server.ts';
+import { manageOpenDesignFixture } from './opendesign-fixture.ts';
+import { resolveChromeBinary } from './helpers/browser.ts';
+
+test('native project settings show the reviewed H3 scope and revoke it without starting a job', async t => {
+  const executablePath = resolveChromeBinary();
+  if (!executablePath || !existsSync('web/dist/index.html')) return t.skip('Requires Chrome and web build');
+  const dir = await mkdtemp(join(tmpdir(), 'production-browser-'));
+  const fixture = manageOpenDesignFixture(t, dir);
+  fixture.setEnvironment({ HOME: dir, USERPROFILE: dir, TMP: dir, TEMP: dir, OPENTV_HOME: dir, OPENTV_TELEMETRY: '0',
+    OPENTV_PROJECTS_DIR: dir, OPENTV_PI_AGENT: '0' });
+  const server = await createServer({ projectsDir: dir, configPath: join(dir, 'config.json'),
+    enableWatcher: false, writeRuntimeState: false, templatesPath: join(dir, 'templates.json') });
+  fixture.trackStudio(server);
+  const { project, canvas } = await server.store.createProject({ name: 'Production fixture' });
+  await server.agentRuntime.createSession(project.id, { agentId: 'opentv-native', modelId: 'test', mode: 'auto' });
+  const provider = { id: 'local-minimax-h3', name: 'H3', enabled: true, kind: 'local-video' as const,
+    baseUrl: 'https://bridge.example.test', notes: 'engine=comfyui;ref2va=companion' };
+  await server.providers.upsertProvider(provider);
+  const models = await server.providers.listModels({ providerId: provider.id });
+  t.mock.method(server.providers, 'listModels', async () => models);
+  t.mock.method(server.providers, 'listProviders', async () => [provider]);
+  t.mock.method(server.providers, 'getAccountStatus', async () => ({ signedIn: false, mode: 'byok' }));
+  const { url } = await server.listen(0, '127.0.0.1');
+  const browser = await fixture.launchBrowser({ executablePath, args: ['--no-sandbox', '--disable-gpu'] });
+  const page = await browser.newPage();
+  await page.setViewport({ width: 1440, height: 900 });
+  page.setDefaultTimeout(7000);
+  await page.setRequestInterception(true);
+  page.on('request', request => {
+    const target = new URL(request.url());
+    if (target.origin !== url) return request.abort();
+    if (target.pathname === '/api/agents') return request.respond({ contentType: 'application/json', body: '{"agents":[]}' });
+    return request.continue();
+  });
+  await page.goto(url + '/projects/' + project.id + '/canvas/' + canvas.id + '?lang=zh-CN', { waitUntil: 'networkidle2' });
+  await page.waitForSelector('.otv-composer-settings-btn');
+  await page.click('.otv-composer-settings-btn');
+  await page.waitForSelector('.otv-production summary');
+  await page.click('.otv-production summary');
+  await page.waitForSelector('.otv-production input[type=checkbox]');
+  assert.match(await page.$eval('.otv-production', el => el.textContent), /bridge.example.test/);
+  assert.equal(server.agentRuntime.production.current(project.id), undefined);
+  await page.click('.otv-production input[type=checkbox]');
+  await page.click('.otv-production button');
+  await page.waitForSelector('.otv-production p:nth-of-type(2)');
+  assert.equal(server.agentRuntime.production.current(project.id)?.budgetUsd, 0);
+  await page.click('.otv-production button');
+  await page.waitForSelector('.otv-production input[type=checkbox]');
+  assert.equal(server.agentRuntime.production.current(project.id), undefined);
+  assert.equal(server.executor.listJobs(project.id).length, 0);
+  await page.setViewport({ width: 820, height: 760 });
+  await page.goto(url + '/?lang=en-US', { waitUntil: 'networkidle2' });
+  await page.waitForSelector('[data-testid="home-composer-settings-btn"]');
+  await page.click('[data-testid="home-composer-settings-btn"]');
+  await page.waitForSelector('.otv-production summary');
+  assert.match(await page.$eval('.otv-production summary', el => el.textContent), /Full-auto production/);
+  await page.click('.otv-production summary');
+  await page.waitForSelector('.otv-production input[type=checkbox]');
+  await page.click('.otv-production input[type=checkbox]');
+  await page.click('.otv-production button');
+  await page.waitForSelector('.otv-production p:nth-of-type(2)');
+  assert.equal(server.agentRuntime.production.current(project.id), undefined);
+});
