@@ -944,11 +944,8 @@ export async function createServer(
     const deleteFiles = c.req.query('deleteFiles') === 'true';
     watcher.unwatchProject(projectId);
     await store.deleteProject(projectId, { deleteFiles });
-    emitEvent({
-      type: 'project:updated',
-      projectId,
-      payload: { deleted: true },
-    });
+    agentRuntime.production.revoke(projectId);
+    emitEvent({ type: 'project:updated', projectId, payload: { deleted: true } });
     return c.json({ ok: true });
   });
 

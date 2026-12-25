@@ -107,6 +107,8 @@ export const zh = {
   production: {
     workflow: '工作模式', auto: '完整执行', plan: '仅做规划', 'canvas-only': '仅搭画布',
     "title": "全自动制作",
+    node: '执行单个节点', workflowRun: '执行工作流（含整张画布）', assembly: '允许本地合成',
+    frames: 'H3 · 文本或项目首尾帧',
     "scope": "仅限原生智能体，可在本项目执行单节点、整图和本地合成，服务重启后失效。H3 可将本项目图片、视频和音频发送至所选地址，主机费用另计。",
     "budget": "付费媒体上限（美元）",
     "enable": "授权全自动制作",

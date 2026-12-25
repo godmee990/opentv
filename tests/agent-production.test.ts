@@ -81,7 +81,7 @@ for (const tool of ['run_node', 'run_workflow']) {
     const [projectId, canvasId] = ids;
     const { targets } = await production.catalog(service);
     if (automatic) await production.status(service, projectId, {
-      budgetUsd: 0, targets: [targets.find(item => item.model === model)!.token],
+      operations: ['node', 'workflow'], budgetUsd: 0, targets: [targets.find(item => item.model === model)!.token],
     });
     const guard = new TurnGuard({ projectId, canvasId, revision: current.revision!, mode: 'auto',
       production: production.current(projectId), initialNodeIds: current.nodes.map(n => n.id),
@@ -128,10 +128,14 @@ test('batch reservation is atomic, project-bound and invalidated by account chan
   const { targets } = await production.catalog(service);
   assert.equal(targets.length, 1);
   assert.ok(!JSON.stringify(targets).includes('private-test-key'));
-  const choice = { targets: [targets[0].token], budgetUsd: 1 };
+  const choice = { operations: ['node' as const], targets: [targets[0].token], budgetUsd: 1 };
   await production.status(service, 'a', choice);
   const grant = production.current('a')!;
-  const reserve = (id = 'a') => production.reserve(service, id, 'c', [image], grant);
+  const reserve = (id = 'a') => production.reserve(service, id, 'c', [image], grant, 'node');
+  await assert.rejects(production.reserve(service, 'a', 'c', [image], grant, 'workflow'), /scope/);
+  await assert.rejects(production.reserve(service, 'a', 'c', [{ ...image, type: 'editor' }], grant, 'node'), /scope/);
+  await assert.rejects(production.reserve(service, 'a', 'c', [image], grant, 'node', new Map(), new Set([image.id])), /scope/);
+  assert.equal(production.summary('a').active?.reservedUsd, 0);
   await assert.rejects(reserve('b'), /changed/);
   const result = await Promise.allSettled([reserve(), reserve()]);
   const success = result.filter(r => r.status === 'fulfilled');
@@ -153,10 +157,12 @@ test('batch reservation is atomic, project-bound and invalidated by account chan
   });
   next.finish([]);
   await assert.rejects(reserve(), /uncertain/);
-  await assert.rejects(production.reserve(service, 'a', 'c', [{ ...image, id: 'other' }], grant), /budget/);
+  await assert.rejects(production.reserve(service, 'a', 'c', [{ ...image, id: 'other' }], grant, 'node'), /budget/);
   await assert.rejects(production.status(service, 'a', choice), /Revoke/);
   await production.status(service, 'a', null);
   await assert.rejects(next.check(), /changed/);
+  t.mock.method(service, 'getAgentSessionIdentity', async () => ({ owner: 'owner', login: 'changed' }));
+  await assert.rejects(production.status(service, 'a', choice));
   userId = 'two';
   await assert.rejects(production.status(service, 'a', choice));
 });
@@ -234,7 +240,7 @@ test('native continue runs a reviewed workflow through the H3 adapter once witho
   assert.equal(agentRuntime.production.summary(project.id).pause, 'approval');
   assert.equal(submissions, 0);
   assert.equal(await agentRuntime.approveAction(project.id, session.id, expiredId, 'approve'), null);
-  await agentRuntime.production.status(providers, project.id, { budgetUsd: 0, targets: [targets.find(t => t.model === model)!.token] });
+  await agentRuntime.production.status(providers, project.id, { operations: ['node', 'workflow'], budgetUsd: 0, targets: [targets.find(t => t.model === model)!.token] });
   manual = false;
   turns = 0;
   for (let i = 0; i < 3; i++) {

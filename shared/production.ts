@@ -6,7 +6,10 @@ export interface ProductionTarget {
   companion: boolean;
 }
 
+export type ProductionOperation = 'node' | 'workflow' | 'assembly';
+
 export interface ProductionChoice {
+  operations: ProductionOperation[];
   targets: string[];
   budgetUsd: number;
 }

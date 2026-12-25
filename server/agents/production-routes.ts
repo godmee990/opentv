@@ -15,6 +15,7 @@ export function productionRoutes(agentRuntime: AgentRuntime) {
   api.post('/projects/:id/agent/production', async c => {
     const id = c.req.param('id');
     await store.getProject(id);
+    if (!c.req.header('Origin')) return c.json({ error: 'Authorize in Studio.' }, 403);
     const choice = await c.req.json<import('../../shared/production.ts').ProductionChoice | null>();
     return c.json(await agentRuntime.production.status(providers, id, choice));
   });

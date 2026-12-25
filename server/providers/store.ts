@@ -2912,6 +2912,8 @@ export class ProviderService {
     currentGeneration()?.resolved(model.id, provider.id, provider.kind);
     await activeCharge.getStore()?.production?.dispatch(model, provider, {
       duration: req.duration, resolution: req.resolution,
+      framesOnly: Boolean(req.image && !req.video && !req.audio && !hasReferenceMedia(req.references) &&
+        req.referenceImages?.every(ref => ref === req.image || ref === req.lastImage) !== false),
       hasInputs: Boolean(req.image || req.lastImage || req.referenceImages?.length || req.video || req.audio || hasReferenceMedia(req.references)),
     });
     if (req.videoReview && ((provider.kind !== 'openai-compatible' && provider.kind !== 'runway') || req.providerId !== provider.id || req.model !== model.id)) {

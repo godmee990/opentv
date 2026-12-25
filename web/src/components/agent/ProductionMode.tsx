@@ -55,6 +55,7 @@ function ProductionMode({ settings, enabled }: { settings: Settings; enabled: bo
   const { status, projectId, save } = settings;
   const [catalog, setCatalog] = useState<ProductionStatus>();
   const [selected, select] = useState<string[]>([]);
+  const [operations, allow] = useState<ProductionChoice['operations']>([]);
   const [budget, setBudget] = useState('0');
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -66,6 +67,7 @@ function ProductionMode({ settings, enabled }: { settings: Settings; enabled: bo
       if (!choice && !catalog) setCatalog(await api.production(projectId, true));
       setError(false);
       select([]);
+      allow([]);
       setBudget('0');
     } catch {
       setError(true);
@@ -84,6 +86,7 @@ function ProductionMode({ settings, enabled }: { settings: Settings; enabled: bo
       {!enabled && <p>{copy.mode}</p>}
       {error && <p role="alert">{copy.error}</p>}
       {active ? <>
+        <p>{active.operations.map(op => copy[op === 'workflow' ? 'workflowRun' : op]).join(' · ')}</p>
         {status.targets.filter(item => active.targets.includes(item.token)).map(item =>
           <p key={item.token}>{item.provider} · {item.model}<br />{item.endpoint}</p>)}
         <Button type="button" variant="secondary" disabled={busy} onClick={() => void submit(null)}>{copy.revoke}</Button>
@@ -94,14 +97,20 @@ function ProductionMode({ settings, enabled }: { settings: Settings; enabled: bo
           <label key={item.token}>
             <input type="checkbox" checked={selected.includes(item.token)} onChange={event =>
               select(event.target.checked ? [...selected, item.token] : selected.filter(token => token !== item.token))} />
-            {item.provider} · {item.model}<br />{item.endpoint}<br />{item.companion ? copy.h3 : item.model.startsWith('local/') ? '' : copy.paid}
+            {item.provider} · {item.model}<br />{item.endpoint}<br />{item.companion ? copy.h3 : item.model === 'local/minimax-h3-fl2va' ? copy.frames : copy.paid}
           </label>
         ))}
+        {(['node', 'workflowRun', 'assembly'] as const).map(key => {
+          const op = key === 'workflowRun' ? 'workflow' : key;
+          return <label key={op}><input type="checkbox" data-operation={op} checked={operations.includes(op)}
+            onChange={event => allow(event.target.checked ? [...operations, op] : operations.filter(value => value !== op))} />
+            {copy[key]}</label>;
+        })}
         <label>{copy.budget}
           <input type="number" min="0" max="1000000" step="0.01" value={budget} onChange={e => setBudget(e.target.value)} />
         </label>
-        <Button type="button" variant="secondary" disabled={busy || !selected.length || !budget || Number(budget) < 0}
-          onClick={() => void submit({ targets: selected, budgetUsd: Number(budget) })}>{copy.enable}</Button>
+        <Button type="button" variant="secondary" disabled={busy || !selected.length || !operations.some(op => op !== 'assembly') || !budget || Number(budget) < 0}
+          onClick={() => void submit({ operations, targets: selected, budgetUsd: Number(budget) })}>{copy.enable}</Button>
       </>}
     </details>
   );

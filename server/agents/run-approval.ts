@@ -8,7 +8,7 @@ import type { Production } from './production.ts';
 import { storyboardNode, storyboardPlan } from '../../shared/storyboard-plan.ts';
 import { parseWorkflowScope } from '../../shared/workflow-scope.ts';
 import type { CanvasDocument } from '../../shared/types.ts';
-import { NodeValidationError } from '../../shared/node-validation.ts';
+import { collectConsumedNodeMediaRefs, NodeValidationError } from '../../shared/node-validation.ts';
 import { singleProjectInputs } from '../projects/source-access.ts';
 import type { ProjectStore } from '../projects/store.ts';
 import type { ProviderService } from '../providers/store.ts';
@@ -39,6 +39,7 @@ export async function agentReview(store: ProjectStore, service: ProviderService,
     const original = canvas.nodes.find(n => n.id === row.id)!;
     const node = storyboardNode(canvas, original);
     const bound = bindExecutionProvider(node, { requiredProviderIds }).node;
+    if (production && node.type === 'text' && !node.data.model && (node.data.prompt?.trim() || node.data.outputText)) continue;
     if (production && node.data.scriptShots?.length && (node.type === 'director' || node.type === 'script')) continue;
     if (row.state === 'reuse' || (production && node.data.status === 'completed' && !node.data.stale &&
         (node.type === 'editor' || node.type === 'audio' || node.data.outputText))) continue;
@@ -64,8 +65,20 @@ export async function checkedRun(store: ProjectStore, service: ProviderService, 
     const plan = storyboardPlan(canvas, node);
     if (plan?.local && plan.segments.length > 1) segments.set(node.id, plan.segments.length);
   }
+  const project = await store.getProject(projectId);
+  const mediaInputs = new Set<string>();
+  if (guard.binding.production) {
+    const planned = new Set(current.nodes.map(node => node.id));
+    for (const node of current.nodes) {
+      if (collectConsumedNodeMediaRefs(canvas, node, { entities: project.entities }).length ||
+          canvas.edges.some(e => e.target === node.id && planned.has(e.source) &&
+            canvas.nodes.some(n => n.id === e.source && ['image', 'video', 'audio', 'editor'].includes(n.type)))) {
+        mediaInputs.add(node.id);
+      }
+    }
+  }
   const referenceReviews = current.description ? confirmRun(current.review,
-    { signature: prior.signature, selections: {} }, canvas, current.models, await store.getProject(projectId)).referenceReviews : undefined;
+    { signature: prior.signature, selections: {} }, canvas, current.models, project).referenceReviews : undefined;
   const verifyInputs = async (live: CanvasDocument, node: CanvasNode) => {
     const expected = current.fingerprints.get(node.id);
     if (!expected) return;
@@ -73,7 +86,7 @@ export async function checkedRun(store: ProjectStore, service: ProviderService, 
       singleProjectInputs(projectId), undefined, reviewModel(node, current.models));
     if (fingerprint(actual) !== expected) throw new NodeValidationError('References changed. Review the generated inputs before continuing.');
   };
-  return { referenceReviews, nodes: current.nodes, segments, verifyInputs };
+  return { referenceReviews, nodes: current.nodes, segments, mediaInputs, verifyInputs };
 }
 
 export async function authorizeRun(store: ProjectStore, service: ProviderService, production: Production,
@@ -106,9 +119,9 @@ export async function authorizeRun(store: ProjectStore, service: ProviderService
       if (actual.overrides && Object.keys(actual.overrides).length || actual.autoCreateWorkflow) {
         throw new NodeValidationError('Review the node settings again.');
       }
-      const { nodes, referenceReviews, segments, verifyInputs } = await checkedRun(store, service, guard, tool, actual, review);
+      const { nodes, referenceReviews, segments, mediaInputs, verifyInputs } = await checkedRun(store, service, guard, tool, actual, review);
       if (grant && nodes.length) approved.production = await production.reserve(
-        service, projectId, original.id, nodes, grant, segments);
+        service, projectId, original.id, nodes, grant, tool === 'opentv_run_node' ? 'node' : 'workflow', segments, mediaInputs);
       return { referenceReviews, nodeIds: nodes.map(n => n.id), verifyInputs };
     };
     return approved;

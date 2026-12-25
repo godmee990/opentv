@@ -107,6 +107,8 @@ export const en = {
   production: {
     workflow: 'Workflow mode', auto: 'Full', plan: 'Plan only', 'canvas-only': 'Canvas only',
     "title": "Full-auto production",
+    node: 'Run individual nodes', workflowRun: 'Run workflows, including the whole canvas', assembly: 'Allow local assembly',
+    frames: 'H3 · text or project frames',
     "scope": "Native Agent only. Run nodes, whole workflows and local assembly in this project until the server restarts. H3 may send project images, video and audio to the selected endpoint. Hosting costs are separate.",
     "budget": "Paid media limit (USD)",
     "enable": "Authorize production",

@@ -6,9 +6,14 @@ import { usesRef2vaCompanion } from '../providers/local-ref2va.ts';
 import type { ProviderService } from '../providers/store.ts';
 import { activeCharge, chargeScope } from './charge.ts';
 
+async function accountBinding(service: ProviderService) {
+  const identity = await service.getAgentSessionIdentity();
+  return JSON.stringify([identity?.owner, identity?.login, chargeScope(await service.getAccountStatus(true))]);
+}
+
 type Grant = NonNullable<ProductionStatus['active']> & { account: string; routes: ProductionTarget[] };
 type Pause = NonNullable<ProductionStatus['pause']>;
-type Dispatch = { duration?: number; resolution?: string; count?: number; hasInputs?: boolean };
+type Dispatch = { duration?: number; resolution?: string; count?: number; hasInputs?: boolean; framesOnly?: boolean };
 const secret = randomBytes(32);
 
 function target(model: ModelDescriptor, provider: ProviderConfig, account: string): ProductionTarget | undefined {
@@ -39,6 +44,13 @@ export class Production {
   clear() {
     for (const id of this.grants.keys()) this.pause(id, 'changed');
     this.grants.clear();
+    this.revisions.clear();
+  }
+
+  revoke(id: string) {
+    this.revisions.set(id, (this.revisions.get(id) ?? 0) + 1);
+    this.grants.delete(id);
+    this.pauses.delete(id);
   }
 
   approved(id: string) {
@@ -53,7 +65,7 @@ export class Production {
   }
 
   async catalog(service: ProviderService) {
-    const account = chargeScope(await service.getAccountStatus(true));
+    const account = await accountBinding(service);
     const providers = await service.listProviders();
     const models = await service.listModels({ refresh: true });
     const targets: ProductionTarget[] = [];
@@ -69,24 +81,27 @@ export class Production {
   }
 
   async status(service: ProviderService, id: string, choice?: ProductionChoice | null): Promise<ProductionStatus> {
-    const revision = this.revisions.get(id) ?? 0;
-    if (choice !== undefined) this.revisions.set(id, revision + 1);
     if (choice === null) {
-      this.grants.delete(id);
-      this.pauses.delete(id);
+      this.revoke(id);
       return { targets: [] };
     }
+    const revision = this.revisions.get(id) ?? 0;
+    if (choice !== undefined) this.revisions.set(id, revision + 1);
     const prior = this.grants.get(id);
     const { account, targets } = await this.catalog(service);
     if (prior !== this.grants.get(id) || choice && this.revisions.get(id) !== revision + 1) throw new Error('Production authorization changed.');
     if (choice !== undefined) {
       if (prior) throw new Error('Revoke the active production grant before replacing it.');
-      const { budgetUsd, targets: tokens } = choice;
+      const { budgetUsd, targets: tokens, operations } = choice;
+      if (!Array.isArray(operations) || !operations.some(op => op === 'node' || op === 'workflow') ||
+          !operations.every(op => ['node', 'workflow', 'assembly'].includes(op))) {
+        throw new Error('Select the permitted production operations.');
+      }
       if (!Number.isFinite(budgetUsd) || budgetUsd < 0 || budgetUsd > 1_000_000 ||
           !Array.isArray(tokens) || !tokens.length || !tokens.every(t => targets.some(item => item.token === t))) {
         throw new Error('Review the production destinations and budget again.');
       }
-      this.grants.set(id, { account, budgetUsd, targets: [...tokens], routes: targets.filter(t => tokens.includes(t.token)), reservedUsd: 0 });
+      this.grants.set(id, { account, operations: [...operations], budgetUsd, targets: [...tokens], routes: targets.filter(t => tokens.includes(t.token)), reservedUsd: 0 });
       this.pauses.delete(id);
     }
     const grant = this.grants.get(id);
@@ -103,13 +118,18 @@ export class Production {
 
   private publicGrant(id: string) {
     const grant = this.grants.get(id);
-    if (grant) return { targets: grant.targets, budgetUsd: grant.budgetUsd, reservedUsd: grant.reservedUsd };
+    if (grant) return { operations: grant.operations, targets: grant.targets, budgetUsd: grant.budgetUsd, reservedUsd: grant.reservedUsd };
   }
 
   async reserve(service: ProviderService, id: string, canvas: string, nodes: CanvasNode[], grant: Grant,
-    segments = new Map<string, number>()) {
+    operation: 'node' | 'workflow', segments = new Map<string, number>(), mediaInputs = new Set<string>()) {
     const { account, targets, models } = await this.catalog(service);
-    if (!grant || grant !== this.grants.get(id) || account !== grant.account) this.stop(id, 'changed');
+    if (!grant || grant !== this.grants.get(id)) this.stop(id, 'changed');
+    if (account !== grant.account || grant.targets.some(token => !targets.some(t => t.token === token))) {
+      this.revoke(id);
+      this.stop(id, 'changed');
+    }
+    if (!grant.operations.includes(operation)) this.stop(id, 'scope');
     if (this.running.has(id)) this.stop(id, 'busy');
     const allocations: { key: string; route: ProductionTarget; cost: number; remaining: number }[] = [];
     let total = 0;
@@ -118,10 +138,16 @@ export class Production {
       const d = node.data;
       if (this.uncertain.has(key) || d.status === 'running' || d.status === 'queued' || d.batchWarning ||
           d.status === 'completed' && !d.stale) this.stop(id, 'uncertain');
-      if (node.type === 'editor') continue;
+      if (node.type === 'editor') {
+        if (!grant.operations.includes('assembly')) this.stop(id, 'scope');
+        continue;
+      }
       const route = targets.find(t => t.provider === d.providerId && t.model === d.model && grant.targets.includes(t.token));
       const model = models.find(m => m.id === d.model && m.providerId === d.providerId && m.modality === node.type);
       if (!route || !model || d.referenceLinks?.length || d.mode === 'upscale') this.stop(id, 'scope');
+      if (model.providerKind !== 'local-video' && (mediaInputs.has(node.id) || d.inputAssets?.length || d.imageMask)) {
+        this.stop(id, 'scope');
+      }
       const batches = d.batchCount ?? 1;
       const count = Number(d.count ?? 1);
       if (!Number.isSafeInteger(batches) || batches < 1 || batches > 4 || !Number.isSafeInteger(count) || count < 1) this.stop(id, 'budget');
@@ -139,8 +165,11 @@ export class Production {
     this.pauses.delete(id);
     let closed = false;
     const check = async () => {
-      const current = chargeScope(await service.getAccountStatus());
-      if (closed || grant !== this.grants.get(id) || account !== current) this.stop(id, 'changed');
+      const current = await accountBinding(service);
+      if (closed || grant !== this.grants.get(id) || account !== current) {
+        if (grant === this.grants.get(id) && account !== current) this.revoke(id);
+        this.stop(id, 'changed');
+      }
     };
     return {
       check,
@@ -150,7 +179,8 @@ export class Production {
         const nodeId = activeCharge.getStore()?.nodeId;
         const key = JSON.stringify([id, canvas, nodeId]);
         const part = allocations.find(a => a.key === key && a.remaining && a.route.token === actual?.token);
-        if (!part || request.hasInputs && !part.route.companion) this.stop(id, 'scope');
+        if (!part || request.hasInputs && !part.route.companion &&
+            !(model.providerKind === 'local-video' && model.id === 'local/minimax-h3-fl2va' && request.framesOnly)) this.stop(id, 'scope');
         const cost = model.providerKind === 'local-video' ? 0 : quoteModelGenerationCostUsd(model, {
           durationSec: request.duration, resolution: request.resolution, count: request.count,
         });

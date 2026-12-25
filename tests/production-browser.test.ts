@@ -48,9 +48,11 @@ test('native project settings show the reviewed H3 scope and revoke it without s
   assert.match(await page.$eval('.otv-production', el => el.textContent), /bridge.example.test/);
   assert.equal(server.agentRuntime.production.current(project.id), undefined);
   await page.click('.otv-production input[type=checkbox]');
+  await page.click('.otv-production [data-operation=node]');
   await page.click('.otv-production button');
   await page.waitForSelector('.otv-production p:nth-of-type(2)');
   assert.equal(server.agentRuntime.production.current(project.id)?.budgetUsd, 0);
+  assert.deepEqual(server.agentRuntime.production.current(project.id)?.operations, ['node']);
   await page.click('.otv-production button');
   await page.waitForSelector('.otv-production input[type=checkbox]');
   assert.equal(server.agentRuntime.production.current(project.id), undefined);
@@ -64,6 +66,7 @@ test('native project settings show the reviewed H3 scope and revoke it without s
   await page.click('.otv-production summary');
   await page.waitForSelector('.otv-production input[type=checkbox]');
   await page.click('.otv-production input[type=checkbox]');
+  await page.click('.otv-production [data-operation=node]');
   await page.click('.otv-production button');
   await page.waitForSelector('.otv-production p:nth-of-type(2)');
   assert.equal(server.agentRuntime.production.current(project.id), undefined);
