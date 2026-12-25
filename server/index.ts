@@ -822,7 +822,8 @@ export async function createServer(
   api.get('/projects/:id', async (c) => {
     const project = await store.getProject(c.req.param('id'));
     await store.readAssetIndex(project.rootDir);
-    const canvases = await store.readCanvases(project, c.req.query('includeAllCanvases') === '1');
+    const saved = await store.readCanvases(project, c.req.query('includeAllCanvases') === '1');
+    const canvases = await Promise.all(saved.map(canvas => executor.reconcileCanvasExecutionState(canvas, true)));
     const activeCanvas = canvases.find(cv => cv.id === project.activeCanvasId) ?? canvases[0];
     return c.json({ project: clientProject(project), canvases, activeCanvas, draftScope: await startupDraftScope(c) }, 200, { 'Cache-Control': 'no-store' });
   });

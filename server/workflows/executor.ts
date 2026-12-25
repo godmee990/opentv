@@ -732,6 +732,10 @@ export class WorkflowExecutor {
             errorCode: prev.data.errorCode,
             lastJobId: prev.data.lastJobId,
             ...(prev.data.outputAssets !== undefined ? { outputAssets: prev.data.outputAssets } : {}),
+            ...((prev.type === 'script' || prev.type === 'director') && {
+              scriptShots: prev.data.scriptShots, scriptDurationSec: prev.data.scriptDurationSec,
+              scriptDecision: prev.data.scriptDecision, decisionKey: prev.data.decisionKey,
+            }),
             ...(prev.data.outputText !== undefined ? { outputText: prev.data.outputText } : {}),
             ...(prev.data.takeHistory !== undefined ? { takeHistory: prev.data.takeHistory } : {}),
             ...(prev.data.activeTakeIndex !== undefined ? { activeTakeIndex: prev.data.activeTakeIndex } : {}),
@@ -744,10 +748,11 @@ export class WorkflowExecutor {
     });
   }
 
-  async reconcileCanvasExecutionState(canvas: CanvasDocument): Promise<CanvasDocument> {
+  async reconcileCanvasExecutionState(canvas: CanvasDocument, writersOnly = false): Promise<CanvasDocument> {
     const stuckIds = canvas.nodes
       .filter(
         (n) =>
+          (!writersOnly || n.type === 'script' || n.type === 'director') &&
           (n.data.status === 'running' || n.data.status === 'queued') &&
           !this.isNodeRunning(canvas.projectId, canvas.id, n.id),
       )
@@ -774,8 +779,19 @@ export class WorkflowExecutor {
               ) {
                 return n;
               }
+              const writer = n.type === 'script' || n.type === 'director';
+              if (writer || writersOnly) {
+                const original = canvas.nodes.find(node => node.id === n.id);
+                if (!writer || original?.type !== n.type || original.data.lastJobId !== n.data.lastJobId) return n;
+              }
+              const job = n.data.lastJobId ? this.jobs.get(n.data.lastJobId) : undefined;
+              const lastJob = job?.projectId === latest.projectId && job.canvasId === latest.id && job.nodeId === n.id ? job : undefined;
+              if (lastJob?.status === 'running' || lastJob?.status === 'queued') return n;
               repairedIds.push(n.id);
-              const lastJob = n.data.lastJobId ? this.jobs.get(n.data.lastJobId) : undefined;
+              if (writer && !lastJob && n.data.lastJobId) {
+                return { ...n, data: { ...n.data, status: 'error' as const, errorCode: undefined,
+                  errorMessage: 'Storyboard writing was interrupted. Check saved shots before retrying.' } };
+              }
               if (lastJob?.status === 'error') {
                 return {
                   ...n,
@@ -2461,46 +2477,10 @@ export class WorkflowExecutor {
         } else {
           updatePatch.outputText = combinedPrompt;
         }
-      } else if (effectiveNode.type === 'script') {
-        if (effectiveNode.data.scriptShots?.length && modeLower === 'manual') {
-          updatePatch.outputText = effectiveNode.data.outputText || combinedPrompt;
-        } else {
-          const { treatment } = resolveTreatment(canvas, effectiveNode);
-          const writing = await storyboardWriting(this.providers, treatment,
-            combinedPrompt, upstream.referenceImagePaths.length, controller.signal);
-          dispatched = !this.providers.checksDispatch;
-          const parsed = await diagnoseStoryboard(this.diagnosticDirectory, {
-            jobId, projectId: project.id, canvasId: canvas.id, nodeId, treatment, route: writing.route,
-          }, async () => {
-            const res = await this.providers.generateText(storyboardRequest({
-              beforeDispatch,
-              ...(writing.route === 'sensitive' ? resolveSensitiveWriter(effectiveNode.data.sensitiveWriter) : {
-                model: effectiveNode.data.model?.trim() || undefined, providerId: effectiveNode.data.providerId,
-              }),
-              conversationKey: options.conversationKey,
-              prompt: `请把以下故事或创意按要求的镜数和时长拆解为分镜 JSON（未指定时建议 3-5 镜）：\n\n${combinedPrompt}` +
-                (writing.route === 'sensitive' ? '' : '\n\n严格返回 JSON 格式：{"title":"剧名","totalDurationSec":2,"shots":[{"index":1,"title":"镜头标题","scene":"中文场景描述","camera":"运镜","visualPrompt":"detailed English visual prompt for keyframe image generation","motionPrompt":"camera and subject motion prompt for I2V","dialogue":"中文台词","durationSec":2}]}'),
-              systemPrompt: '你是专业短剧与漫剧分镜编剧。只输出合法 JSON，不要多余解释。' + writing.guidance,
-              responseFormatJson: true, signal: controller.signal,
-            }));
-            usedModel = res.model;
-            usedProviderId = res.providerId ?? usedProviderId;
-            costUsd = res.costUsd ?? computeEstimatedCostUsd(res.model);
-            trace.move('save');
-            return parseShotsFromLlm(res.text, shotName, combinedPrompt, res.finishReason, writing.route === 'sensitive');
-          });
-          updatePatch.scriptDurationSec = parsed.totalDurationSec;
-          updatePatch.scriptDecision = writing.route;
-          updatePatch.decisionKey = treatment === 'auto' ? decisionKey(canvas, effectiveNode) : 'manual';
-          updatePatch.scriptShots = preserveShotNodeBindings(effectiveNode.data.scriptShots, parsed.shots, canvas.nodes);
-          updatePatch.outputText = parsed.shots
-            .map(
-              (s) =>
-                `Shot ${s.index} [${s.title}] (${s.durationSec}s): ${s.storyEvent || s.scene}${s.dialogue ? ` | 台词: "${s.dialogue}"` : ''}`,
-            )
-            .join('\n');
-        }
-      } else if (effectiveNode.type === 'director') {
+      } else if (effectiveNode.type === 'script' && effectiveNode.data.scriptShots?.length && modeLower === 'manual') {
+        updatePatch.outputText = effectiveNode.data.outputText || combinedPrompt;
+      } else if (effectiveNode.type === 'script' || effectiveNode.type === 'director') {
+        const director = effectiveNode.type === 'director';
         const parentIds = new Set(canvas.edges.filter(e => e.target === effectiveNode.id).map(e => e.source));
         const upstreamRefNodes = canvas.nodes.filter(n => parentIds.has(n.id) && (n.type === 'image' || n.type === 'stage3d') &&
           (n.data.outputAssets?.some(a => a.kind === 'image') || n.data.inputAssets?.some(a => a.kind === 'image')));
@@ -2511,29 +2491,44 @@ export class WorkflowExecutor {
             : '';
 
         const { treatment } = resolveTreatment(canvas, effectiveNode);
-        const writing = await storyboardWriting(this.providers, treatment, combinedPrompt, upstream.referenceImagePaths.length, controller.signal);
-        dispatched = !this.providers.checksDispatch;
-        const parsed = await diagnoseStoryboard(this.diagnosticDirectory, {
-          jobId, projectId: project.id, canvasId: canvas.id, nodeId, treatment, route: writing.route,
-        }, async () => {
+        const { parsed, route } = await diagnoseStoryboard(this.diagnosticDirectory, {
+          jobId, projectId: project.id, canvasId: canvas.id, nodeId, treatment, route: 'pending',
+        }, async signal => {
+          const writing = await storyboardWriting(this.providers, treatment, combinedPrompt,
+            upstream.referenceImagePaths.length, signal, effectiveNode.data.prompt?.trim() || combinedPrompt);
+          const sensitive = writing.route === 'sensitive';
+          dispatched = !this.providers.checksDispatch;
           const res = await this.providers.generateText(storyboardRequest({
-            beforeDispatch, conversationKey: options.conversationKey,
-            ...(writing.route === 'sensitive' ? resolveSensitiveWriter(effectiveNode.data.sensitiveWriter) : { model: effectiveNode.data.model, providerId: effectiveNode.data.providerId }),
-            prompt: combinedPrompt + refNote,
-            systemPrompt: 'Direct a compact storyboard. Default to Chinese unless requested otherwise.' +
-              (writing.route === 'sensitive' ? '' : ' Return JSON with title, totalDurationSec, shots containing index, title, scene, camera, visualPrompt, motionPrompt, dialogue and durationSec.') + writing.guidance,
-            responseFormatJson: true, signal: controller.signal,
+            beforeDispatch: async () => {
+              signal.throwIfAborted();
+              await beforeDispatch();
+              signal.throwIfAborted();
+            },
+            conversationKey: options.conversationKey,
+            ...(sensitive ? resolveSensitiveWriter(effectiveNode.data.sensitiveWriter) : {
+              model: director ? effectiveNode.data.model : effectiveNode.data.model?.trim() || undefined,
+              providerId: effectiveNode.data.providerId,
+            }),
+            prompt: director ? combinedPrompt + refNote : `请把以下故事或创意按要求的镜数和时长拆解为分镜 JSON（未指定时建议 3-5 镜）：\n\n${combinedPrompt}` +
+                (sensitive ? '' : '\n\n严格返回 JSON 格式：{"title":"剧名","totalDurationSec":2,"shots":[{"index":1,"title":"镜头标题","scene":"中文场景描述","camera":"运镜","visualPrompt":"detailed English visual prompt for keyframe image generation","motionPrompt":"camera and subject motion prompt for I2V","dialogue":"中文台词","durationSec":2}]}'),
+            systemPrompt: director ? 'Direct a compact storyboard. Default to Chinese unless requested otherwise.' +
+              (sensitive ? '' : ' Return JSON with title, totalDurationSec, shots containing index, title, scene, camera, visualPrompt, motionPrompt, dialogue and durationSec.') + writing.guidance
+              : '你是专业短剧与漫剧分镜编剧。只输出合法 JSON，不要多余解释。' + writing.guidance,
+            responseFormatJson: true, signal,
           }));
+          signal.throwIfAborted();
           usedModel = res.model;
           usedProviderId = res.providerId ?? usedProviderId;
           costUsd = res.costUsd ?? computeEstimatedCostUsd(res.model);
           trace.move('save');
-          return parseShotsFromLlm(res.text, shotName, combinedPrompt, res.finishReason, writing.route === 'sensitive');
-        });
+          const parsed = parseShotsFromLlm(res.text, shotName, writing.source, res.finishReason, sensitive);
+          return { parsed, route: writing.route };
+        }, controller.signal);
+        controller.signal.throwIfAborted();
         updatePatch.scriptDurationSec = parsed.totalDurationSec;
-        updatePatch.scriptDecision = writing.route;
+        updatePatch.scriptDecision = route;
         updatePatch.decisionKey = treatment === 'auto' ? decisionKey(canvas, effectiveNode) : 'manual';
-        const shouldAutoWire = (options.autoCreateWorkflow ?? effectiveNode.data.autoCreateWorkflow ?? true) &&
+        const shouldAutoWire = director && (options.autoCreateWorkflow ?? effectiveNode.data.autoCreateWorkflow ?? true) &&
           !canvas.edges.some(e => e.source === nodeId && canvas.nodes.some(n => n.id === e.target && n.type === 'video'));
         updatePatch.scriptShots =
           shouldAutoWire && !options.authorizedNodeIds
@@ -2544,14 +2539,15 @@ export class WorkflowExecutor {
                 canvas.nodes,
               );
         updatePatch.outputText = parsed.shots
-          .map((s) => `Shot ${s.index}: ${s.title} — ${s.storyEvent || s.scene}`)
+          .map(s => director ? `Shot ${s.index}: ${s.title} — ${s.storyEvent || s.scene}`
+            : `Shot ${s.index} [${s.title}] (${s.durationSec}s): ${s.storyEvent || s.scene}${s.dialogue && !s.storyEvent?.includes(s.dialogue) ? ` | 台词: "${s.dialogue}"` : ''}`)
           .join('\n');
 
         if (shouldAutoWire && !options.authorizedNodeIds) {
           canvas = await this.autoWireDirectorShots(
             project.id,
             canvas.id,
-            writing.route === 'sensitive' ? { ...effectiveNode, data: { ...effectiveNode.data, storyboardMode: effectiveNode.data.storyboardMode ?? 'whole' } } : effectiveNode,
+            route === 'sensitive' ? { ...effectiveNode, data: { ...effectiveNode.data, storyboardMode: effectiveNode.data.storyboardMode ?? 'whole' } } : effectiveNode,
             parsed.shots,
             upstreamRefImageNodeIds,
             revision,

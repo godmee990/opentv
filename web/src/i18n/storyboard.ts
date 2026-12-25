@@ -1,6 +1,30 @@
 import type { Locale } from './locale.ts';
 
 const messages: Record<string, Record<Locale, string>> = {
+  'Storyboard writing timed out. Check the provider and try again.': {
+    'zh-CN': '分镜写作超时，原有分镜已保留。请检查模型服务后重试。',
+    'en-US': 'Storyboard writing timed out. Check the provider and try again.',
+    'ja-JP': '絵コンテ作成がタイムアウトしました。接続を確認してください。',
+    'ko-KR': '스토리보드 작성 시간이 초과되었습니다. 연결을 확인하세요.',
+  },
+  'Storyboard writing was interrupted. Check saved shots before retrying.': {
+    'zh-CN': '分镜写作已中断。请检查已保存的分镜后再重试。',
+    'en-US': 'Storyboard writing was interrupted. Check saved shots before retrying.',
+    'ja-JP': '絵コンテ作成が中断しました。保存済みの内容を確認してください。',
+    'ko-KR': '스토리보드 작성이 중단되었습니다. 저장된 장면을 확인하세요.',
+  },
+  'Check the numbered scene headings and durations.': {
+    'zh-CN': '请从场景 1 开始连续编号，每段写明 1 至 15 秒的整数时长和正文，并核对总时长。',
+    'en-US': 'Number scenes from 1 and check each passage, duration (1–15 seconds) and total.',
+    'ja-JP': 'シーン番号、本文、秒数と合計を確認してください。',
+    'ko-KR': '장면 번호, 본문, 시간 및 총 길이를 확인하세요.',
+  },
+  'Check sourceIndex and original text in shot #.': {
+    'zh-CN': '第 # 镜的原文编号或内容不符，请检查 sourceIndex 或将原文导入为新脚本。',
+    'en-US': 'Check sourceIndex and original text in shot # or import the source as a new script.',
+    'ja-JP': 'カット # の sourceIndex と原文を確認してください。',
+    'ko-KR': '#번 장면의 sourceIndex와 원문을 확인하세요.',
+  },
   'The writer could not confirm the original plot and dialogue. The previous story was kept.': {
     'zh-CN': '编剧未能确认原剧情和台词已保留。原有内容未被替换。',
     'en-US': 'The writer could not confirm the original plot and dialogue. The previous story was kept.',

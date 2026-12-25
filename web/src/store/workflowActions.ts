@@ -332,6 +332,9 @@ export async function runNode(
       get().pushToast(workspaceError ?? msg, 'warning');
       return;
     }
+    if (err instanceof ApiError && err.status === 404 && (targetNode?.type === 'script' || targetNode?.type === 'director')) {
+      refreshRemoteCanvas(activeProjectId, activeCanvasId);
+    }
     if (err instanceof ApiError && err.status === 409) {
       refreshRemoteCanvas(activeProjectId, activeCanvasId, true);
       get().pushToast(msg, 'warning');

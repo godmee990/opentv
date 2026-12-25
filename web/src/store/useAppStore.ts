@@ -4760,13 +4760,8 @@ function createAppStore(
       if (!state.activeProjectId) return;
       void state.loadSessions(state.activeProjectId);
       const projectId = state.activeProjectId;
-      const previous = new Set(state.jobs.filter(job => job.projectId === projectId));
-      void api.listJobs(projectId).then(jobs => {
-        if (get().activeProjectId !== projectId) return;
-        const ids = new Set(jobs.map(job => job.id));
-        set(current => ({ jobs: current.jobs.filter(job => !previous.has(job) || ids.has(job.id)) }));
-        for (const job of jobs.reverse()) updateJob(job);
-      }).catch(() => {});
+      void import('./workflowJobs').then(({ reconnectJobs }) => reconnectJobs(workflowContext, projectId))
+        .catch(() => console.warn('Could not refresh job status after reconnecting.'));
       return;
     }
     if (event.type === 'project:updated') {
