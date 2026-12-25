@@ -11,12 +11,14 @@ export const previousModules = {
   'web/dist/assets/media-refs-aNk89gor.js': 'cef07bc5eb61d60454fc32bd515b47971674c1ed992440b7102683d6b7905479',
 };
 export const labRevision = '3edabeaa47cd04b3de33ad75fee0efab7a6fe48f';
-export const integrationBase = 'ed537a91f475c3abc4f1d950392cbc9f76587eb2';
-export const targetTree = '1276e64d0e4e95191f2200056b47860127b0df9e2eb2f5080c9eba00e8ffa8b1';
-export const originalFiles = 'aabdc912174c4ade29c456cc79ff7912b76a42d16555a2b79f1a9d4121fed203';
-export const productionServer = '01295e191d3a7130214a5b31b1676bc7f1373c63d92a3180b4b723847a863fd0';
+export const integrationBase = 'aae68d292a4ad7f5c62f4757c62b44190ef34b50';
+export const targetTree = 'db4f1fd448543e2c7069adb4e97bb7c2ec943bb289b2d8814d955908ccb56e8c';
+export const originalFiles = 'dd0714f8629e3084a4239ebfead60f2cee6ebf6cdf198cbdea8f33f00b3ab117';
+export const recoveryServer = '01295e191d3a7130214a5b31b1676bc7f1373c63d92a3180b4b723847a863fd0';
+export const productionServer = 'd7c279b4174250bf3d7877ae3ef0826994809513c44f1cba73cd546542173f4c';
 export const historyServer = 'c9aec1ecbc6acf2ea3caaad10ce0b654554dd568f668af1545525bb55da54463';
-export const productionWeb = '3a101a830c574ad118591512f23181691df4f22e26cb4c9cfd0e910506732aeb';
+export const recoveryWeb = '3a101a830c574ad118591512f23181691df4f22e26cb4c9cfd0e910506732aeb';
+export const productionWeb = 'def67f7d8e9f8801021e06b4433df139734b288dcf7e942cac9b2b07d43aa702';
 export const historyWeb = '8a48ef1350bfddeefc901f33d32a5010521cd610f155338837c203cc812272eb';
 export const storyboardServer = '7f3ffd1e5618505baf06620fe6c3272081cd67ae300bea0081b9fbbf9609d73a';
 export const storyboardWeb = '3d0b830624dfe690fd52b1bc0b0fe1c629faf878421d5d2aa7b133bbfe1cf476';
@@ -31,10 +33,15 @@ export const storyboardModules = {
   'chunks/chunk-V4VFP547.mjs': '0e86cdec3bacf69c65dc26bc99b3edb3d7ba5ceb5b67ea5d3f7f6c3a1c91afde',
   'web/dist/assets/media-refs-BX6mP_X6.js': '1cb4b7914b3e629983703b9645ea7b0885a7361d60d24846c5f169e0f3815123'
 };
-export const promptModules = {
+export const recoveryModules = {
   'chunks/chunk-K6RVSNCE.mjs': '69fa5373584e8d00e64682cd510662251b4b08a8e371b68ac3ffd03a9bc28ff7',
   'chunks/chunk-V4VFP547.mjs': '0e86cdec3bacf69c65dc26bc99b3edb3d7ba5ceb5b67ea5d3f7f6c3a1c91afde',
   'web/dist/assets/media-refs-BW5WUMMT.js': '6656d2e6ec7a98cd8bbfee71fc95322c744ba6824bff9e0aed8bc4e7f67301f5'
+};
+export const promptModules = {
+  'chunks/chunk-K6RVSNCE.mjs': '69fa5373584e8d00e64682cd510662251b4b08a8e371b68ac3ffd03a9bc28ff7',
+  'chunks/chunk-V4VFP547.mjs': '0e86cdec3bacf69c65dc26bc99b3edb3d7ba5ceb5b67ea5d3f7f6c3a1c91afde',
+  'web/dist/assets/media-refs-DWvQvDFR.js': '23d61f046d0b828c3ab943c79237b77009e03320d71ff2cb6985a4181aa510da'
 };
 export const historyModules = {
   'chunks/chunk-K6RVSNCE.mjs': '69fa5373584e8d00e64682cd510662251b4b08a8e371b68ac3ffd03a9bc28ff7',

@@ -39,9 +39,24 @@ function prepare(dir) {
   run(dir, 'git', 'apply', '--no-index', lab);
   run(dir, 'git', 'apply', '--no-index', join(root, 'scripts/opentv-opening-0.1.13.patch'));
   const storyboard = join(dir, 'storyboard.patch');
-  run(root, 'git', 'diff', '--output=' + storyboard, '3c15ac3e8a7a3f189ca4fb873bc707c8c6b8fb3f', desktopRevision,
-    '--', 'server', 'shared', 'web/src');
+  const executor = join(dir, 'server/workflows/executor.ts');
+  const baseline = '3c15ac3e8a7a3f189ca4fb873bc707c8c6b8fb3f';
+  const old = read(executor).replaceAll('\r\n', '\n');
+  const start = old.indexOf("      } else if (effectiveNode.type === 'script') {\n        if (manualScript)");
+  const end = old.indexOf("      } else if (effectiveNode.type === 'image')", start);
+  if (start < 0 || end < 0) throw Error('Desktop writer changed');
+  const upstream = git('show', baseline + ':server/workflows/executor.ts');
+  const writer = upstream.match(/      \} else if \(effectiveNode.type === 'script'\) \{\n        if \(effectiveNode.data.scriptShots[\s\S]*?(?=      \} else if \(effectiveNode.type === 'image'\))/)?.[0];
+  if (!writer) throw Error('Missing storyboard writer');
+  write(executor, (old.slice(0, start) + writer + old.slice(end)).replaceAll('\n', '\r\n'));
+  run(root, 'git', 'diff', '--output=' + storyboard, baseline, desktopRevision, '--', 'server', 'shared', 'web/src');
   run(dir, 'git', 'apply', '--no-index', storyboard);
+  const adapted = read(executor).replaceAll('\r\n', '\n')
+    .replace("effectiveNode.type === 'script' && effectiveNode.data.scriptShots?.length && modeLower === 'manual'", 'manualScript')
+    .replace('upstream.referenceImagePaths.length, signal, effectiveNode.data.prompt', 'inputs!.upstream.referenceImagePaths.length, signal, effectiveNode.data.prompt')
+    .replace('res.text, shotName,', 'res.text, (await this.store.creationNames(options.locale)).shot,')
+    .replace(/parsed.shots,(\s+upstreamRefImageNodeIds)/, 'parsed.shots, await this.store.creationNames(options.locale),$1');
+  write(executor, adapted);
 }
 
 function build(dir) {
