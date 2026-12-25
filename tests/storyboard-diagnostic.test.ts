@@ -86,6 +86,15 @@ test('script and director record the actual manual and automatic writer requests
     decideWriting: async () => ({ route: 'general', confidence: 1 }),
     generateText: async input => {
       systemPrompt = input.systemPrompt;
+      if (input.providerId === 'openrouter') {
+        const examples = [systemPrompt, input.prompt].join('\n').split('\n').filter(line => line.includes('"shots":'));
+        assert.equal(examples.length, 1);
+        const example = JSON.parse(examples[0].slice(examples[0].indexOf('{')));
+        assert.equal(example.plotPreserved, true);
+        assert.ok(example.shots[0].storyEvent);
+        assert.equal(example.totalDurationSec, example.shots.reduce((sum: number, shot: { durationSec: number }) => sum + shot.durationSec, 0));
+        assert.match(systemPrompt ?? '', /Honor explicit output language/);
+      }
       const response = await generateCompatibleText({ baseUrl: 'https://fixture.invalid/v1', model: 'mock', messages: [] },
         async () => Response.json({ id: 'gen-fixture', model: 'actual', provider: 'mock',
           choices: [{ finish_reason: 'stop', native_finish_reason: 'end_turn', message: {
