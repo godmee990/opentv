@@ -162,5 +162,26 @@ test('model lab streams text, switches models, saves a preset and excludes stopp
   await page.goto(url + '/model-lab?lang=en-US', { waitUntil: 'networkidle2' });
   await page.waitForSelector(draft);
   await capture('english');
+  await page.click(draft);
+  await page.keyboard.type('first line');
+  await page.$eval(draft, el => el.dispatchEvent(new KeyboardEvent('keydown', {
+    key: 'Enter', isComposing: true, bubbles: true, cancelable: true,
+  })));
+  await page.keyboard.down('Shift');
+  await page.keyboard.press('Enter');
+  await page.keyboard.up('Shift');
+  await page.keyboard.sendCharacter('x'.repeat(3000));
+  await page.keyboard.press('Enter');
+  await finished(1);
+  assert.equal(requests.length, 7);
+  assert.equal(requests[6].messages[0].content, 'first line\n' + 'x'.repeat(3000));
+  assert.ok(await page.$eval('.lab-log', el => el.scrollWidth <= el.clientWidth));
+  await click('.lab header button:last-child');
+  await page.type('.lab input[name=top_p]', '0');
+  await click('.lab-settings button[type=submit]');
+  await send('unsupported');
+  await page.waitForSelector('.lab [role=alert]');
+  assert.match(await page.$eval('.lab [role=alert]', el => el.textContent), /Unsupported/);
+  assert.equal(requests.length, 7);
   assert.equal((await studio.store.listProjects()).length, 0);
 });

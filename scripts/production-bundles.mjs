@@ -10,11 +10,13 @@ export const previousModules = {
   'chunks/chunk-WMKEGLMM.mjs': '2ec575250a8cf06fe74cea8648c9ddae8f392753331089bfc7937d772274f20d',
   'web/dist/assets/media-refs-aNk89gor.js': 'cef07bc5eb61d60454fc32bd515b47971674c1ed992440b7102683d6b7905479',
 };
-export const integrationBase = '756d1242e0460e9cc9d1d2f2f79253122a7e3421';
-export const targetTree = '42fad3487b49ebad9a2f8d83f948584a95fd8e6a42489a12f2fc75d441e8856b';
-export const originalFiles = '3b06b618c45583be5027ef03c30e510e5c2d9f0059bbb657ff8d19cbb845bead';
-export const productionServer = '68f95488cfbd400e87ccd7870886914cd57f88c0addc3ce734627f4d18ef7bef';
-export const productionWeb = '24425c6fdf3a94ea8fdf397e8a795e78e1cb99a546b5e711c605c0178131e9a9';
+export const integrationBase = 'aa5c5b9185ca6da3b03735a1815646c4028f63a5';
+export const targetTree = '74b8dd0d36215c990de27cf3d556d039e5c0073424d32badb3c658ef74b75248';
+export const originalFiles = '20d6bc854a001791640df0e3df61ffbf455bc8007be268fb1cf9260ac782844c';
+export const productionServer = '321af9f99da92f579453900184dcf7b5358033fcf7dc6058bcc3284eb1666505';
+export const productionWeb = 'c6090490306b50c7dc3a22980ceb4da04aa3dc189ee3b66623c07a047510111f';
+export const h3Server = '68f95488cfbd400e87ccd7870886914cd57f88c0addc3ce734627f4d18ef7bef';
+export const h3Web = '24425c6fdf3a94ea8fdf397e8a795e78e1cb99a546b5e711c605c0178131e9a9';
 export const promptModules = {
   'chunks/chunk-OF6MXU4F.mjs': '80c045412797a06f11199d645b65b12fae227ad8f48abd8ddf7fd172628e2014',
   'chunks/chunk-VTBQX6LP.mjs': '4846c16f3d6b56a6f715435b18ab714dfa740ee82a9631aa16de4d2049fa733c',

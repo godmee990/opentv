@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { hashFile, productionServer } from '../../scripts/production-bundles.mjs';
 
 const root = new URL(import.meta.url).searchParams.get('root');
+setEnvironmentData('production-web', join(root, 'web/dist'));
 const entry = join(root, 'server/index.mjs');
 if (!process.argv[1]?.endsWith('.test.ts') ||
     hashFile(readFileSync(entry)) !== productionServer) throw Error('Run the isolated production smoke test');
@@ -44,7 +45,7 @@ Socket.prototype.connect = function (...args) {
 registerHooks({
   resolve(specifier, context, next) {
     if (specifier === '../server/agents/pi-tools.ts' && context.parentURL?.endsWith('/tests/h3-routing.test.ts')) {
-      return { url: pathToFileURL(join(root, 'chunks/pi-tools-TEPDX73W.mjs')).href, shortCircuit: true };
+      return { url: pathToFileURL(join(root, 'chunks/pi-tools-JBAXNU4A.mjs')).href, shortCircuit: true };
     }
     if (specifier === '../../server/index.ts' && context.parentURL?.endsWith('/tests/fixtures/server.ts')) {
       used = true;

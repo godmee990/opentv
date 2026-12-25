@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, cpSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { integrationBase as labRevision } from './production-bundles.mjs';
 import { compilePrompt } from './deploy-opentv-prompts.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -31,6 +32,10 @@ function prepare(dir) {
     write(path, source.replace(raw, () => 'String("' + prefix + '").slice(' + prefix.length + ')'));
   }
   run(dir, 'git', 'apply', '--no-index', join(root, 'scripts/opentv-h3-0.1.13.patch'));
+  const lab = join(dir, 'model-lab.patch');
+  run(root, 'git', 'diff', '--output=' + lab, '9c487082e28d2d104f62a6189786be910071e19e', labRevision,
+    '--', 'server', 'shared', 'web/src');
+  run(dir, 'git', 'apply', '--no-index', lab);
 }
 
 function build(dir) {

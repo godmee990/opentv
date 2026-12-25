@@ -38,7 +38,7 @@ if (action === 'stage') {
   writeFileSync(manifest, JSON.stringify(entries, null, 2), { flag: 'wx' });
   console.log('Staged', entries.length, 'changed', entries.filter(e => e.before !== e.after).length);
 } else {
-  if (!['install', 'verify', 'restore'].includes(action)) throw Error('Use stage, install, verify or restore');
+  if (!['preflight', 'install', 'verify', 'restore'].includes(action)) throw Error('Use stage, preflight, install, verify or restore');
   const files = deploymentFiles(stage);
   const entries = JSON.parse(readFileSync(manifest, 'utf8'));
   if (fingerprints(stage).tree !== targetTree || entries.length !== files.length ||
@@ -46,8 +46,13 @@ if (action === 'stage') {
       entries.some((e, i) => e.file !== files[i] || e.after !== current(join(stage, e.file)))) throw Error('Invalid stage');
   const changes = entries.filter(e => e.before !== e.after);
   if (changes.some(e => e.before && current(join(backup, e.file)) !== e.before)) throw Error('Invalid backup');
-  if (action === 'install' && promptChanges(stage, compileSources(integrationBase), promptModules).some(c => c.before !== c.after)) {
+  if (['install', 'preflight'].includes(action) && promptChanges(stage, compileSources(integrationBase), promptModules).some(c => c.before !== c.after)) {
     throw Error('Source prompts changed after staging');
+  }
+  if (action === 'preflight') {
+    if (digest(inventory(installed, files)) !== originalFiles) throw Error('Original installation changed');
+    console.log('Verified original installation, stage and rollback for', changes.length, 'changes');
+    process.exit(0);
   }
   const restore = action === 'restore';
   const desired = restore ? 'before' : 'after';
