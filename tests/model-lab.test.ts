@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { modelLabRoutes } from '../server/model-lab.ts';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -19,12 +20,12 @@ const post = (body: unknown) => app.request('/chat', { method: 'POST', body: JSO
 test('local chats survive reopening, search answers and reject stale writes', async t => {
   const root = await mkdtemp(join(tmpdir(), 'model-lab-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const one = { question: 'rain', answer: 'MoonLIGHT', effort: 'minimal', model } as const;
+  const one = { id: crypto.randomUUID(), updated: Date.now(), status: 'stop', question: 'rain', answer: 'MoonLIGHT', effort: 'minimal', model } as const;
   const log = labHistory(root);
-  assert.equal(log.append('a', one, 0), true);
-  assert.equal(log.append('b', { ...one, answer: 'wind' }, 0), true);
-  assert.equal(log.append('a', one, 0), false);
-  assert.equal(log.append('a', { ...one, question: 'second' }, 1), true);
+  assert.equal(log.writer('a', 0)(one), true);
+  assert.equal(log.writer('b', 0)({ ...one, id: crypto.randomUUID(), answer: 'wind' }), true);
+  assert.equal(log.writer('a', 0)(one), false);
+  assert.equal(log.writer('a', 1)({ ...one, id: crypto.randomUUID(), question: 'second' }), true);
   const reopened = labHistory(root);
   assert.equal(reopened.search('moonlight').length, 1);
   assert.equal(reopened.search('second')[0].title, 'rain');
@@ -32,7 +33,7 @@ test('local chats survive reopening, search answers and reject stale writes', as
   assert.equal(reopened.read('a')[0].answer, one.answer);
   reopened.remove('a');
   assert.equal(log.search('').length, 1);
-  assert.equal(log.append('a', one, 2), false);
+  assert.equal(log.writer('a', 2)(one), false);
 });
 
 test('model-specific effort is validated, defaulted and forwarded without other parameters', async t => {
@@ -117,4 +118,88 @@ test('premature EOF preserves the visible answer exactly once after reopening', 
   assert.deepEqual(turns.map(turn => turn.answer), ['partial']);
   assert.equal(turns[0].status, 'interrupted');
   assert.doesNotMatch(events + JSON.stringify(turns), /PRIVATE/);
+});
+
+test('legacy rows survive migration and late writes cannot replace or resurrect replies', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'lab-old-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const db = new DatabaseSync(join(root, '.model-lab.sqlite'));
+  db.exec("CREATE TABLE turns(seq INTEGER PRIMARY KEY,session TEXT,updated INTEGER,question TEXT,answer TEXT,model TEXT,effort TEXT);" +
+    "INSERT INTO turns VALUES(1,'chat',3,'q','a','demo',NULL)");
+  db.close();
+  const log = labHistory(root);
+  assert.equal(log.read('chat')[0].status, 'stop');
+  const turn = { id: crypto.randomUUID(), updated: 4, question: 'new', answer: 'fragment', model, status: 'interrupted' } as const;
+  const save = log.writer('chat', 1);
+  assert.ok(save(turn));
+  assert.equal(log.writer('chat', 2)({ ...turn, answer: 'duplicate' }), false);
+  assert.equal(log.writer('chat', 1)({ ...turn, id: crypto.randomUUID() }), false);
+  assert.equal(log.search('fragment')[0].unfinished, 1);
+  assert.ok(save({ ...turn, answer: 'complete', status: 'stop' }));
+  assert.deepEqual(log.read('chat').map(row => row.answer), ['a', 'complete']);
+  assert.equal(log.search('complete')[0].unfinished, 0);
+  log.remove('chat');
+  assert.equal(save(turn), false);
+  assert.equal(log.writer('chat', 0)(turn), false);
+  assert.deepEqual(log.read('chat'), []);
+});
+
+test('lab distinguishes stream endings, redacts provider errors and reports failed saves', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'lab-status-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const provider = { getAgentProviderApiKey: async () => 'fixture' };
+  const routes = modelLabRoutes(provider, root);
+  let upstream: Response;
+  t.mock.method(globalThis, 'fetch', async (url: URL | string) => String(url) === base + '/models'
+    ? Response.json({ data: [{ id: model, name: 'Demo',
+      architecture: { input_modalities: ['text'], output_modalities: ['text'] } }] })
+    : upstream);
+  const send = (sessionId: string, app = routes, signal?: AbortSignal) => app.request('/chat', {
+    method: 'POST', signal, body: JSON.stringify({ sessionId, model, messages: messages.slice(0, 1), system: '' }),
+  });
+  const frame = (content: string, finish_reason?: string) =>
+    'data: ' + JSON.stringify({ choices: [{ delta: { content }, finish_reason }] }) + '\n\n';
+  for (const [status, tail] of [
+    ['stop', frame('', 'stop')], ['done', 'data: [DONE]'], ['length', frame('', 'length')],
+    ['content_filter', frame('', 'content_filter')], ['error', frame('', 'error')],
+    ['rate', 'data: {"error":{"code":429,"message":"PRIVATE"}}'],
+    ['interrupted', frame('', 'PRIVATE')],
+  ]) {
+    const id = crypto.randomUUID();
+    upstream = new Response(frame('a') + frame('b') + tail);
+    const events = await (await send(id)).text();
+    assert.doesNotMatch(events, /PRIVATE/);
+    const rows = labHistory(root).read(id);
+    assert.deepEqual(rows.map(row => [row.answer, row.status]), [['ab', status]]);
+  }
+  const id = crypto.randomUUID();
+  upstream = new Response(frame('', 'content_filter'));
+  assert.deepEqual(await (await send(id)).json(), { error: 'content_filter' });
+  assert.deepEqual(labHistory(root).read(id), []);
+  upstream = new Response(frame('keep', 'length'));
+  const failed = await (await send(id, modelLabRoutes(provider, join(root, 'missing')))).text();
+  assert.match(failed, /keep/);
+  assert.match(failed, /"unsaved":true/);
+  for (const status of ['stopped', 'network', 'timeout']) {
+    const session = crypto.randomUUID();
+    const abort = new AbortController();
+    let stream!: ReadableStreamDefaultController<Uint8Array>;
+    upstream = new Response(new ReadableStream({ start(controller) { stream = controller; } }));
+    const response = await send(session, routes, abort.signal);
+    const reader = response.body!.getReader();
+    const push = (text: string) => stream.enqueue(new TextEncoder().encode(frame(text)));
+    push('first');
+    await reader.read();
+    assert.equal(labHistory(root).read(session)[0].answer, 'first');
+    push(' second');
+    await reader.read();
+    await new Promise(resolve => setTimeout(resolve, 600));
+    assert.equal(labHistory(root).read(session)[0].answer, 'first second');
+    push(' third');
+    await reader.read();
+    if (status === 'stopped') { abort.abort(); stream.close(); }
+    else stream.error(new DOMException('PRIVATE', status === 'timeout' ? 'TimeoutError' : 'NetworkError'));
+    await reader.read();
+    assert.deepEqual(labHistory(root).read(session).map(row => [row.answer, row.status]), [['first second third', status]]);
+  }
 });

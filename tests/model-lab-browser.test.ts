@@ -10,7 +10,7 @@ import { manageOpenDesignFixture } from './opendesign-fixture.ts';
 import { browserTestConfig, resolveChromeBinary } from './helpers/browser.ts';
 import type { LabRequest } from '../shared/model-lab.ts';
 
-test('model lab streams text, switches models, saves a preset and excludes stopped or failed turns', async t => {
+test('model lab streams text, switches models, saves a preset and recovers interrupted turns', async t => {
   const executablePath = resolveChromeBinary();
   const webDistDir = String(getEnvironmentData('production-web') ?? 'web/dist');
   if (!executablePath || !existsSync(join(webDistDir, 'index.html'))) return t.skip('Requires Chrome and web build');
@@ -43,6 +43,16 @@ test('model lab streams text, switches models, saves a preset and excludes stopp
     }
     const frame = (content: string, finish_reason: string | null) => 'data: ' +
       JSON.stringify({ choices: [{ delta: { content }, finish_reason }] }) + '\n\n';
+    if (text === 'cut') {
+      const attempt = requests.filter(r => r.messages.at(-1)?.content === text).length;
+      if (attempt === 2) return new Response(null, { status: 429 });
+      if (attempt === 1) return new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(frame('visible fragment', null)));
+          setTimeout(() => controller.close(), 600);
+        },
+      }));
+    }
     if (text === 'cancel') return new Response(new ReadableStream({
       start(controller) {
         controller.enqueue(new TextEncoder().encode(frame('pending', null)));
@@ -127,14 +137,14 @@ test('model lab streams text, switches models, saves a preset and excludes stopp
   await page.waitForFunction(() => document.querySelector('.lab-compose textarea:read-write'));
   await send('retry');
   await click('.lab [role=alert] button');
-  await finished(2);
+  await finished(3);
   assert.ok(aborted);
   assert.equal(requests.length, 4);
   assert.equal(requests[3].model, 'other/beta');
   assert.deepEqual(Reflect.get(requests[3], 'reasoning'), { effort: 'high' });
   assert.deepEqual(requests[3].messages.map(m => m.role), ['system', 'user', 'assistant', 'user']);
   assert.equal(requests[3].messages.at(-1)?.content, 'retry');
-  assert.deepEqual(await page.$$eval('.lab-author', rows => rows.map(r => r.firstChild?.textContent)), ['acme/alpha:free', 'other/beta']);
+  assert.deepEqual(await page.$$eval('.lab-author', rows => rows.map(r => r.firstChild?.textContent)), ['acme/alpha:free', 'other/beta', 'other/beta']);
   await page.$eval('.lab-log', el => { el.scrollTop = 0; });
   await capture('chat');
   await click('.lab-toggle');
@@ -174,11 +184,12 @@ test('model lab streams text, switches models, saves a preset and excludes stopp
   await page.type('.lab-history input', 'retry');
   await page.waitForFunction(() => document.querySelectorAll('.lab-open').length === 1);
   await click('.lab-open');
-  await finished(2);
-  assert.deepEqual(await page.$$eval('.lab-user', els => els.map(el => el.textContent)), ['first', 'retry']);
+  await finished(3);
+  assert.deepEqual(await page.$$eval('.lab-user', els => els.map(el => el.textContent)), ['first', 'cancel', 'retry']);
+  assert.match(await page.$eval('.lab-issue', el => el.textContent), /stopped/);
   await capture('restored');
   await send('continue');
-  await finished(3);
+  await finished(4);
   assert.deepEqual(requests[6].messages.filter(m => m.role === 'user').map(m => m.content), ['first', 'retry', 'continue']);
   assert.equal(requests[6].model, 'other/beta');
   await click('.lab-session > button:last-child');
@@ -206,5 +217,48 @@ test('model lab streams text, switches models, saves a preset and excludes stopp
   await page.waitForSelector('.lab [role=alert]');
   assert.match(await page.$eval('.lab [role=alert]', el => el.textContent), /Unsupported/);
   assert.equal(requests.length, 8);
+  await click('.lab header button:last-child');
+  await click('.lab-settings .lab-row:last-child button:first-child');
+  await click('.lab-settings button[type=submit]');
+  await click('.lab header button:first-of-type');
+  await send('cut');
+  await page.waitForFunction(() => document.querySelector('.lab-log')?.textContent?.includes('visible fragment'));
+  assert.ok(await page.$('.lab-compose textarea:read-only'));
+  await capture('streaming');
+  await finished(1);
+  await click('.lab-issue summary');
+  assert.match(await page.$eval('.lab-issue', el => el.textContent), /interrupted/);
+  await capture('interrupted');
+  const reopen = async (count: number) => {
+    await page.goto(url + '/model-lab?lang=zh-CN', { waitUntil: 'networkidle2' });
+    await page.type('.lab-history input', 'visible fragment');
+    await page.waitForFunction(() => document.querySelectorAll('.lab-open').length === 1);
+    await click('.lab-open');
+    await finished(count);
+    assert.match(await page.$eval('.lab-log article', el => el.textContent), /visible fragment/);
+    assert.equal((await page.$$('.lab-issue')).length, 1);
+  };
+  await reopen(1);
+  await click('.lab-issue summary');
+  await capture('recovered');
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+    value: { writeText: async (text: string) => { document.body.dataset.copied = text; } },
+  }));
+  await click('.lab-copy');
+  assert.equal(await page.evaluate(() => document.body.dataset.copied), 'visible fragment');
+  await page.type(draft, 'keep draft');
+  await click('.lab-actions button:nth-child(2)');
+  await page.waitForSelector('.lab footer [role=alert]');
+  assert.equal(await page.$eval(draft, el => (el as HTMLTextAreaElement).value), 'keep draft');
+  await finished(1);
+  await click('.lab-actions button:first-child');
+  await finished(2);
+  assert.equal(requests.at(-1)?.messages.at(-2)?.content, 'visible fragment');
+  await click('.lab-actions button:nth-child(2)');
+  await finished(3);
+  assert.deepEqual(requests.at(-1)?.messages, [{ role: 'user', content: 'cut' }]);
+  await reopen(3);
+  assert.equal(requests.length, 12);
+  await capture('attempts');
   assert.equal((await studio.store.listProjects()).length, 0);
 });

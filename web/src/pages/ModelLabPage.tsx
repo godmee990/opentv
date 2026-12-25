@@ -10,7 +10,7 @@ import Stop from 'open-design-ui/icons/stop-fill';
 import Down from 'open-design-ui/icons/arrow-down-s-line';
 import Close from 'open-design-ui/icons/close-line';
 import Add from 'open-design-ui/icons/add-line';
-import type { LabCatalog, LabEffort, LabError, LabMessage, LabTurn as Turn } from '@shared/model-lab';
+import type { LabCatalog, LabEffort, LabError, LabMessage, LabResult, LabTurn as Turn } from '@shared/model-lab';
 import { ModelLabHistory } from './ModelLabHistory';
 import { modelLab } from '../api/client';
 import { SimpleMarkdown } from '../components/agent/SimpleMarkdown';
@@ -18,23 +18,39 @@ import { useI18n } from '../store/useI18n';
 import { ModelLabSettings, readPreferences, storageKey } from './ModelLabSettings';
 import './model-lab.css';
 
-type RequestState = { status: 'idle' } | { status: 'streaming'; turn: Turn } | { status: 'failed'; error: LabError };
+type RequestState = { status: 'idle' } | { status: 'streaming'; turn: Turn } | { status: 'failed'; error: LabError; turn: Turn; source?: Turn; resume: boolean };
 
-function Reply({ turn, pending }: { turn: Turn; pending?: boolean }) {
+function Reply({ turn, pending, retry }: {
+  turn: Turn; pending?: boolean; retry?: (resume: boolean) => void;
+}) {
   const t = useI18n().modelLab;
   const [copy, setCopy] = useState<'copy' | 'copied' | 'copyFailed'>('copy');
+  const issue = !pending && turn.status !== 'stop' && turn.status !== 'done' ? turn.status : undefined;
   return <article>
     <div className="lab-user">{turn.question}</div>
     <div className="lab-author">{turn.model}{turn.effort && <small> · {t.reasoning} {t.effort[turn.effort]}</small>}</div>
     {turn.answer ? <SimpleMarkdown text={turn.answer} textOnly /> : <span>…</span>}
-    {!pending && <Button variant="plain" className="lab-copy" onClick={async () => {
-      try {
-        await navigator.clipboard.writeText(turn.answer);
-        setCopy('copied');
-      } catch {
-        setCopy('copyFailed');
-      }
-    }}>{copy === 'copied' ? <Check /> : <Copy />}{t[copy]}</Button>}
+    {issue && <div className="lab-issue">
+      <strong>{t.unfinished}</strong> · {t.errors[issue]}
+      <details><summary>{t.diagnostics}</summary>
+        <small>{turn.model} · {new Date(turn.updated).toLocaleString()} · {issue} · {Array.from(turn.answer).length} {t.characters}
+          <br />{turn.id}</small>
+      </details>
+    </div>}
+    {!pending && <div className="lab-row lab-actions">
+      {issue && <>
+        <Button variant="plain" disabled={!retry} onClick={() => retry?.(true)}>{t.resume}</Button>
+        <Button variant="plain" disabled={!retry} onClick={() => retry?.(false)}>{t.regenerate}</Button>
+      </>}
+      <Button variant="plain" className="lab-copy" onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(turn.answer);
+          setCopy('copied');
+        } catch {
+          setCopy('copyFailed');
+        }
+      }}>{copy === 'copied' ? <Check /> : <Copy />}{t[copy]}</Button>
+    </div>}
   </article>;
 }
 
@@ -99,57 +115,55 @@ export default function ModelLabPage() {
     if (pinned.current && log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [messages, request]);
 
-  async function send() {
-    if (active.current || !draft.trim() || !selected || !catalog?.configured) return;
+  async function send(source?: Turn, resume = false) {
+    const question = resume ? t.continuePrompt : source?.question ?? draft;
+    if (active.current || !question.trim() || !selected || !catalog?.configured) return;
     const controller = new AbortController();
     active.current = controller;
-    const question = draft;
-    let answer = '';
-    const turn = { question, model: modelId, answer, effort };
-    const history: LabMessage[] = messages.flatMap(m => [
+    const turn: Turn = { id: crypto.randomUUID(), updated: Date.now(), status: 'interrupted',
+      question, model: modelId, answer: '', effort };
+    const prior = source ? messages.slice(0, messages.indexOf(source)) : messages;
+    const history: LabMessage[] = prior.filter(m => m.status === 'stop' || m.status === 'done').flatMap(m => [
       { role: 'user', content: m.question }, { role: 'assistant', content: m.answer },
     ]);
+    if (source && resume) history.push({ role: 'user', content: source.question }, { role: 'assistant', content: source.answer });
     history.push({ role: 'user', content: question });
     pinned.current = true;
-    setDraft('');
+    if (!source) setDraft('');
     setRequest({ status: 'streaming', turn });
+    let answer = '';
+    let result: LabResult;
     try {
-      const error = await modelLab.chat({ ...settings, sessionId, effort, model: modelId, messages: history }, controller.signal, delta => {
+      result = await modelLab.chat({ ...settings, sessionId, turnId: turn.id, prior: messages.length,
+        effort, model: modelId, messages: history }, controller.signal, delta => {
         answer += delta;
         if (!controller.signal.aborted) setRequest({ status: 'streaming', turn: { ...turn, answer } });
       });
-      if (controller.signal.aborted) return;
-      if (error && error !== 'unsaved') {
-        setDraft(question);
-        setRequest({ status: 'failed', error });
-      } else {
-        setUnsaved(error === 'unsaved');
-        setMessages([...messages, { ...turn, answer }]);
-        setRequest({ status: 'idle' });
-      }
     } catch {
-      if (!controller.signal.aborted) {
-        setDraft(question);
-        setRequest({ status: 'failed', error: 'network' });
-      }
-    } finally {
-      if (active.current === controller) {
-        active.current = null;
-        composer.current?.focus();
-      }
+      result = controller.signal.aborted ? { error: 'stopped' } : { error: 'network', unsaved: true };
     }
+    if (active.current !== controller) return;
+    active.current = null;
+    if (answer.trim()) {
+      if (result.unsaved) setUnsaved(true);
+      setMessages([...messages, { ...turn, answer, updated: Date.now(),
+        status: 'error' in result ? result.error : result.finish ?? 'stop' }]);
+      setRequest({ status: 'idle' });
+    } else {
+      if (!source) setDraft(question);
+      setRequest({ status: 'failed', turn, source, resume, error: 'error' in result ? result.error : 'empty' });
+    }
+    composer.current?.focus();
   }
 
-  function clear(fresh: boolean) {
+  function clear() {
     active.current?.abort();
     active.current = null;
-    if (fresh) {
-      setMessages([]);
-      setSessionId(crypto.randomUUID());
-      setUnsaved(false);
-      pinned.current = true;
-    }
-    setDraft(!fresh && busy ? request.turn.question : '');
+    setMessages([]);
+    setSessionId(crypto.randomUUID());
+    setUnsaved(false);
+    pinned.current = true;
+    setDraft('');
     setRequest({ status: 'idle' });
     composer.current?.focus();
   }
@@ -159,14 +173,14 @@ export default function ModelLabPage() {
   return <section className="lab" data-testid="model-lab">
     <header className="lab-row">
       <h1>{t.title}</h1>
-      <Button variant="plain" onClick={() => clear(true)}><Add />{t.fresh}</Button>
+      <Button variant="plain" onClick={() => clear()}><Add />{t.fresh}</Button>
       <Button variant="plain" aria-pressed={showHistory} className="lab-toggle" onClick={() => setShowHistory(!showHistory)}>
         <Chat />{t.history}
       </Button>
       <Button variant="plain" onClick={() => setPanel('settings')}><Gear />{t.settings}</Button>
     </header>
     {showHistory && <ModelLabHistory id={sessionId} revision={messages.length} busy={busy} close={() => setShowHistory(false)}
-      removed={() => clear(true)} select={(key, turns) => {
+      removed={() => clear()} select={(key, turns) => {
         if (active.current) return;
         setMessages(turns);
         setSessionId(key);
@@ -183,7 +197,8 @@ export default function ModelLabPage() {
       pinned.current = el.scrollHeight - el.clientHeight - el.scrollTop < 60;
     }}>
       {!messages.length && !busy && <div className="lab-welcome"><Chat size={32} /><h2>{t.welcome}</h2>{t.hint}</div>}
-      {messages.map((turn, i) => <Reply key={sessionId + i} turn={turn} />)}
+      {messages.map(turn => <Reply key={turn.id} turn={turn}
+        retry={!busy && selected && catalog?.configured ? resume => void send(turn, resume) : undefined} />)}
       {busy && <Reply turn={request.turn} pending />}
     </div>
     <footer>
@@ -191,7 +206,11 @@ export default function ModelLabPage() {
       {unsaved && <p role="alert">{t.unsaved}</p>}
       {warning && <div className="lab-row" role="alert">{warning}<Button variant="plain" onClick={() => setRefresh(refresh + 1)}>{t.refresh}</Button></div>}
       {request.status === 'failed' && <div className="lab-row" role="alert">{t.errors[request.error]}
-        <Button variant="plain" disabled={!selected || !draft.trim() || !catalog?.configured} onClick={send}>{t.retry}</Button>
+        <details><summary>{t.diagnostics}</summary>
+          <small>{request.turn.model} · {new Date(request.turn.updated).toLocaleString()} · {request.error} · {request.turn.id}</small>
+        </details>
+        <Button variant="plain" disabled={!selected || !catalog?.configured}
+          onClick={() => void send(request.source, request.resume)}>{t.retry}</Button>
       </div>}
       <div className="lab-compose">
         <textarea ref={composer} rows={2} aria-label={t.draft} placeholder={t.draft} value={draft} readOnly={busy}
@@ -215,7 +234,7 @@ export default function ModelLabPage() {
           </label>}
           <Button variant="plain" className="lab-primary" aria-label={busy ? t.stop : t.send}
             disabled={!busy && (!draft.trim() || !selected || !catalog?.configured)}
-            onClick={() => busy ? clear(false) : void send()}>{busy ? <Stop /> : <Send />}</Button>
+            onClick={() => busy ? active.current?.abort() : void send()}>{busy ? <Stop /> : <Send />}</Button>
         </div>
       </div>
     </footer>

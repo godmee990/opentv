@@ -9,9 +9,12 @@ export type LabSettings = { system: string } & Partial<Record<LabParameter, numb
 export type LabMessage = { role: 'user' | 'assistant'; content: string };
 export const labEfforts = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'enabled', 'default'] as const;
 export type LabEffort = typeof labEfforts[number];
-export type LabTurn = { question: string; answer: string; model: string; effort?: LabEffort };
-export type LabSession = { id: string; title: string; updated: number; count: number };
-export type LabRequest = LabSettings & { model: string; messages: LabMessage[]; sessionId?: string; effort?: LabEffort };
+export type LabTurn = {
+  id: string; updated: number; status: 'stop' | 'done' | LabError;
+  question: string; answer: string; model: string; effort?: LabEffort;
+};
+export type LabSession = { id: string; title: string; updated: number; count: number; unfinished: number };
+export type LabRequest = LabSettings & { model: string; messages: LabMessage[]; sessionId?: string; turnId?: string; prior?: number; effort?: LabEffort };
 export type LabModel = {
   efforts?: LabEffort[];
   id: string;
@@ -23,5 +26,6 @@ export type LabModel = {
 };
 export type LabCatalog = { configured: boolean; models: LabModel[] };
 export type LabError = 'configure' | 'auth' | 'credits' | 'rate' | 'unsupported' | 'unavailable'
-  | 'empty' | 'network' | 'invalid' | 'interrupted';
-export type LabEvent = { delta: string } | { error: LabError } | { done: true; unsaved?: boolean };
+  | 'empty' | 'network' | 'invalid' | 'interrupted' | 'stopped' | 'timeout' | 'content_filter' | 'length' | 'error';
+export type LabResult = ({ error: LabError } | { done: true; finish?: 'done' }) & { unsaved?: boolean };
+export type LabEvent = { delta: string } | LabResult;

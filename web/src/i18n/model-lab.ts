@@ -1,5 +1,7 @@
 export const labZh = {
-  history: '会话记录', searchHistory: '搜索提问或回答', local: '已完成的对话保存在本机', noHistory: '暂无会话记录',
+  resume: '继续生成', regenerate: '重新生成', unfinished: '未完成', diagnostics: '诊断信息', characters: '字符',
+  continuePrompt: '请从上一条回答中断处继续，不要重复已有内容。',
+  history: '会话记录', searchHistory: '搜索提问或回答', local: '回复在生成时保存在本机', noHistory: '暂无会话记录',
   turns: '轮', deleteChat: '删除会话', confirm: '确认删除', cancel: '取消', historyError: '无法读取或更新会话，请重试。',
   unsaved: '本次回复未保存。请先复制内容，检查磁盘空间或重新打开会话。', noResults: '未找到相关会话',
   reasoning: '推理', fixed: '模型固定', effort: { none: '关闭', minimal: '最低', low: '低', medium: '中',
@@ -18,15 +20,19 @@ export const labZh = {
   writerPrompt: '将我的描述拆成分镜，逐镜写出景别、运动、画面动作与时长。',
   jsonPrompt: '只输出一个合法 JSON 对象。不要添加代码围栏或说明文字。',
   errors: {
+    stopped: '生成已停止。', timeout: '等待模型回复超时。', length: '已达到输出上限，可调整设置后继续。',
+    content_filter: '模型或服务商的内容过滤器阻止了回复，请调整提问。', error: '模型服务返回错误。',
     configure: '请在设置 → 模型服务商中启用 OpenRouter 并配置密钥，然后刷新。', auth: '请检查 OpenRouter 密钥和访问权限。',
     credits: 'OpenRouter 余额不足，请调整用量或选择免费模型。', rate: '请求过于频繁，请稍后重试。',
     unsupported: '该模型不支持当前请求，请清空不支持的参数或切换模型。', unavailable: '模型不可用，请刷新列表或切换模型。',
     empty: '模型未返回文本，请重试或增加输出上限。', network: '连接 OpenRouter 失败，请检查网络后重试。',
-    invalid: '请求无效或上下文过长，请检查参数、缩短消息或新建对话。', interrupted: '回复中断，请重试。',
+    invalid: '请求无效或上下文过长，请检查参数、缩短消息或新建对话。', interrupted: '回复流意外中断。',
   },
 };
 export const labEn: typeof labZh = {
-  history: 'History', searchHistory: 'Search questions or replies', local: 'Completed turns are saved locally', noHistory: 'No chats yet',
+  resume: 'Continue', regenerate: 'Regenerate', unfinished: 'Unfinished', diagnostics: 'Diagnostics', characters: 'characters',
+  continuePrompt: 'Continue the previous response where it left off without repeating the existing text.',
+  history: 'History', searchHistory: 'Search questions or replies', local: 'Replies are saved locally as they arrive', noHistory: 'No chats yet',
   turns: 'turns', deleteChat: 'Delete chat', confirm: 'Delete', cancel: 'Cancel', historyError: 'Could not read or update history. Try again.',
   unsaved: 'Reply not saved. Copy it before checking disk space or reopening this chat.', noResults: 'No matching chats',
   reasoning: 'Reasoning', fixed: 'Fixed by model', effort: { none: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium',
@@ -46,10 +52,13 @@ export const labEn: typeof labZh = {
   writerPrompt: 'Break the description into shots. Specify framing, camera movement, action and duration for each.',
   jsonPrompt: 'Return a valid JSON object with no code fences or commentary.',
   errors: {
+    stopped: 'Generation stopped.', timeout: 'The model timed out.', length: 'Output limit reached. Adjust settings to continue.',
+    content_filter: 'The model or provider blocked this response with a content filter. Revise your prompt.',
+    error: 'The model provider reported an error.',
     configure: 'Enable OpenRouter in Settings → Providers, configure your key, then refresh.', auth: 'Check OpenRouter credentials and permissions.',
     credits: 'Insufficient OpenRouter credits. Reduce usage or choose a free model.', rate: 'Rate limit reached. Retry later.',
     unsupported: 'Unsupported request. Clear unsupported parameters or switch models.', unavailable: 'Model unavailable. Refresh or switch models.',
     empty: 'No text returned. Retry or increase the output limit.', network: 'Could not connect to OpenRouter. Check your connection.',
-    invalid: 'Invalid or oversized request. Check parameters, shorten the message or start a new chat.', interrupted: 'Response interrupted. Retry.',
+    invalid: 'Invalid or oversized request. Check parameters, shorten the message or start a new chat.', interrupted: 'The response stream ended unexpectedly.',
   },
 };

@@ -310,13 +310,13 @@ export interface CompatibleTextOptions {
   maxTokens?: number;
   stream?: boolean;
   responseFormat?: { type: 'json_object' | 'text' };
+  stopAtDone?: boolean;
   onDelta?: (delta: string) => void | Promise<void>;
   onReasoningDelta?: (delta: string) => void | Promise<void>;
   signal?: AbortSignal;
   redirect?: RequestRedirect;
   httpError?: (status: number | undefined, body: unknown) => Error;
 }
-
 function parseCompatibleUsage(raw: unknown): AtlasTextResponse['usage'] | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const u = raw as Record<string, unknown>;
@@ -378,7 +378,6 @@ export async function generateCompatibleText(opts: CompatibleTextOptions, reques
     ...opts.headers,
   }));
   const isOpenCodeGo = applyOpenCodeSession(url, headers, opts.conversationKey);
-
   storyboardCause('network');
   const response = await request(url, {
     method: 'POST',
@@ -396,7 +395,6 @@ export async function generateCompatibleText(opts: CompatibleTextOptions, reques
     redirect: isOpenCodeGo ? 'error' : opts.redirect,
     signal: opts.signal ?? AbortSignal.timeout(120_000),
   });
-
   storyboardCause(response.ok ? 'invalid_json' : 'http_error');
   currentGeneration()?.textResponse(response.status);
   if (!response.ok) {
@@ -404,7 +402,6 @@ export async function generateCompatibleText(opts: CompatibleTextOptions, reques
     const detail = compatibleErrorDetail(await readErrorBody(response, { allowText: true }), opts.apiKey);
     throw new Error(`Compatible chat failed (HTTP ${response.status}): ${detail}`);
   }
-
   if (!useStream) {
     const json = (await response.json()) as any;
     storyboardCause(json?.error != null ? 'provider_error' : 'local_validation');
@@ -420,7 +417,6 @@ export async function generateCompatibleText(opts: CompatibleTextOptions, reques
       ...(usage ? { usage } : {}),
     };
   }
-
   const reader = response.body?.getReader();
   if (!reader) throw new Error('Compatible chat stream has no body');
   const decoder = new TextDecoder();
@@ -430,8 +426,7 @@ export async function generateCompatibleText(opts: CompatibleTextOptions, reques
   let finishReason: string | undefined;
   let usage: AtlasTextResponse['usage'] | undefined;
   const toolMap = new Map<number, ChatToolCall>();
-
-  while (true) {
+  chunks: while (true) {
     const { done, value } = await reader.read();
     buffer += decoder.decode(value, { stream: !done });
     if (done && buffer) buffer += '\n';
@@ -441,7 +436,12 @@ export async function generateCompatibleText(opts: CompatibleTextOptions, reques
       buffer = buffer.slice(nl + 1);
       if (!line || !line.startsWith('data:')) continue;
       const raw = line.slice(5).trim();
-      if (raw === '[DONE]') continue;
+      if (raw === '[DONE]') {
+        if (!opts.stopAtDone) continue;
+        finishReason ??= '[DONE]';
+        reader.releaseLock();
+        break chunks;
+      }
       let chunk: any;
       try {
         chunk = JSON.parse(raw);
@@ -502,7 +502,6 @@ export async function generateCompatibleText(opts: CompatibleTextOptions, reques
     }
     if (done) break;
   }
-
   return {
     content,
     ...(reasoning ? { reasoning } : {}),

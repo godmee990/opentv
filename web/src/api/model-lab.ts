@@ -1,4 +1,4 @@
-import type { LabCatalog, LabError, LabEvent, LabRequest, LabSession, LabTurn } from '@shared/model-lab';
+import type { LabCatalog, LabResult, LabEvent, LabRequest, LabSession, LabTurn } from '@shared/model-lab';
 import { apiFetch } from './transport';
 import { ApiError } from './job-poll';
 
@@ -24,27 +24,27 @@ export const modelLab = {
     return response.json();
   },
 
-  async chat(input: LabRequest, signal: AbortSignal, append: (text: string) => void): Promise<LabError | 'unsaved' | undefined> {
+  async chat(input: LabRequest, signal: AbortSignal, append: (text: string) => void): Promise<LabResult> {
     const response = await apiFetch('/model-lab/chat', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal,
     });
-    if (!response.ok) return response.status === 409 ? 'configure'
-      : [400, 413].includes(response.status) ? 'invalid' : 'network';
-    if (!response.body) return 'empty';
+    if (!response.ok) return { error: response.status === 409 ? 'configure'
+      : [400, 413].includes(response.status) ? 'invalid' : 'network' };
+    if (!response.body) return { error: 'empty' };
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     let pending = '';
     try {
       while (true) {
         const part = await reader.read();
-        if (part.done) return 'interrupted';
-        const rows = (pending + part.value).split('\n');
+        const rows = (pending + (part.done ? '\n' : part.value)).split('\n');
         pending = rows.pop() ?? '';
         for (const row of rows) {
+          if (!row.trim()) continue;
           const event: LabEvent = JSON.parse(row);
-          if ('done' in event) return event.unsaved ? 'unsaved' : undefined;
-          if ('error' in event) return event.error;
+          if (!('delta' in event)) return event;
           append(event.delta);
         }
+        if (part.done) return { error: 'interrupted', unsaved: true };
       }
     } finally {
       reader.releaseLock();

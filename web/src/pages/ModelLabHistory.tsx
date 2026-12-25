@@ -62,7 +62,8 @@ export function ModelLabHistory({ id, revision, busy, close, select, removed }: 
       {sessions?.map(s => <div key={s.id} className="lab-session" aria-current={s.id === id}>
         <Button variant="plain" className="lab-open" disabled={busy || pending} onClick={() => void action(s.id, false)}>
           <strong>{s.title}</strong>
-          <small>{new Date(s.updated).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · {s.count} {t.turns}</small>
+          <small>{new Date(s.updated).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })} · {s.count} {t.turns}
+            {s.unfinished > 0 && ' · ' + t.unfinished}</small>
         </Button>
         <Button variant="plain" aria-label={t.deleteChat} disabled={busy || pending} onClick={() => setConfirm(s.id)}><Delete /></Button>
         {confirm === s.id && <div className="lab-row">

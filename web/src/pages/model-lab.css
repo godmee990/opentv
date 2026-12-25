@@ -127,6 +127,7 @@
 .lab-session[aria-current=true] { background: var(--otv-surface-2); }
 .lab .lab-open { flex-direction: column; align-items: start; text-align: left; }
 .lab-open strong, .lab-open small { overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.lab-open small { white-space: normal; }
 .lab-open strong { font-weight: 500; }
 .lab-session .lab-row { grid-column: 1 / -1; justify-content: end; }
 .lab-session .lab-row button:last-child { color: var(--otv-danger); }
@@ -145,3 +146,7 @@
   .lab header button { padding: var(--od-space-6); }
   .lab-params { grid-template-columns: 1fr; }
 }
+
+.lab-actions { flex-wrap: wrap; }
+.lab-issue { margin-top: var(--od-space-8); padding: var(--od-space-10); background: var(--otv-surface-2); border-radius: var(--od-radius-md); }
+.lab-issue summary { cursor: pointer; color: var(--otv-text-2); font-size: var(--od-text-sm); }

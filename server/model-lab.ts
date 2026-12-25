@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { stream } from 'hono/streaming';
 import * as z from 'zod';
-import { labEfforts, parameterLimits, type LabEffort, type LabError, type LabEvent, type LabModel, type LabRequest } from '../shared/model-lab.ts';
+import { labEfforts, parameterLimits, type LabEffort, type LabError, type LabEvent, type LabModel, type LabRequest, type LabTurn } from '../shared/model-lab.ts';
 import { labHistory } from './model-lab-history.ts';
 import { compatibleFetch, generateByokText } from './providers/compatible.ts';
 import type { ProviderService } from './providers/store.ts';
@@ -10,6 +10,8 @@ import { readBoundedResponse } from './projects/prism-templates.ts';
 
 const baseUrl = 'https://openrouter.ai/api/v1';
 const requestSchema = z.strictObject({
+  prior: z.int().nonnegative().optional(),
+  turnId: z.string().uuid().optional(),
   sessionId: z.string().uuid().optional(),
   effort: z.enum(labEfforts).optional(),
   model: z.string().min(1).max(256),
@@ -72,6 +74,7 @@ async function catalog(signal: AbortSignal): Promise<LabModel[]> {
 function providerFailure(status?: number): LabError {
   switch (status) {
     case 401: case 403: return 'auth';
+    case 408: case 504: return 'timeout';
     case 402: return 'credits';
     case 429: return 'rate';
     case 400: case 422: return 'unsupported';
@@ -140,45 +143,71 @@ export function modelLabRoutes(providers: Pick<ProviderService, 'getAgentProvide
     return stream(c, async out => {
       out.onAbort(() => controller.abort());
       const emit = async (event: LabEvent) => { await out.write(JSON.stringify(event) + '\n'); };
+      const turn: LabTurn = { id: body.turnId ?? crypto.randomUUID(), updated: Date.now(), status: 'interrupted',
+        question: body.messages.at(-1)!.content, model: body.model, answer: '' };
+      const save = body.sessionId && history
+        ? history.writer(body.sessionId, body.prior ?? (body.messages.length - 1) / 2) : undefined;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      function checkpoint() {
+        timer = undefined;
+        if (!save || !turn.answer.trim()) return true;
+        turn.updated = Date.now();
+        try {
+          return save(turn);
+        } catch {
+          console.warn('Model lab history checkpoint failed');
+          return false;
+        }
+      }
       let error: LabError = 'network';
       try {
         const model = (await catalog(signal)).find(m => m.id === body.model);
-        if (!model) return await emit({ error: 'unavailable' });
+        if (!model) { turn.status = 'unavailable'; return; }
         const effort = body.effort ?? model.efforts?.[0];
-        if (effort && !model.efforts?.includes(effort)) return await emit({ error: 'unsupported' });
+        if (effort && !model.efforts?.includes(effort)) { turn.status = 'unsupported'; return; }
         const reasoning = !effort || effort === 'default' ? undefined
           : effort === 'none' || effort === 'enabled' ? { enabled: effort === 'enabled' } : { effort };
         const params = Object.keys(parameterLimits).filter(k => Object.hasOwn(body, k));
-        if (params.some(k => !model.parameters.includes(k))) return await emit({ error: 'unsupported' });
+        if (params.some(k => !model.parameters.includes(k))) { turn.status = 'unsupported'; return; }
+        turn.effort = effort;
         const answer = await generateByokText({
+          stopAtDone: true,
           baseUrl, apiKey, signal, redirect: 'error', model: body.model,
           messages: body.system.trim() ? [{ role: 'system', content: body.system }, ...body.messages] : body.messages,
           temperature: body.temperature, maxTokens: body.max_tokens,
           openRouter: params.length || reasoning ? { top_p: body.top_p, reasoning, provider: { require_parameters: true } } : undefined,
-          onDelta: delta => emit({ delta }),
+          onDelta(delta) {
+            signal.throwIfAborted();
+            const first = !turn.answer.trimStart();
+            turn.answer += delta;
+            if (first) checkpoint();
+            else if (save && !timer) timer = setTimeout(checkpoint, 500);
+            return emit({ delta });
+          },
           httpError(status, payload) {
-            error = providerFailure(status ?? Number((payload as { error?: { code?: unknown } })?.error?.code));
+            const code = (payload as { error?: { code?: unknown } })?.error?.code;
+            if (code === 'content_filter' || code === 'content_policy_violation') error = 'content_filter';
+            else if (status || [400, 401, 402, 403, 404, 408, 422, 429, 503, 504].includes(Number(code))) {
+              error = providerFailure(status ?? Number(code));
+            } else error = 'error';
             return new Error(error);
           },
         });
-        if (!answer.content?.trim()) return await emit({ error: 'empty' });
-        if (!['stop', 'length'].includes(answer.finishReason ?? '')) return await emit({ error: 'interrupted' });
-        if (signal.aborted) return;
-        if (body.sessionId && history) {
-          let saved = false;
-          try {
-            saved = history.append(body.sessionId, { question: body.messages.at(-1)!.content,
-              answer: answer.content, model: model.id, effort }, (body.messages.length - 1) / 2);
-          } catch {
-            saved = false;
-          }
-          if (!saved) return await emit({ done: true, unsaved: true });
-        }
-        await emit({ done: true });
-      } catch {
-        await emit({ error });
+        const finish = answer.finishReason;
+        if (finish === 'content_filter' || finish === 'length' || finish === 'error') turn.status = finish;
+        else if (!turn.answer.trim()) turn.status = 'empty';
+        else if (finish === 'stop' || finish === '[DONE]') turn.status = finish === 'stop' ? 'stop' : 'done';
+      } catch (cause) {
+        turn.status = cause instanceof Error && cause.name === 'TimeoutError' ? 'timeout' : error;
       } finally {
+        clearTimeout(timer);
+        if (signal.aborted) turn.status = signal.reason?.name === 'TimeoutError' ? 'timeout' : 'stopped';
+        const saved = checkpoint();
         controller.abort();
+        const result: LabEvent = turn.status === 'stop' ? { done: true }
+          : turn.status === 'done' ? { done: true, finish: 'done' } : { error: turn.status };
+        if (!saved) result.unsaved = true;
+        await emit(result);
       }
     });
   });
