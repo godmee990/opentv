@@ -49,7 +49,9 @@ function prepare(dir) {
   const writer = upstream.match(/      \} else if \(effectiveNode.type === 'script'\) \{\n        if \(effectiveNode.data.scriptShots[\s\S]*?(?=      \} else if \(effectiveNode.type === 'image'\))/)?.[0];
   if (!writer) throw Error('Missing storyboard writer');
   write(executor, (old.slice(0, start) + writer + old.slice(end)).replaceAll('\n', '\r\n'));
-  run(root, 'git', 'diff', '--output=' + storyboard, baseline, desktopRevision, '--', 'server', 'shared', 'web/src');
+  run(root, 'git', 'diff', '-U1', '--output=' + storyboard, baseline, desktopRevision, '--', 'server', 'shared', 'web/src');
+  write(storyboard, read(storyboard).replace('{copy.fast}', '{treatment.fast}')
+    .replace('{copy.runIndependent}</Button> : !hasVideo', '{treatment.runIndependent}</Button> : !hasVideo'));
   run(dir, 'git', 'apply', '--no-index', storyboard);
   const adapted = read(executor).replaceAll('\r\n', '\n')
     .replace("effectiveNode.type === 'script' && effectiveNode.data.scriptShots?.length && modeLower === 'manual'", 'manualScript')

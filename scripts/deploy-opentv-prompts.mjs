@@ -8,7 +8,7 @@ import { existsSync, statSync, mkdirSync, readFileSync, renameSync, writeFileSyn
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import ts from 'typescript';
-import { timedServer, timedWeb, timedModules, recoveryServer, recoveryWeb, recoveryModules, historyServer, historyWeb, historyModules, openingServer, openingWeb, openingModules, labModules, labServer, labWeb, integrationBase, h3Server, h3Web, previousServer, previousModules, productionServer, productionWeb, promptChanges, promptModules, storyboardServer, storyboardWeb, storyboardModules } from './production-bundles.mjs';
+import { freeformServer, freeformWeb, freeformModules, timedServer, timedWeb, timedModules, recoveryServer, recoveryWeb, recoveryModules, historyServer, historyWeb, historyModules, openingServer, openingWeb, openingModules, labModules, labServer, labWeb, integrationBase, h3Server, h3Web, previousServer, previousModules, productionServer, productionWeb, promptChanges, promptModules, storyboardServer, storyboardWeb, storyboardModules } from './production-bundles.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const desktop = 'E:/Apps/OpenTV';
@@ -117,6 +117,7 @@ export function plan() {
   const server = hash(readFileSync(join(sidecar, 'server/index.mjs')));
   const bundle = new Map([
     [productionServer, [productionWeb, promptModules]],
+    [freeformServer, [freeformWeb, freeformModules]],
     [timedServer, [timedWeb, timedModules]],
     [recoveryServer, [recoveryWeb, recoveryModules]],
     [historyServer, [historyWeb, historyModules]],
