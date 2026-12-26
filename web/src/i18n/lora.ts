@@ -11,6 +11,11 @@ const zh = {
     timeout: '请求超时，请稍后再试。', invalid: '模型未返回完整的中文资料，请尝试其他模型。',
     network: 'OpenRouter 请求失败，请检查连接或账户额度。', pending: '此文件正在生成资料，请稍后再试。',
   },
+  connecting: '正在连接 RunPod…', downloading: '正在下载', checking: '正在校验大小和 SHA-256…', registering: '正在检查 ComfyUI 注册…',
+  failed: '失败', retry: '重试', absent: '未安装', failures: {
+    connecting: '请检查 RunPod 连接、挂载卷和校验工具。', downloading: '请检查下载源、网络和磁盘空间。',
+    checking: '请核对文件大小和 SHA-256。', registering: '请刷新 ComfyUI 模型并核对当前实例。',
+  },
   all: '全部', installed: '已安装', favorite: '收藏', tested: '已测试', category: '分类', variants: '版本与文件',
   fair: '普通', good: '良好', excellent: '优秀', clear: '清除评分', grade: '个人评分', notes: '备注',
   name: '中文名称', description: '中文说明', tags: '分类标签（用逗号分隔）', strength: '推荐强度', example: '提示词示例',
@@ -38,6 +43,11 @@ const en: typeof zh = {
     unsupported: 'No compatible JSON text model available. Choose another model.', rate: 'Rate limit reached. Try again later.',
     timeout: 'Request timed out. Try again later.', invalid: 'Incomplete Chinese details. Try another model.',
     network: 'OpenRouter request failed. Check your connection or credit balance.', pending: 'Generation is in progress for this file.',
+  },
+  connecting: 'Connecting to RunPod…', downloading: 'Downloading', checking: 'Checking size and SHA-256…', registering: 'Checking ComfyUI registration…',
+  failed: 'Failed', retry: 'Retry', absent: 'Not installed', failures: {
+    connecting: 'Check the RunPod connection, volume and verification tool.', downloading: 'Check the download source, connection and disk space.',
+    checking: 'Check the file size and SHA-256.', registering: 'Refresh ComfyUI models and check the active pod.',
   },
   all: 'All', installed: 'Installed', favorite: 'Favorite', tested: 'Tested', category: 'Category', variants: 'Version and file',
   fair: 'Fair', good: 'Good', excellent: 'Excellent', clear: 'Clear rating', grade: 'Your rating', notes: 'Personal notes',

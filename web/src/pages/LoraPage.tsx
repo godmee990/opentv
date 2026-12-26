@@ -1,8 +1,8 @@
 import { Button } from 'open-design-ui/button';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Grade, LoraCatalog, LoraEntry, LoraNotes } from '@shared/lora';
 import { api } from '../api/client';
-import { loraLibrary, matchesLora } from '../api/lora';
+import { loraLibrary, loraProgress, matchesLora } from '../api/lora';
 import { LoraDraftPanel } from './LoraDraftPanel';
 import { useI18n } from '../store/useI18n';
 import './lora.css';
@@ -11,6 +11,23 @@ const grades: Grade[] = ['fair', 'good', 'excellent'];
 const title = (f: LoraEntry) => f.personal?.name || f.title || f.path.split('/').at(-1);
 const tags = (f: LoraEntry) => [...f.tags, ...(f.personal?.tags ?? '').split(/[,\uFF0C\u3001]/).map(tag => tag.trim())].filter(Boolean);
 type Action = (...args: Parameters<typeof loraLibrary>) => Promise<boolean>;
+
+const installing = (file: LoraEntry) => !!file.progress && file.progress.phase !== 'failed';
+
+function InstallStatus({ file, detail }: { file: LoraEntry; detail?: boolean }) {
+  const t = useI18n().lora;
+  const state = file.progress;
+  if (!state) return file.installed ? <strong className="lr-installed">{t.installed}</strong> : detail ? <small>{t.absent}</small> : null;
+  if (state.phase === 'failed') return <span role={detail ? 'alert' : undefined}>{t.failed} · {t.failures[state.at]}</span>;
+  const bytes = state.phase === 'downloading' ? state.bytes : undefined;
+  return <span role={detail ? 'status' : undefined}>
+    {t[state.phase]} {bytes !== undefined && Math.floor(bytes / file.size * 100) + '%'}
+    {detail && <>
+      {bytes !== undefined && <small>{bytes.toLocaleString()} / {file.size.toLocaleString()} B</small>}
+      <progress aria-label={t[state.phase]} value={bytes} max={file.size} />
+    </>}
+  </span>;
+}
 
 export default function LoraPage() {
   const t = useI18n().lora;
@@ -22,11 +39,39 @@ export default function LoraPage() {
   const [grade, setGrade] = useState('');
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
+  const revision = useRef(0);
+  const refresh = useCallback(async () => {
+    const request = ++revision.current;
+    try {
+      const next = await loraLibrary();
+      if (request === revision.current) setLibrary(next);
+    } catch {
+      if (request === revision.current) {
+        setStatus(t.error);
+        setLibrary(current => ({ ...current }));
+      }
+    }
+  }, [t.error]);
+  async function install(file: LoraEntry) {
+    if (installing(file)) return;
+    revision.current++;
+    setStatus('');
+    setLibrary(current => ({ ...current, files: current.files.map(f =>
+      f === file ? { ...f, installed: undefined, progress: { phase: 'connecting' } } : f) }));
+    try {
+      await loraLibrary('install', { id: file.id, revision: file.revision });
+    } catch {
+      setStatus(t.error);
+    }
+    await refresh();
+  }
   const act: Action = async (action, body) => {
     setBusy(true);
     setStatus('');
     try {
-      setLibrary(await loraLibrary(action, body));
+      const next = await loraLibrary(action, body);
+      revision.current++;
+      setLibrary(next);
       return true;
     } catch {
       setStatus(t.error);
@@ -36,13 +81,35 @@ export default function LoraPage() {
     }
   };
   useEffect(() => {
-    let current = true;
-    loraLibrary().then(value => { if (current) setLibrary(value); }, () => { if (current) setStatus(t.error); });
-    return () => { current = false; };
-  }, [t.error]);
+    void refresh();
+  }, [refresh]);
+  useEffect(() => {
+    if (!library.files.some(installing)) return;
+    const controller = new AbortController();
+    const request = revision.current;
+    const timer = setTimeout(async () => {
+      try {
+        const jobs = await loraProgress(controller.signal);
+        if (controller.signal.aborted || request !== revision.current) return;
+        const current = new Map(jobs.map(job => [job.id + job.revision + job.sha256, job.progress]));
+        const statusFor = (file: LoraEntry) => current.get(file.id + file.revision + file.sha256);
+        if (library.files.some(file => installing(file) && !statusFor(file))) {
+          await refresh();
+          return;
+        }
+        setLibrary({ ...library, files: library.files.map(file => {
+          const progress = statusFor(file);
+          return progress ? { ...file, installed: undefined, progress } : file;
+        }) });
+      } catch {
+        if (!controller.signal.aborted) await refresh();
+      }
+    }, 750);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [library, refresh]);
   const files = library.files.filter(f => matchesLora(f, query) && (!category || tags(f).includes(category)) &&
     (!grade || grade === f.personal?.grade) && (!filter || (filter === 'favorite' ? f.personal?.favorite :
-      filter === 'installed' ? f.installed : f.results.some(r => r.render.comparison?.arm !== 'A'))));
+      filter === 'installed' ? f.installed || f.progress : f.results.some(r => r.render.comparison?.arm !== 'A'))));
   const file = files.find(f => f.id === selected) ?? files[0];
   return <section className="lora lora-page" data-testid="loras">
     <header className="lr-row"><div><h1>{t.title}</h1><small>Sentinel7/h3 · {t.subtitle}</small></div>
@@ -80,23 +147,23 @@ export default function LoraPage() {
     {file ? <div className="lr-columns">
       <aside>{files.map(f => <Button variant="plain" key={f.id} aria-pressed={file.id === f.id} onClick={() => { select(f.id); setStatus(''); }}>
         <strong>{f.personal?.favorite && '★ '}{title(f)}</strong>
-        <small>{f.installed && t.installed + ' · '}{f.personal?.grade && t[f.personal.grade] + ' · '}{f.path}</small>
+        <small><InstallStatus file={f} /> {f.personal?.grade && t[f.personal.grade] + ' · '}{f.path}</small>
       </Button>)}</aside>
       <article>
         <select aria-label={t.variants} value={file.id} onChange={e => { search(''); setFilter(''); setGrade(''); setCategory(''); select(e.target.value); }}>
           {library.files.filter(f => f.model === file.model).map(f =>
             <option key={f.id} value={f.id}>{f.path} · {f.sha256.slice(0, 10)}</option>)}
         </select>
-        <Details key={[file.id, file.revision, file.available].join(':')} file={file} act={act} busy={busy} ready={!!library.podReady} />
+        <Details key={[file.id, file.revision, file.available].join(':')} file={file} install={install} act={act} busy={busy} ready={!!library.podReady} />
       </article>
     </div> : <p>{t.empty}</p>}
   </section>;
 }
 
-function Details({ file, act, busy, ready }: {
-  file: LoraEntry; act: Action; busy: boolean; ready: boolean;
+function Details({ file, install, act, busy, ready }: {
+  file: LoraEntry; install: (file: LoraEntry) => Promise<void>; act: Action; busy: boolean; ready: boolean;
 }) {
-  const t = useI18n().lora;
+  const { lora: t, modelLab: lab } = useI18n();
   const [edits, change] = useState<LoraNotes>();
   const [generating, lock] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -107,7 +174,7 @@ function Details({ file, act, busy, ready }: {
   const [blur, obscure] = useState(true);
   const example = personal.example || [...file.triggers, file.title].filter(Boolean).join(', ');
   const cover = file.results.find(r => r.take === personal.cover) ?? file.results.find(r => r.render.comparison?.arm !== 'A');
-  const patch = (values: Partial<LoraNotes>) => change(previous => ({ ...previous ?? original, ...values }));
+  const patch = (values: Partial<LoraNotes>) => change(previous => ({ ...(previous ?? original), ...values }));
   async function save() {
     if (await act('notes', { id: file.id, personal })) {
       change(current => current === edits ? undefined : current);
@@ -116,6 +183,7 @@ function Details({ file, act, busy, ready }: {
   }
   return <>
     <div className="lr-row"><h2>{file.title || file.path}</h2>
+      <InstallStatus file={file} detail />
       <span role="status">{edits ? t.unsaved : saved ? t.saved : ''}</span>
       <Button variant="plain" aria-pressed={personal.favorite} onClick={() => patch({ favorite: !personal.favorite })}>★ {t.favorite}</Button>
     </div>
@@ -125,7 +193,9 @@ function Details({ file, act, busy, ready }: {
     <div className="lr-row">{file.tags.map(tag => <small key={tag}>{tag}</small>)}</div>
     <p>{t.triggers} · <code>{file.triggers.join(', ') || t.unknown}</code></p>
     {!file.available ? t.unavailable : !file.compatible ? t.incompatible : !ready ? t.config :
-      <Button variant="plain" disabled={busy} onClick={() => act('install', { id: file.id, revision: file.revision })}>{file.installed ? t.verify : t.download}</Button>}
+      <Button variant="plain" disabled={busy || installing(file)} onClick={() => install(file)}>
+        {file.progress?.phase === 'failed' ? t.retry : file.installed || file.revision === 'local' ? t.verify : t.download}
+      </Button>}
     {cover && <video key={cover.take} controls preload="metadata" src={api.getAssetFileUrl(cover.project, cover.asset)} />}
     <form onSubmit={e => { e.preventDefault(); if (!busy && !generating) void save(); }}>
       <div className="lr-row">{t.grade}
@@ -144,7 +214,7 @@ function Details({ file, act, busy, ready }: {
         } catch {
           setCopied('');
         }
-      }}>{copied === '' ? t.error : copied === example ? t.copied : t.copy}</Button>
+      }}>{copied === '' ? lab.copyFailed : copied === example ? t.copied : t.copy}</Button>
       <div className="lr-row"><label>{t.strength} <input type="number" min="-2" max="2" step="any" value={personal.strength ?? ''}
         onChange={e => patch({ strength: e.target.value ? e.target.valueAsNumber : undefined })} /></label>
         <Button variant="plain" type="submit" className="primary" disabled={busy || generating}>{t.save}</Button></div>

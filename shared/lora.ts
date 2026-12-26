@@ -63,7 +63,12 @@ export interface LoraResult {
   chosen?: boolean;
 }
 
+export type LoraTransfer = { phase: 'connecting' | 'checking' | 'registering' }
+  | { phase: 'downloading'; bytes?: number };
+export type LoraProgress = LoraTransfer | { phase: 'failed'; at: LoraTransfer['phase'] };
+
 export interface LoraEntry extends LoraFile {
+  progress?: LoraProgress;
   personal?: LoraNotes;
   installed?: string;
   available: boolean;

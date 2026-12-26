@@ -102,3 +102,75 @@ test('a verified pod, volume, digest, size and ComfyUI registration are required
   syncFiles(root, files.slice(1));
   assert.throws(() => checkStack(catalog(root, 'demo/disk').files, [slot]));
 });
+
+test('only marked transfer bytes survive split SSH chunks and long paths fit the PTY', async () => {
+  const pod = { pod: 'demo', login: 'demo-test', volume: 'disk', identity: 'key', projectsRoot: 'mock' };
+  const [file] = await source();
+  const name = 'h3-' + file.sha256 + '.safetensors';
+  const progress: unknown[] = [];
+  await verifyWeight(pod, { ...file, path: '山'.repeat(480) + '/sky.safetensors' }, async (_args, input, _signal, send) => {
+    const lines = input.split('\n');
+    assert.ok(lines.every(line => line.length < 4096));
+    const script = Buffer.from(lines.filter(line => line.startsWith('echo ')).map(line => line.split(' ')[1]).join(''), 'base64').toString();
+    assert.ok(script.indexOf('c62f189a') < script.indexOf('export -f curl'));
+    assert.ok(script.includes('stat -c %s -- "$part"'));
+    const marker = script.split('echo ').at(-1)!;
+    for (const chunk of ['noise 55\n', marker.slice(0, 8), marker.slice(8) + ' downloading\r\r\n' + marker + ' 2',
+      '1\r\n' + marker + ' 999\n' + marker + ' checking\r\n']) send?.(chunk);
+    return name + '\n' + marker + '\n';
+  }, async () => Response.json({ LoraLoaderModelOnly: { input: { required: { lora_name: [[name]] } } } }),
+  undefined, undefined, state => progress.push(state));
+  assert.deepEqual(progress, [{ phase: 'downloading' }, { phase: 'downloading', bytes: 21 }, { phase: 'checking' }, { phase: 'registering' }]);
+});
+
+test('installation state belongs to the selected pod and revision and failed verification clears success', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'progress-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const configPath = join(root, 'config.json');
+  const target = (volume: string) => writeFile(join(root, 'lora-runpod.json'), JSON.stringify({
+    pod: 'demo', login: 'demo-user', volume, identity: join(root, 'key'), projectsRoot: root,
+  }));
+  await target('disk');
+  const files = await source();
+  syncFiles(root, files);
+  const [file] = files;
+  const name = 'sky.safetensors';
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let calls = 0;
+  const app = loraRoutes({ configPath, getAgentProviderApiKey: async () => undefined, listProviders: async () => [{
+    id: 'local-minimax-h3', kind: 'local-video', name: 'mock', enabled: true, notes: 'engine=comfyui;ref2va=companion',
+    baseUrl: 'https://demo-8188.proxy.runpod.net',
+  }] }, root, true, source, async (_pod, _file, _cmd, _fetch, existing, _signal, report) => {
+    calls++;
+    if (existing) {
+      report?.({ phase: 'checking' });
+      throw Error('private diagnostic');
+    }
+    report?.({ phase: 'downloading', bytes: 21 });
+    started.resolve();
+    await release.promise;
+    return name;
+  });
+  const run = () => app.request('/install', { method: 'POST', body: JSON.stringify({ id: file.id, revision: file.revision }) });
+  const pending = run();
+  await started.promise;
+  const state = async () => (await (await app.request('/')).json()).files[0];
+  assert.deepEqual((await state()).progress, { phase: 'downloading', bytes: 21 });
+  assert.equal((await run()).status, 409);
+  assert.equal(calls, 1);
+  await target('other');
+  assert.deepEqual(await (await app.request('/progress')).json(), []);
+  release.resolve();
+  assert.equal((await pending).status, 400);
+  await target('disk');
+  assert.equal((await state()).installed, undefined);
+  assert.equal((await run()).status, 200);
+  assert.equal((await state()).installed, name);
+  assert.equal((await run()).status, 400);
+  assert.deepEqual((await state()).progress, { phase: 'failed', at: 'checking' });
+  assert.equal((await state()).installed, undefined);
+  syncFiles(root, [{ ...file, revision: 'e'.repeat(40) }]);
+  assert.equal((await state()).progress, undefined);
+  assert.equal((await run()).status, 409);
+});

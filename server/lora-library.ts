@@ -34,10 +34,16 @@ export function syncFiles(root: string, files: LoraFile[]) {
   });
 }
 
+export function clearInstall(root: string, pod: string, id: string) {
+  database(root, db => db.prepare('DELETE FROM installs WHERE pod=? AND id=?').run(pod, id));
+}
+
 export function recordInstall(root: string, pod: string, file: LoraFile, name: string) {
   database(root, db => {
     if (file.revision === 'local') save(db, file);
-    else if (!db.prepare("SELECT 1 FROM files WHERE id=? AND available AND json_extract(source, '$.revision')=?").get(file.id, file.revision)) {
+    else if (!db.prepare(`SELECT 1 FROM files WHERE id=? AND available AND json_extract(source, '$.revision')=?
+      AND json_extract(source, '$.sha256')=? AND json_extract(source, '$.size')=? AND json_extract(source, '$.compatible')=1`)
+      .get(file.id, file.revision, file.sha256, file.size)) {
       throw Error('Source changed');
     }
     db.prepare('DELETE FROM installs WHERE pod=? AND name=? AND id<>? AND id IN (SELECT id FROM files WHERE json_extract(source, \'$.sha256\')<>?)')

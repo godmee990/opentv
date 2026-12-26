@@ -26,7 +26,7 @@ test('reviewed FL2VA applies ordered weights to text and frames and rejects chan
   const providerId = 'local-minimax-h3';
   const model = 'local/minimax-h3-fl2va';
   await server.providers.upsertProvider({ id: providerId, kind: 'local-video', name: 'mock', enabled: true,
-    baseUrl: 'https://test-8188.proxy.runpod.net', notes: 'engine=comfyui;ref2va=companion' });
+    baseUrl: 'https://test-8188.proxy.runpod.net', notes: 'engine=comfyui' });
   const pod = { pod: 'test', volume: 'disk', login: 'test-user', identity: join(root, 'key'), projectsRoot: root };
   await writeFile(join(root, 'lora-runpod.json'), JSON.stringify(pod));
   const names = ['first.safetensors', 'second.safetensors'];

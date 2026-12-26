@@ -1,9 +1,12 @@
+import type { LoraFile, LoraProgress } from '../shared/lora.ts';
 import { Hono } from 'hono';
 import { draftRoutes } from './lora-draft.ts';
 import type { ProviderService } from './providers/store.ts';
 import { binding, getPod, verifyWeight, type Pod } from './lora-pod.ts';
 import { fileId, importH3, readCard } from './lora-source.ts';
-import { catalog, checkStack, recordInstall, saveCombo, saveNotes, syncFiles } from './lora-library.ts';
+import { catalog, checkStack, clearInstall, recordInstall, saveCombo, saveNotes, syncFiles } from './lora-library.ts';
+
+type InstallJob = Pick<LoraFile, 'id' | 'revision' | 'sha256'> & { target: string; progress: LoraProgress };
 
 export function loraRoutes(providers: Pick<ProviderService, 'configPath' | 'listProviders' | 'getAgentProviderApiKey'>, root: string, desktop: boolean,
   source = () => importH3(fetch, catalog(root).files.find(f => f.available && f.revision !== 'local')?.revision), install = verifyWeight) {
@@ -12,6 +15,8 @@ export function loraRoutes(providers: Pick<ProviderService, 'configPath' | 'list
   else app.post('/draft', c => c.json({ error: 'Desktop session required' }, 403));
   let syncing = false;
   const pod = async () => getPod(providers.configPath, await providers.listProviders(), root);
+  const jobs = new Map<string, InstallJob>();
+  const key = (target: string, file: LoraFile) => [target, file.id, file.revision, file.sha256].join(':');
   const library = async () => {
     if (!desktop) return { ...catalog(root), podReady: false };
     let target: Pod;
@@ -21,10 +26,18 @@ export function loraRoutes(providers: Pick<ProviderService, 'configPath' | 'list
       if (!(error instanceof Error)) throw error;
       return { ...catalog(root), podReady: false };
     }
-    return { ...catalog(root, binding(target)), podReady: true };
+    const result = catalog(root, binding(target));
+    for (const file of result.files) file.progress = jobs.get(key(binding(target), file))?.progress;
+    return { ...result, podReady: true };
   };
   app.onError((_, c) => c.json({ error: 'LoRA operation failed' }, 400));
   app.get('/', async c => c.json(await library()));
+  if (desktop) app.get('/progress', async c => {
+    const target = binding(await pod());
+    c.header('Cache-Control', 'no-store');
+    return c.json([...jobs.values()].filter(job => job.target === target).map(({ id, revision, sha256, progress }) =>
+      ({ id, revision, sha256, progress })));
+  });
   app.post('/sync', async c => {
     if (syncing) return c.json({ error: 'Sync in progress' }, 409);
     syncing = true;
@@ -51,15 +64,31 @@ export function loraRoutes(providers: Pick<ProviderService, 'configPath' | 'list
     if (!desktop) return c.json({ error: 'Desktop session required' }, 403);
     const target = await pod();
     const { id, revision, name, size, sha256, approveH3 } = await c.req.json<{ id?: string; revision?: string; name?: string; size: number; sha256?: string; approveH3?: boolean }>();
-    const file = id ? catalog(root).files.find(f => f.id === id && f.available && f.revision === revision) :
+    const destination = binding(target);
+    const file = id ? catalog(root, destination).files.find(f => f.id === id && f.available && f.revision === revision) :
       approveH3 === true && typeof name === 'string' && typeof sha256 === 'string' ? {
         ...readCard(''), model: 'local', version: name, revision: 'local', title: name, compatible: true,
         path: name, size, sha256, id: fileId('local:' + name, sha256),
       } : undefined;
-    if (!file) return c.json({ error: 'Check source' }, 409);
-    const installed = await install(target, file, undefined, undefined, undefined, c.req.raw.signal);
-    if (binding(target) !== binding(await pod())) throw Error('Destination changed');
-    recordInstall(root, binding(target), file, installed);
+    if (!file?.compatible) return c.json({ error: 'Check source' }, 409);
+    const token = key(destination, file);
+    const prior = jobs.get(token);
+    if (prior && prior.progress.phase !== 'failed') return c.json({ error: 'Already installing' }, 409);
+    const job: InstallJob = { target: destination, id: file.id, revision: file.revision, sha256: file.sha256,
+      progress: { phase: 'connecting' } };
+    const existing = 'installed' in file ? file.installed : undefined;
+    if (existing) clearInstall(root, destination, file.id);
+    jobs.set(token, job);
+    try {
+      const installed = await install(target, file, undefined, undefined, existing, undefined, state => { job.progress = state; });
+      if (destination !== binding(await pod())) throw Error('Destination changed');
+      recordInstall(root, destination, file, installed);
+      jobs.delete(token);
+    } catch (error) {
+      if (!id) jobs.delete(token);
+      else if (job.progress.phase !== 'failed') job.progress = { phase: 'failed', at: job.progress.phase };
+      throw error;
+    }
     return c.json(await library());
   });
   return app;

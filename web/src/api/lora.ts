@@ -10,6 +10,12 @@ export async function loraLibrary(action?: 'sync' | 'install' | 'notes' | 'combo
   return response.json();
 }
 
+export async function loraProgress(signal: AbortSignal): Promise<Pick<LoraEntry, 'id' | 'revision' | 'sha256' | 'progress'>[]> {
+  const response = await apiFetch('/loras/progress', { cache: 'no-store', signal });
+  if (!response.ok) throw new ApiError('LoRA progress', response.status);
+  return response.json();
+}
+
 export async function generateLoraDraft(input: LoraDraftRequest, signal: AbortSignal): Promise<LoraDraftResult> {
   const response = await apiFetch('/loras/draft', {
     method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),

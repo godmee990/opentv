@@ -52,6 +52,8 @@ test('desktop library persists ratings and the video picker dispatches only afte
   await page.setViewport({ width: 1440, height: 900 });
   await page.setRequestInterception(true);
   let picker = false;
+  let transfer = false;
+  const finishInstall = Promise.withResolvers<void>();
   const model = 'demo/text';
   const draft = { name: '晨光', description: '适合表现清晨柔和的光线。', tags: '朝霞, 薄雾', example: 'Cloud, 远山倒映在湖面。' };
   const requests: unknown[] = [];
@@ -77,8 +79,17 @@ test('desktop library persists ratings and the video picker dispatches only afte
       return request.respond({ contentType: 'application/json', body: JSON.stringify({ draft }) });
     }
     if (target.pathname === '/api/agents') return request.respond({ contentType: 'application/json', body: '{"agents":[]}' });
-    if (picker && target.pathname === '/api/loras') return request.respond({ contentType: 'application/json',
-      body: JSON.stringify({ ...catalog(root, 'test/disk'), podReady: true }) });
+    if (picker && target.pathname.startsWith('/api/loras')) {
+      if (target.pathname.endsWith('/install')) {
+        transfer = true;
+        await finishInstall.promise;
+      }
+      const data = catalog(root, 'test/disk');
+      const progress = { phase: 'downloading' as const, bytes: 21 };
+      if (transfer) Object.assign(data.files[1], { progress });
+      const body = target.pathname.endsWith('/progress') ? (transfer ? [{ ...variant, progress }] : []) : { ...data, podReady: true };
+      return request.respond({ contentType: 'application/json', body: JSON.stringify(body) });
+    }
     return request.continue({ headers: { ...request.headers(), 'X-OpenTV-Token': server.apiToken! } });
   });
   try {
@@ -176,6 +187,34 @@ test('desktop library persists ratings and the video picker dispatches only afte
     assert.equal(await page.$eval('.lr-draft button.primary', el => (el as HTMLButtonElement).disabled), true);
     assert.equal(catalogs, 4);
     picker = true;
+    await page.reload({ waitUntil: 'networkidle2' });
+    await page.waitForSelector('article .lr-installed');
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
+      const colors = await page.$$eval('.lr-installed', nodes => nodes.map(node => getComputedStyle(node).color));
+      assert.equal(colors.length, 2);
+      for (const color of colors) {
+        const [r, g, b] = color.match(/\d+/g)!.map(Number);
+        assert.ok(r > g + 45 && r > b + 45, color);
+      }
+    }
+    await page.select('article select', variant.id);
+    await page.type('textarea[name=name]', 'temporary');
+    await page.click('article > button');
+    await page.waitForSelector('article progress[value="21"]');
+    assert.match(await page.$eval('article', el => el.innerText), /50%/);
+    assert.equal(catalog(root).files[1].personal, undefined);
+    await page.select('article select', file.id);
+    assert.equal(await page.$('article progress'), null);
+    assert.ok(await page.$('article .lr-installed'));
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('article select');
+    await page.select('article select', variant.id);
+    await page.waitForSelector('article progress[value="21"]');
+    assert.equal(await page.$eval('textarea[name=name]', el => el.value), '');
+    transfer = false;
+    finishInstall.resolve();
+    await page.waitForSelector('article progress', { hidden: true });
     await page.goto(url + '/projects/' + project.id + '/canvas/' + canvas.id + '?lang=zh-CN', { waitUntil: 'networkidle2' });
     await page.$eval('.react-flow__node[data-id="sky"]', el => (el as HTMLElement).click());
     await page.waitForSelector('[data-testid=lora-picker]');
