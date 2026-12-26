@@ -244,6 +244,13 @@ test('desktop library persists ratings and the video picker dispatches only afte
     assert.equal(await page.$$eval('dialog.lora select:first-of-type option[value]:not([value=""])', rows => rows.length), 1);
     await page.select('dialog.lora select', file.id);
     await page.waitForSelector('.lr-card');
+    assert.equal(await page.$eval('.lr-example pre', el => el.textContent), draft.example);
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {
+      configurable: true, value: { writeText: async (text: string) => { document.title = text; } },
+    }));
+    await page.click('.lr-example button');
+    assert.equal(await page.title(), draft.example);
+    assert.match(await page.$eval('dialog.lora > pre', el => el.textContent), /^Lake/);
     assert.equal(await page.$eval('dialog.lora button.primary', el => (el as HTMLButtonElement).disabled), true);
     await t.waitFor(async () => {
       const stored = await server.store.getCanvas(project.id, canvas.id);

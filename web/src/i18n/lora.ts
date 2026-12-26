@@ -1,6 +1,7 @@
 declare const __OPENTV_MOUNTED__: boolean;
 const mounted = typeof __OPENTV_MOUNTED__ !== 'undefined' && __OPENTV_MOUNTED__;
 const zh = {
+  fallback: '提示词参考（由触发词和标题组成）',
   h3: { comparison: 'A 仅用 Turbo，B 另加以下 LoRA', roles: '参考用途', reference: '通用参考', character: '人物身份', scene: '场景构图', motion: '动作参考', audio: '声音参考',
     preview: '展开提交预览', final: '提交提示词', pending: '待上游生成、自动判定或分段处理后确定。', draft: '草稿，最终内容请看运行前检查',
     hint: '同场人物请分别选择人物身份。参考图不会作为首尾帧。', reset: '恢复默认' },
@@ -38,6 +39,7 @@ const zh = {
   stale: '请重新选择已校验的版本', readonly: '仅支持单个 RunPod H3 视频，请检查模型、模式与批次数。',
 };
 const en: typeof zh = {
+  fallback: 'Suggested prompt from triggers and title',
   h3: { comparison: 'A uses Turbo only. B adds the LoRAs below.', roles: 'Reference roles', reference: 'General', character: 'Character identity', scene: 'Setting', motion: 'Motion', audio: 'Audio',
     preview: 'Preview submission', final: 'Submitted prompt', pending: 'Pending upstream inputs, automatic treatment or segment processing.', draft: 'Draft · check the submission before running',
     hint: 'Choose character identity for each person in the scene. References are not frame anchors.', reset: 'Reset' },

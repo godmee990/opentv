@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Grade, LoraCatalog, LoraEntry, LoraNotes } from '@shared/lora';
 import { api } from '../api/client';
 import { loraLibrary, loraProgress, matchesLora } from '../api/lora';
+import { exampleFor, LoraExample } from './LoraExample';
 import { LoraDraftPanel } from './LoraDraftPanel';
 import { useI18n } from '../store/useI18n';
 import './lora.css';
@@ -163,16 +164,15 @@ export default function LoraPage() {
 function Details({ file, install, act, busy, ready }: {
   file: LoraEntry; install: (file: LoraEntry) => Promise<void>; act: Action; busy: boolean; ready: boolean;
 }) {
-  const { lora: t, modelLab: lab } = useI18n();
+  const t = useI18n().lora;
   const [edits, change] = useState<LoraNotes>();
   const [generating, lock] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [copied, setCopied] = useState<string>();
   const original = file.personal ?? { name: '', description: '', notes: '', tags: '', favorite: false, example: '' };
   const personal = edits ?? original;
   const [gallery, load] = useState(false);
   const [blur, obscure] = useState(true);
-  const example = personal.example || [...file.triggers, file.title].filter(Boolean).join(', ');
+  const example = exampleFor(file, personal.example);
   const cover = file.results.find(r => r.take === personal.cover) ?? file.results.find(r => r.render.comparison?.arm !== 'A');
   const patch = (values: Partial<LoraNotes>) => change(previous => ({ ...(previous ?? original), ...values }));
   async function save() {
@@ -207,14 +207,7 @@ function Details({ file, install, act, busy, ready }: {
         <textarea readOnly={generating} name={key} rows={key === 'description' ? 3 : 1} value={personal[key]} placeholder={key === 'example' ? example : ''}
           onChange={e => patch({ [key]: e.target.value })} />
       </label>)}
-      <Button variant="plain" type="button" disabled={!example.trim()} onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(example);
-          setCopied(example);
-        } catch {
-          setCopied('');
-        }
-      }}>{copied === '' ? lab.copyFailed : copied === example ? t.copied : t.copy}</Button>
+      <LoraExample text={example} fallback={!personal.example.trim()} />
       <div className="lr-row"><label>{t.strength} <input type="number" min="-2" max="2" step="any" value={personal.strength ?? ''}
         onChange={e => patch({ strength: e.target.value ? e.target.valueAsNumber : undefined })} /></label>
         <Button variant="plain" type="submit" className="primary" disabled={busy || generating}>{t.save}</Button></div>

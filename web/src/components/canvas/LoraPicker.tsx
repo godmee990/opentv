@@ -8,6 +8,7 @@ import { api } from '../../api/client';
 import { loraLibrary, matchesLora } from '../../api/lora';
 import { useAppStore } from '../../store/useAppStore';
 import { useI18n } from '../../store/useI18n';
+import { exampleFor, LoraExample } from '../../pages/LoraExample';
 import '../../pages/lora.css';
 
 export default function LoraPicker({ node }: { node: CanvasNode }) {
@@ -128,6 +129,7 @@ export default function LoraPicker({ node }: { node: CanvasNode }) {
         const patch = (values: Partial<LoraSlot>) => save(slots.map((item, j) => i === j ? { ...item, ...values } : item));
         return <div className="lr-card" key={s.id + i}>
           <strong>{file?.personal?.name || file?.title || s.name} · {file?.path}</strong>
+          <LoraExample text={file ? exampleFor(file) : [...s.triggers, s.name].join(', ')} fallback={!file?.personal?.example.trim()} preview />
           <div className="lr-row">
             <label><input type="checkbox" checked={s.enabled} onChange={() => patch({ enabled: !s.enabled })} /> {t.enabled}</label>
             <label>{t.weight} <input type="number" min="-2" max="2" step="0.05" value={s.strength}
