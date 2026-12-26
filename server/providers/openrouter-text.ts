@@ -1,3 +1,4 @@
+import type { DenialEvidence } from '../../shared/lora.ts';
 import type { TextDiagnostics, TextFailure } from '../../shared/openrouter-text.ts';
 import { desktopTextFailure } from '../desktop-diagnostics.ts';
 import { readErrorEnvelope } from './error-body.ts';
@@ -33,6 +34,12 @@ function id(value: unknown) {
   if (/^(?:gen-\d{9,13}-[a-z\d]{6,64}|req-[a-f\d]{6,64}|[a-f\d]{32}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i.test(value)) return value;
 }
 
+function providerStatus(status: unknown) {
+  if (status === 'PERMISSION_DENIED' || status === 'UNAUTHENTICATED' || status === 'RESOURCE_EXHAUSTED' || status === 'INVALID_ARGUMENT') {
+    return status;
+  }
+}
+
 function providerError(d: TextDiagnostics, raw: unknown) {
   if (typeof raw === 'string') {
     if (raw.length > 65536) {
@@ -57,10 +64,8 @@ function providerError(d: TextDiagnostics, raw: unknown) {
   const candidate = object(Array.isArray(data.candidates) && data.candidates[0]);
   const block = object(data.promptFeedback).blockReason ?? candidate.finishReason ?? error.blockReason ?? data.blockReason;
   if (block === 'SAFETY' || block === 'BLOCKLIST' || block === 'PROHIBITED_CONTENT' || block === 'SPII') d.blockReason = block;
-  const status = error.status;
-  if (status === 'PERMISSION_DENIED' || status === 'UNAUTHENTICATED' || status === 'RESOURCE_EXHAUSTED' || status === 'INVALID_ARGUMENT') {
-    d.providerStatus = status;
-  }
+  const status = providerStatus(error.status);
+  if (status) d.providerStatus = status;
   return error;
 }
 
@@ -161,6 +166,39 @@ const denialWords = new Set((
   'verification verified verify violates violation was we were will with within workspace you your'
 ).split(' '));
 
+const denialPhrases = new RegExp('\\b(?:' + [
+  /(?:(?:your|this|the) )?(?:request|prompt|input|content|provider|access|model|account)/.source +
+    /(?: (?:is|was|has been|isn't|wasn't|is not|was not|not))? /.source +
+    /(?:blocked|flagged|denied|rejected|restricted|refused|allowed|permitted|supported|available|prohibited|disabled|returned error)/.source +
+    /(?: by (?:this|the) provider)?/.source,
+  /(?:content|usage|safety|provider's|moderation) polic(?:y|ies)|(?:safety|content) filter|terms of (?:use|service)/.source,
+  /(?:not|isn't|aren't) (?:supported|allowed|available|permitted)|(?:your |this )?(?:region|country|location)/.source,
+  /(?:access|permission|approval) (?:to|for|requires|is required|is restricted)|(?:not|never) (?:blocked|flagged|denied|rejected)/.source,
+  /(?:additional )?approval|permissions?|access|moderation|safety|guardrails?|policy|blocked|rejected|flagged|forbidden|denied/.source,
+  /prohibited_content|content_policy_violation|permission_denied|blocklist|content_filter/.source,
+].join('|') + ')\\b', 'g');
+
+function denialFragments(raw: string, key: string, messages: Request['messages']) {
+  const text = raw.toLowerCase().replaceAll('’', "'")
+    .replace(/(?:https?:\/\/|www\.)\S+|(?<!\S)\S+@\S+|["“`][^"”`]*["”`]?|(?<!\w)'[^']*'?|<[^>]*>?|\{[\s\S]*/g, ' … ')
+    .replace(/\s+/g, ' ');
+  const sent = messages.map(m => m.content?.toLowerCase().replace(/[^a-z]+/g, ' ') ?? '');
+  const secret = key.toLowerCase();
+  let result = '';
+  let end = 0;
+  for (const match of text.matchAll(denialPhrases)) {
+    const part = match[0];
+    if (/[-/@]/.test(text[match.index - 1] ?? '') || /^[-/@]|^\.\w/.test(text.slice(match.index + part.length))) continue;
+    if (part.includes(secret) || secret.includes(part) || sent.some(input => input.includes(part.replaceAll('_', ' ')))) continue;
+    const gap = text.slice(end, match.index);
+    const next = result + (gap.trim() ? ' … ' : gap) + (part.includes('_') ? part.toUpperCase() : part);
+    if (next.length > 238) break;
+    result = next;
+    end = match.index + part.length;
+  }
+  if (result) return (result + (text.slice(end).trim() ? ' …' : '')).trim();
+}
+
 function shotDenial(raw: unknown, key: string, messages: Request['messages']) {
   if (typeof raw !== 'string' || raw.length > 240) return;
   const text = raw.replace(/^ +| +$/g, '').replace(/ +/g, ' ');
@@ -177,6 +215,20 @@ function shotDenial(raw: unknown, key: string, messages: Request['messages']) {
   return text;
 }
 
+function shotDetails(error: Record<string, unknown>, key: string, messages: Request['messages']) {
+  const { flagged_input, reasons } = object(error.metadata);
+  const inputs = typeof flagged_input === 'string' ? [...messages, { role: 'user' as const, content: flagged_input }] : messages;
+  const upstreamMessage = shotDenial(error.message, key, inputs);
+  const fragments = !upstreamMessage && typeof error.message === 'string'
+    ? denialFragments(error.message, key, inputs) : undefined;
+  const codes = Array.isArray(reasons) ? [...new Set(reasons.filter((r): r is string =>
+    typeof r === 'string' && errors.get(r) === 'moderation'))] : [];
+  const status = providerStatus(error.status) ?? providerStatus(error.type);
+  const denialEvidence: DenialEvidence | undefined = fragments || codes.length || status
+    ? { fragments, reasons: codes.length ? codes : undefined, status } : undefined;
+  return { upstreamMessage, denialEvidence };
+}
+
 export async function openRouterText(input: Request) {
   const { model, messages, apiKey, signal, onDelta, temperature, maxTokens, top_p, reasoning } = input;
   const provider: TextDiagnostics['parameters']['provider'] = { allow_fallbacks: false };
@@ -188,6 +240,7 @@ export async function openRouterText(input: Request) {
   };
   let envelope: unknown;
   let upstreamMessage: string | undefined;
+  let denialEvidence: DenialEvidence | undefined;
   try {
     signal.throwIfAborted();
     const answer = await generateByokText({
@@ -207,7 +260,7 @@ export async function openRouterText(input: Request) {
           diagnostics.bodyKind = kind;
           observe(diagnostics, value);
           if (input.source === 'shot' && input.showDenial && response.status === 403) {
-            upstreamMessage = shotDenial(object(object(value).error).message, apiKey, messages);
+            ({ upstreamMessage, denialEvidence } = shotDetails(object(object(value).error), apiKey, messages));
           }
           return new Error('OpenRouter error');
         },
@@ -232,7 +285,7 @@ export async function openRouterText(input: Request) {
     else if (cause instanceof Error && cause.name === 'TimeoutError') diagnostics.reason = 'timeout';
     diagnostics.reason ??= cause instanceof SyntaxError
       ? 'invalid' : 'network';
-    return { diagnostics, upstreamMessage };
+    return { diagnostics, upstreamMessage, denialEvidence };
   } finally {
     desktopTextFailure(input.source, diagnostics);
   }

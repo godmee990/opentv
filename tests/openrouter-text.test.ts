@@ -75,8 +75,8 @@ test('shot details preserve filtered denial fragments without assigning a cause 
     ? Response.json({ data: [{ id: model, name: 'Test', supported_parameters: ['max_tokens'],
       architecture: { input_modalities: ['text'], output_modalities: ['text'] } }] })
     : Response.json({ error }, { status: 403 }));
-  async function send(message: string, showDenial = true, metadata = {}, status?: string) {
-    error = { code: 403, message, metadata: { provider_name: 'Google', ...metadata }, status };
+  async function send(message: string, showDenial = true, metadata = {}, status?: string, type?: string) {
+    error = { code: 403, message, metadata: { provider_name: 'Google', ...metadata }, status, type };
     const response = await app.request('/suggest', { method: 'POST', body: JSON.stringify({ prompt, model, showDenial }) });
     assert.equal(response.headers.get('cache-control'), 'no-store');
     const result = await response.json();
@@ -110,6 +110,8 @@ test('shot details preserve filtered denial fragments without assigning a cause 
   assert.deepEqual(result.denialEvidence, { reasons: ['SAFETY', 'content_policy_violation'], status: 'PERMISSION_DENIED' });
   assert.equal((await send('Prompt blocked', false, meta, 'PERMISSION_DENIED')).denialEvidence, undefined);
   assert.equal((await send('PRIVATE "prompt blocked" https://example.org/moderation', true, {}, 'PRIVATE')).denialEvidence, undefined);
+  assert.deepEqual((await send('PRIVATE', true, {}, undefined, 'PERMISSION_DENIED')).denialEvidence, { status: 'PERMISSION_DENIED' });
+  assert.equal((await send('sk-policy-secret safety.example.org PRIVATE')).denialEvidence, undefined);
   const flagged = await send('Access denied for additional approval', true, { flagged_input: 'additional approval' });
   assert.equal(flagged.upstreamMessage, undefined);
   assert.doesNotMatch(JSON.stringify(flagged), /additional approval/);

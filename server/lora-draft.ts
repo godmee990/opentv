@@ -149,7 +149,7 @@ export function draftRoutes(providers: Pick<ProviderService, 'getAgentProviderAp
       if (!selected || !suggestionModelId(input.model)) return c.json({ error: 'unsupported' }, 409);
       const credential = await shotKey();
       if (!credential.key) return c.json({ error: credential.error }, 409);
-      const { diagnostics, envelope, upstreamMessage } = await openRouterText({
+      const { diagnostics, envelope, upstreamMessage, denialEvidence } = await openRouterText({
         source: 'shot', showDenial: input.showDenial, apiKey: credential.key, signal, model: selected.id, maxTokens: 1400,
         requireParameters: selected.parameters.includes('max_tokens'),
         messages: [{ role: 'system', content: shotSystem }, { role: 'user', content: input.prompt }],
@@ -158,7 +158,7 @@ export function draftRoutes(providers: Pick<ProviderService, 'getAgentProviderAp
         const error = shotError(diagnostics.reason);
         const status = error === 'rate' ? 429 : error === 'timeout' ? 504
           : ['network', 'refused', 'invalid'].includes(error) ? 502 : 409;
-        return c.json({ error, diagnostics, upstreamMessage }, status);
+        return c.json({ error, diagnostics, upstreamMessage, denialEvidence }, status);
       }
       const data = completion.extend({
         model: z.string().refine(id => id === selected.id || id === selected.canonical),

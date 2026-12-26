@@ -13,7 +13,9 @@ export function useRequestCopy() {
 
 export type RequestSnapshot = { data: TextDiagnostics; system: string; user: string };
 
-export function RequestDetails({ data, system, user, upstreamMessage }: RequestSnapshot & { upstreamMessage?: string }) {
+export function RequestDetails({ data, system, user, upstreamMessage, denialEvidence }: RequestSnapshot & {
+  upstreamMessage?: string; denialEvidence?: import('@shared/lora').DenialEvidence;
+}) {
   const t = useRequestCopy();
   const labels = t.request;
   const panel = useRef<HTMLDetailsElement>(null);
@@ -25,7 +27,9 @@ export function RequestDetails({ data, system, user, upstreamMessage }: RequestS
     [labels.at, data.at], [labels.phase, data.phase && labels.phases[data.phase]],
     [labels.body, data.bodyKind && labels.kinds[data.bodyKind]], [labels.ray, data.ray],
     upstreamMessage ? [labels.unverified, upstreamMessage]
+      : denialEvidence?.fragments ? [labels.fragments, denialEvidence.fragments]
       : [labels.message, data.hasMessage == null ? undefined : data.hasMessage ? labels.present : labels.absent],
+    [labels.reasons, denialEvidence?.reasons?.join(', ')], [labels.status, denialEvidence?.status],
     [labels.rawKind, data.rawKind && labels.kinds[data.rawKind]], [labels.providerStatus, data.providerStatus],
     [labels.blockReason, data.blockReason], [labels.guardrail, data.guardrailBlocked && labels.blocked],
     [labels.endpoint, data.endpoint], [labels.requested, data.model], [labels.returned, data.returnedModel],

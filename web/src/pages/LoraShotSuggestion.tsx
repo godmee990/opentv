@@ -157,6 +157,7 @@ export function LoraShotSuggestion({ prompt, edit }: { prompt: string; edit: (te
           : <Button variant="plain" data-testid="apply-shot" disabled={prompt !== source} onClick={() => edit(answer.suggestion)}>{q.apply}</Button>}
       </section>)}
     {answer?.diagnostics && <RequestDetails data={answer.diagnostics} system={shotSystem} user={source.trim()}
+      denialEvidence={'error' in answer ? answer.denialEvidence : undefined}
       upstreamMessage={'error' in answer ? answer.upstreamMessage : undefined} />}
   </>;
 }
