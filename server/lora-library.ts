@@ -9,13 +9,11 @@ function database<T>(root: string, run: (db: DatabaseSync) => T) {
     db.exec(`PRAGMA busy_timeout = 2000;
       CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, source TEXT, available INTEGER, personal TEXT);
       CREATE TABLE IF NOT EXISTS installs (id TEXT, pod TEXT, name TEXT, PRIMARY KEY(id,pod));
+      CREATE TABLE IF NOT EXISTS legacy_names (id TEXT, pod TEXT, name TEXT, PRIMARY KEY(id,pod));
       CREATE TABLE IF NOT EXISTS combos (name TEXT PRIMARY KEY, stack TEXT);
       CREATE TABLE IF NOT EXISTS results (id TEXT, take TEXT, result TEXT, PRIMARY KEY(id,take));
       CREATE TABLE IF NOT EXISTS sync (source TEXT PRIMARY KEY, synced TEXT);
       BEGIN IMMEDIATE`);
-    if (!db.prepare("SELECT 1 FROM pragma_table_info('installs') WHERE name='legacy'").get()) {
-      db.exec('ALTER TABLE installs ADD COLUMN legacy TEXT');
-    }
     const value = run(db);
     db.exec('COMMIT');
     return value;
@@ -38,7 +36,8 @@ export function syncFiles(root: string, files: LoraFile[]) {
 }
 
 export function clearInstall(root: string, pod: string, id: string) {
-  database(root, db => db.prepare('DELETE FROM installs WHERE pod=? AND id=?').run(pod, id));
+  database(root, db => db.prepare(`DELETE FROM installs WHERE pod=? AND id=? AND NOT EXISTS
+    (SELECT 1 FROM legacy_names l WHERE l.id=installs.id AND l.pod=installs.pod)`).run(pod, id));
 }
 
 export function recordInstall(root: string, pod: string, file: LoraFile, name: string) {
@@ -49,9 +48,16 @@ export function recordInstall(root: string, pod: string, file: LoraFile, name: s
       .get(file.id, file.revision, file.sha256, file.size)) {
       throw Error('Source changed');
     }
-    const prior = db.prepare('SELECT name,legacy FROM installs WHERE id=? AND pod=?').get(file.id, pod);
-    const legacy = prior?.name === hashedName(file) && prior.name !== name ? prior.name : prior?.legacy;
-    db.prepare('INSERT OR REPLACE INTO installs(id,pod,name,legacy) VALUES(?,?,?,?)').run(file.id, pod, name, legacy ?? null);
+    const prior = db.prepare('SELECT name FROM installs WHERE id=? AND pod=?').get(file.id, pod);
+    const legacy = prior?.name === hashedName(file) && prior.name !== name ? prior.name : undefined;
+    for (const candidate of legacy ? [name, legacy] : [name]) {
+      if (db.prepare(`SELECT 1 FROM (SELECT * FROM installs UNION ALL SELECT * FROM legacy_names)
+        JOIN files USING(id) WHERE pod=? AND id<>? AND name=? COLLATE NOCASE AND
+        (name<>? OR json_extract(source,'$.sha256') IS NOT ? OR json_extract(source,'$.size') IS NOT ?)`)
+        .get(pod, file.id, candidate, candidate, file.sha256, file.size)) throw Error('Filename conflict');
+    }
+    if (legacy) db.prepare('INSERT OR REPLACE INTO legacy_names VALUES(?,?,?)').run(file.id, pod, legacy);
+    db.prepare('INSERT OR REPLACE INTO installs VALUES(?,?,?)').run(file.id, pod, name);
   });
 }
 
@@ -66,8 +72,8 @@ export function currentSource(root: string, id: string, revision: string): LoraF
 
 export function catalog(root: string, pod = ''): LoraCatalog {
   return database(root, db => {
-    const files = db.prepare(`SELECT source,personal,available,name,legacy FROM files LEFT JOIN installs
-      ON files.id=installs.id AND installs.pod=? ORDER BY available DESC, files.rowid`).all(pod);
+    const files = db.prepare(`SELECT source,personal,available,installs.name,legacy_names.name AS legacy FROM files LEFT JOIN installs
+      ON files.id=installs.id AND installs.pod=? LEFT JOIN legacy_names ON installs.id=legacy_names.id AND installs.pod=legacy_names.pod ORDER BY available DESC, files.rowid`).all(pod);
     const results = new Map<string, LoraResult[]>();
     for (const row of db.prepare('SELECT * FROM results ORDER BY rowid DESC').all()) {
       const key = String(row.id);

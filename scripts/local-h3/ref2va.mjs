@@ -61,10 +61,12 @@ export function approvedWeight(configPath, base, { id, name, sha256, revision })
   if (base !== 'https://' + pod.pod + '-8188.proxy.runpod.net' || !/^[a-f0-9]{64}$/.test(sha256)) return false;
   const db = new DatabaseSync(join(pod.projectsRoot, '.lora.sqlite'), { readOnly: true });
   try {
-    const row = db.prepare("SELECT * FROM installs JOIN files USING(id) WHERE available AND id=? AND pod=?")
-      .get(id, pod.pod + '/' + pod.volume);
+    const aliases = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='legacy_names'").get();
+    const row = db.prepare(`SELECT source FROM installs JOIN files USING(id) WHERE available AND id=? AND pod=? AND
+      (name=$name ${aliases ? 'OR EXISTS (SELECT 1 FROM legacy_names l WHERE l.id=installs.id AND l.pod=installs.pod AND l.name=$name)' : ''})`)
+      .get({ $name: name }, id, pod.pod + '/' + pod.volume);
     const file = row && JSON.parse(row.source);
-    return file?.compatible && (row.name === name || row.legacy === name) && file.sha256 === sha256 && file.revision === revision;
+    return file?.compatible && file.sha256 === sha256 && file.revision === revision;
   } finally {
     db.close();
   }

@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { importH3, readCard } from '../server/lora-source.ts';
-import { catalog, checkStack, recordInstall, recordResult, saveNotes, syncFiles } from '../server/lora-library.ts';
+import { catalog, checkStack, clearInstall, recordInstall, recordResult, saveNotes, syncFiles } from '../server/lora-library.ts';
 import { getPod, verifyWeight } from '../server/lora-pod.ts';
 import { slotFor } from '../shared/lora.ts';
 import { loraRoutes } from '../server/lora-routes.ts';
@@ -95,6 +95,11 @@ test('a verified pod, volume, digest, size and ComfyUI registration are required
     return mock(args, input);
   }, info, legacy, undefined, undefined, true), name);
   recordInstall(root, 'demo/disk', files[0], name);
+  clearInstall(root, 'demo/disk', files[0].id);
+  recordInstall(root, 'demo/disk', files[0], name);
+  for (const conflict of [name, legacy, name.toUpperCase()]) {
+    assert.throws(() => recordInstall(root, 'demo/disk', files[1], conflict), /Filename conflict/);
+  }
   const library = catalog(root, 'demo/disk');
   const slot = slotFor(library.files[0]);
   checkStack(library.files, [slot]);

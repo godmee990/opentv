@@ -99,7 +99,7 @@ export function loraRoutes(providers: Pick<ProviderService, 'configPath' | 'list
     const job: InstallJob = { target: destination, basename, id: file.id, revision: file.revision, sha256: file.sha256,
       progress: { phase: 'connecting' } };
     if (files.some(f => f.id !== file.id && [f.installed, f.legacyName].some(n =>
-      n?.toLowerCase() === basename.toLowerCase() && (n !== basename || f.sha256 !== file.sha256)))) {
+      n?.toLowerCase() === basename.toLowerCase() && (n !== basename || f.sha256 !== file.sha256 || f.size !== file.size)))) {
       job.progress = { phase: 'failed', at: 'checking' };
       if (id) jobs.set(token, job);
       return c.json({ error: 'Filename conflict' }, 409);
