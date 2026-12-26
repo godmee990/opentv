@@ -9,6 +9,7 @@ import type { ProviderService } from './providers/store.ts';
 import { readBoundedResponse } from './projects/prism-templates.ts';
 
 const baseUrl = 'https://openrouter.ai/api/v1';
+export { baseUrl as openRouterUrl, catalog as openRouterTextModels };
 const requestSchema = z.strictObject({
   prior: z.int().nonnegative().optional(),
   turnId: z.string().uuid().optional(),

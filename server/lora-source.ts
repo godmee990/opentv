@@ -9,13 +9,21 @@ function words(text = '') {
   return text.split(/[,，|]/).map(w => w.trim().replace(/^['"\x60]|['"\x60]$/g, '')).filter(w => w && !/^(?:none|n\/a)$/i.test(w));
 }
 
+function h3Section(original: string) {
+  const sections = original.split(/^# /m).slice(1).map(s => s.split(/^## Description\b/im));
+  const h3 = sections.filter(([header]) => /^\*\*Base Model\*\*:\s*MiniMax H3\s*$/im.test(header) &&
+    /^\*\*Model Type\*\*:\s*LORA\s*$/im.test(header));
+  return h3.length === 1 ? h3[0] : [''];
+}
+
+export function cardDescription(original: string) {
+  return h3Section(original)[1]?.split(/^## /m)[0].trim() ?? '';
+}
+
 export function readCard(raw: string) {
   const original = raw.replaceAll('\r', '');
   const yaml = original.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? '';
-  const sections = original.split(/^# /m).slice(1).map(s => s.split(/^## Description\b/im)[0]);
-  const h3 = sections.filter(s => /^\*\*Base Model\*\*:\s*MiniMax H3\s*$/im.test(s) &&
-    /^\*\*Model Type\*\*:\s*LORA\s*$/im.test(s));
-  const section = h3.length === 1 ? h3[0] : '';
+  const [section] = h3Section(original);
   const gallery: LoraFile['gallery'] = [];
   for (const match of section.matchAll(/<(video|img)\s[^>]*?\bsrc=["'](https:\/\/[^"']+)["']/gi)) {
     const url = URL.parse(match[2]);

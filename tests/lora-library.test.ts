@@ -37,7 +37,7 @@ test('pinned metadata keeps variants, ignores other models and untrusted media',
 test('library survives resync, failed refresh and reopen, with isolated and clearable grades', async t => {
   const root = await mkdtemp(join(tmpdir(), 'lora-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const config = { configPath: join(root, 'config.json'), listProviders: async () => [] };
+  const config = { configPath: join(root, 'config.json'), listProviders: async () => [], getAgentProviderApiKey: async () => undefined };
   const app = loraRoutes(config, root, false, source);
   assert.equal((await app.request('/install', { method: 'POST' })).status, 403);
   assert.equal((await app.request('/sync', { method: 'POST' })).status, 200);

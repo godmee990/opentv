@@ -1,6 +1,15 @@
 import type { AssetRef } from './types.ts';
 
 export type Grade = 'fair' | 'good' | 'excellent';
+export type LoraDraft = Pick<LoraNotes, 'name' | 'description' | 'tags' | 'example'>;
+export type LoraDraftRequest = Pick<LoraFile, 'id' | 'revision'> & { model: string };
+export type LoraDraftError = 'configure' | 'changed' | 'unsupported' | 'rate' | 'timeout' | 'invalid' | 'network' | 'pending';
+export type LoraDraftResult = { draft: LoraDraft } | { error: LoraDraftError };
+
+export function draftModel(model: { id: string; parameters: string[] }) {
+  return !model.id.startsWith('openrouter/') && model.parameters.includes('response_format');
+}
+
 export interface LoraNotes {
   name: string;
   description: string;

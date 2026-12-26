@@ -46,6 +46,15 @@ export function recordInstall(root: string, pod: string, file: LoraFile, name: s
   });
 }
 
+export function currentSource(root: string, id: string, revision: string): LoraFile | undefined {
+  return database(root, db => {
+    const row = db.prepare('SELECT source FROM files WHERE id=? AND available').get(id);
+    if (!row) return;
+    const file: LoraFile = JSON.parse(String(row.source));
+    if (file.revision === revision && file.compatible) return file;
+  });
+}
+
 export function catalog(root: string, pod = ''): LoraCatalog {
   return database(root, db => {
     const files = db.prepare(`SELECT source,personal,available,name FROM files LEFT JOIN installs
