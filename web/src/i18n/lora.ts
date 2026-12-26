@@ -7,12 +7,13 @@ const zh = {
     open: '生成中文资料', cost: '生成后会替换名称、说明、标签和示例，请核对后保存。仅发送当前文件的公开标题、标签和说明。生成可能产生费用。', model: '选择文本模型',
     submit: '生成草稿', cancel: '取消', loading: '正在获取模型…', generating: '正在生成…',
     configure: '请在设置中启用 OpenRouter 并核对密钥。', changed: '当前版本缺少可用的公开资料，请核对来源。',
+    unavailable: '上次选择的模型已不可用，请重新选择。',
     unsupported: '没有可用的 JSON 文本模型，请重新选择。', rate: '已达到请求上限，请稍后再试。',
     timeout: '请求超时，请稍后再试。', invalid: '模型未返回完整的中文资料，请尝试其他模型。',
     network: 'OpenRouter 请求失败，请检查连接或账户额度。', pending: '此文件正在生成资料，请稍后再试。',
   },
   connecting: '正在连接 RunPod…', downloading: '正在下载', checking: '正在校验大小和 SHA-256…', registering: '正在检查 ComfyUI 注册…',
-  failed: '失败', retry: '重试', absent: '未安装', failures: {
+  failed: '失败', retry: '重试下载并校验', absent: '未安装', failures: {
     connecting: '请检查 RunPod 连接、挂载卷和校验工具。', downloading: '请检查下载源、网络和磁盘空间。',
     checking: '请核对文件大小和 SHA-256。', registering: '请刷新 ComfyUI 模型并核对当前实例。',
   },
@@ -40,12 +41,13 @@ const en: typeof zh = {
     open: 'Generate Chinese details', cost: 'Replaces name, description, tags and example. Review before saving. Only the public title, tags and description of this file are sent. Charges may apply.', model: 'Choose a text model',
     submit: 'Generate draft', cancel: 'Cancel', loading: 'Loading models…', generating: 'Generating…',
     configure: 'Enable OpenRouter and check your key in Settings.', changed: 'No usable public details for this version. Check the source.',
+    unavailable: 'Your last model is unavailable. Choose another model.',
     unsupported: 'No compatible JSON text model available. Choose another model.', rate: 'Rate limit reached. Try again later.',
     timeout: 'Request timed out. Try again later.', invalid: 'Incomplete Chinese details. Try another model.',
     network: 'OpenRouter request failed. Check your connection or credit balance.', pending: 'Generation is in progress for this file.',
   },
   connecting: 'Connecting to RunPod…', downloading: 'Downloading', checking: 'Checking size and SHA-256…', registering: 'Checking ComfyUI registration…',
-  failed: 'Failed', retry: 'Retry', absent: 'Not installed', failures: {
+  failed: 'Failed', retry: 'Retry download and verification', absent: 'Not installed', failures: {
     connecting: 'Check the RunPod connection, volume and verification tool.', downloading: 'Check the download source, connection and disk space.',
     checking: 'Check the file size and SHA-256.', registering: 'Refresh ComfyUI models and check the active pod.',
   },

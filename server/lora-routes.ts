@@ -50,8 +50,9 @@ export function loraRoutes(providers: Pick<ProviderService, 'configPath' | 'list
     }
   });
   app.post('/notes', async c => {
-    const { id, personal } = await c.req.json<{ id: string; personal: Record<string, unknown> }>();
-    saveNotes(root, id, personal);
+    const { id, revision, personal } = await c.req.json<{ id: string; revision: string; personal: Record<string, unknown> }>();
+    if (!revision) return c.json({ error: 'Check source' }, 409);
+    saveNotes(root, id, personal, revision);
     return c.json(await library());
   });
   app.post('/combo', async c => {
@@ -63,7 +64,7 @@ export function loraRoutes(providers: Pick<ProviderService, 'configPath' | 'list
   app.post('/install', async c => {
     if (!desktop) return c.json({ error: 'Desktop session required' }, 403);
     const target = await pod();
-    const { id, revision, name, size, sha256, approveH3 } = await c.req.json<{ id?: string; revision?: string; name?: string; size: number; sha256?: string; approveH3?: boolean }>();
+    const { id, revision, name, size, sha256, approveH3, verifyOnly } = await c.req.json<{ id?: string; revision?: string; name?: string; size: number; sha256?: string; verifyOnly?: boolean; approveH3?: boolean }>();
     const destination = binding(target);
     const file = id ? catalog(root, destination).files.find(f => f.id === id && f.available && f.revision === revision) :
       approveH3 === true && typeof name === 'string' && typeof sha256 === 'string' ? {
@@ -72,11 +73,12 @@ export function loraRoutes(providers: Pick<ProviderService, 'configPath' | 'list
       } : undefined;
     if (!file?.compatible) return c.json({ error: 'Check source' }, 409);
     const token = key(destination, file);
-    const prior = jobs.get(token);
-    if (prior && prior.progress.phase !== 'failed') return c.json({ error: 'Already installing' }, 409);
+    if ([...jobs.values()].some(job => job.target === destination && job.progress.phase !== 'failed' &&
+        (job.sha256 === file.sha256 || job.id === file.id))) return c.json({ error: 'Already installing' }, 409);
     const job: InstallJob = { target: destination, id: file.id, revision: file.revision, sha256: file.sha256,
       progress: { phase: 'connecting' } };
     const existing = 'installed' in file ? file.installed : undefined;
+    if (verifyOnly && !existing && file.revision !== 'local') return c.json({ error: 'Refresh installation' }, 409);
     if (existing) clearInstall(root, destination, file.id);
     jobs.set(token, job);
     try {

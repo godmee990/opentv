@@ -43,7 +43,7 @@ test('library survives resync, failed refresh and reopen, with isolated and clea
   assert.equal((await app.request('/sync', { method: 'POST' })).status, 200);
   const { id } = catalog(root).files[0];
   const personal = { grade: 'excellent', notes: 'Sky', name: '', description: '', tags: '', example: '', favorite: true };
-  assert.equal((await app.request('/notes', { method: 'POST', body: JSON.stringify({ id, personal }) })).status, 200);
+  assert.equal((await app.request('/notes', { method: 'POST', body: JSON.stringify({ id, revision: sha, personal }) })).status, 200);
   assert.equal((await app.request('/sync', { method: 'POST' })).status, 200);
   const restarted = loraRoutes(config, root, false, async () => { throw Error('offline'); });
   assert.equal((await restarted.request('/sync', { method: 'POST' })).status, 400);
@@ -158,6 +158,8 @@ test('installation state belongs to the selected pod and revision and failed ver
   const state = async () => (await (await app.request('/')).json()).files[0];
   assert.deepEqual((await state()).progress, { phase: 'downloading', bytes: 21 });
   assert.equal((await run()).status, 409);
+  const duplicate = files.find(other => other.id !== file.id && other.sha256 === file.sha256)!;
+  assert.equal((await app.request('/install', { method: 'POST', body: JSON.stringify(duplicate) })).status, 409);
   assert.equal(calls, 1);
   await target('other');
   assert.deepEqual(await (await app.request('/progress')).json(), []);
@@ -170,7 +172,11 @@ test('installation state belongs to the selected pod and revision and failed ver
   assert.equal((await run()).status, 400);
   assert.deepEqual((await state()).progress, { phase: 'failed', at: 'checking' });
   assert.equal((await state()).installed, undefined);
+  assert.equal((await app.request('/install', { method: 'POST', body: JSON.stringify({ ...file, verifyOnly: true }) })).status, 409);
+  assert.equal((await run()).status, 200);
   syncFiles(root, [{ ...file, revision: 'e'.repeat(40) }]);
+  assert.throws(() => saveNotes(root, file.id, { name: 'stale', description: '', tags: '', example: '', notes: '', favorite: false }, file.revision));
+  assert.equal((await state()).personal, undefined);
   assert.equal((await state()).progress, undefined);
   assert.equal((await run()).status, 409);
 });

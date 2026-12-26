@@ -84,7 +84,7 @@ export function catalog(root: string, pod = ''): LoraCatalog {
   });
 }
 
-export function saveNotes(root: string, id: string, input: Record<string, unknown>) {
+export function saveNotes(root: string, id: string, input: Record<string, unknown>, revision?: string) {
   const { name, description, tags, example, notes, strength, favorite, grade, cover } = input;
   if (![name, description, tags, example, notes].every(v => typeof v === 'string' && v.length <= 10000) ||
       (cover !== undefined && typeof cover !== 'string') || typeof favorite !== 'boolean' || (grade !== undefined && (typeof grade !== 'string' || !['fair', 'good', 'excellent'].includes(grade))) ||
@@ -92,7 +92,8 @@ export function saveNotes(root: string, id: string, input: Record<string, unknow
     throw Error('Invalid notes');
   }
   const json = JSON.stringify({ name, description, tags, example, notes, strength, favorite, grade, cover });
-  if (!database(root, db => db.prepare('UPDATE files SET personal=? WHERE id=?').run(json, id).changes)) throw Error('Unknown file');
+  if (!database(root, db => db.prepare("UPDATE files SET personal=? WHERE id=? AND (? IS NULL OR json_extract(source,'$.revision')=?)")
+    .run(json, id, revision ?? null, revision ?? null).changes)) throw Error('Unknown file');
 }
 
 export function saveCombo(root: string, name: string, stack: LoraSlot[]) {

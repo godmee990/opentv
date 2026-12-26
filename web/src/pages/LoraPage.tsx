@@ -59,7 +59,7 @@ export default function LoraPage() {
     setLibrary(current => ({ ...current, files: current.files.map(f =>
       f === file ? { ...f, installed: undefined, progress: { phase: 'connecting' } } : f) }));
     try {
-      await loraLibrary('install', { id: file.id, revision: file.revision });
+      await loraLibrary('install', { id: file.id, revision: file.revision, verifyOnly: !!file.installed });
     } catch {
       setStatus(t.error);
     }
@@ -109,7 +109,7 @@ export default function LoraPage() {
   }, [library, refresh]);
   const files = library.files.filter(f => matchesLora(f, query) && (!category || tags(f).includes(category)) &&
     (!grade || grade === f.personal?.grade) && (!filter || (filter === 'favorite' ? f.personal?.favorite :
-      filter === 'installed' ? f.installed || f.progress : f.results.some(r => r.render.comparison?.arm !== 'A'))));
+      filter === 'installed' ? f.installed : f.results.some(r => r.render.comparison?.arm !== 'A'))));
   const file = files.find(f => f.id === selected) ?? files[0];
   return <section className="lora lora-page" data-testid="loras">
     <header className="lr-row"><div><h1>{t.title}</h1><small>Sentinel7/h3 · {t.subtitle}</small></div>
@@ -176,7 +176,7 @@ function Details({ file, install, act, busy, ready }: {
   const cover = file.results.find(r => r.take === personal.cover) ?? file.results.find(r => r.render.comparison?.arm !== 'A');
   const patch = (values: Partial<LoraNotes>) => change(previous => ({ ...(previous ?? original), ...values }));
   async function save() {
-    if (await act('notes', { id: file.id, personal })) {
+    if (await act('notes', { id: file.id, revision: file.revision, personal })) {
       change(current => current === edits ? undefined : current);
       setSaved(true);
     }
@@ -194,7 +194,7 @@ function Details({ file, install, act, busy, ready }: {
     <p>{t.triggers} · <code>{file.triggers.join(', ') || t.unknown}</code></p>
     {!file.available ? t.unavailable : !file.compatible ? t.incompatible : !ready ? t.config :
       <Button variant="plain" disabled={busy || installing(file)} onClick={() => install(file)}>
-        {file.progress?.phase === 'failed' ? t.retry : file.installed || file.revision === 'local' ? t.verify : t.download}
+        {file.progress?.phase === 'failed' && file.revision !== 'local' ? t.retry : file.installed || file.revision === 'local' ? t.verify : t.download}
       </Button>}
     {cover && <video key={cover.take} controls preload="metadata" src={api.getAssetFileUrl(cover.project, cover.asset)} />}
     <form onSubmit={e => { e.preventDefault(); if (!busy && !generating) void save(); }}>

@@ -20,6 +20,7 @@ export function LoraDraftPanel({ file, lock, patch, busy }: {
   const [models, setModels] = useState<LabModel[]>([]);
   const [filter, search] = useState('');
   const [model, select] = useState('');
+  const [unavailable, setUnavailable] = useState(false);
   const [storageError, setStorageError] = useState(false);
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
@@ -55,7 +56,9 @@ export function LoraDraftPanel({ file, lock, patch, busy }: {
         setModels(choices);
         try {
           const saved = localPreferences().get(modelKey);
-          select(choices.find(m => m.id === saved)?.id ?? '');
+          const choice = choices.find(m => m.id === saved);
+          setUnavailable(!!saved && !choice);
+          select(choice?.id ?? '');
         } catch {
           setStorageError(true);
         }
@@ -93,6 +96,7 @@ export function LoraDraftPanel({ file, lock, patch, busy }: {
           onChange={e => {
             const id = e.target.value;
             select(id);
+            setUnavailable(false);
             setState({ phase: 'choosing' });
             try {
               if (id) localPreferences().set(modelKey, id);
@@ -110,6 +114,7 @@ export function LoraDraftPanel({ file, lock, patch, busy }: {
       </Button>
       {state.phase !== 'idle' && <Button variant="plain" onClick={close}>{d.cancel}</Button>}
     </div>
+    {unavailable && !!models.length && <p role="alert">{d.unavailable}</p>}
     {selected && <strong>{price}</strong>}
     <small>{'OpenRouter · ' + d.cost + ' ' + d.stop}</small>
     {state.phase === 'error' && <p role="alert">{d[state.error] || d.network}</p>}
