@@ -1,0 +1,324 @@
+--- a/server/index.ts
++++ b/server/index.ts
+@@ -30,3 +30,3 @@
+ import { httpShutdown } from './http-shutdown.ts';
+-import { randomUUID } from 'node:crypto';
++import { createHash, randomUUID } from 'node:crypto';
+ import { createReadStream, existsSync } from 'node:fs';
+@@ -157,2 +157,3 @@
+ import { isModelAvailable } from '../shared/model-capabilities.ts';
++import { loraRoutes } from './lora-routes.ts';
+ import { modelLabRoutes } from './model-lab.ts';
+@@ -296,19 +297,9 @@
+
+-function dimensionsForAspectRatio(aspectRatio: AspectRatio | undefined): {
+-  width: number;
+-  height: number;
+-} {
++function dimensionsForAspectRatio(aspectRatio?: AspectRatio) {
+   switch (aspectRatio) {
+-    case '16:9':
+-      return { width: 1280, height: 720 };
+-    case '1:1':
+-      return { width: 1080, height: 1080 };
+-    case '4:3':
+-      return { width: 1440, height: 1080 };
+-    case '3:4':
+-      return { width: 1080, height: 1440 };
+-    case '9:16':
+-    case 'auto':
+-    default:
+-      return { width: 1080, height: 1920 };
++    case '16:9': return { width: 1280, height: 720 };
++    case '1:1': return { width: 1080, height: 1080 };
++    case '4:3': return { width: 1440, height: 1080 };
++    case '3:4': return { width: 1080, height: 1440 };
++    default: return { width: 1080, height: 1920 };
+   }
+@@ -1599,3 +1590,3 @@
+
+-  async function checkRun(c: Context, projectId: string, canvasId: string, scope: ReturnType<typeof parseWorkflowScope>, revision: unknown) {
++  async function checkRun(c: Context, projectId: string, canvasId: string, scope: ReturnType<typeof parseWorkflowScope>, revision: unknown, compare?: unknown) {
+     if (!revision || typeof revision !== 'string') throw new NodeValidationError('Check the canvas revision again.');
+@@ -1609,3 +1600,3 @@
+     const review = await reviewRun(store, projectId, canvasId, scope, revision, models, id => canReadProject(c, id), providers);
+-    return { review, models };
++    return { review: compare === undefined ? review : { ...review, signature: createHash('sha256').update(JSON.stringify([review.signature, 'A/B', compare])).digest('hex') }, models };
+   }
+@@ -1613,7 +1604,11 @@
+   async function checkedSelection(c: Context, projectId: string, canvasId: string, scope: ReturnType<typeof parseWorkflowScope>,
+-    revision: unknown, confirmation: RunConfirmation) {
+-    const { review, models } = await checkRun(c, projectId, canvasId, scope, revision);
++    revision: unknown, confirmation: RunConfirmation, compare?: unknown) {
++    const { review, models } = await checkRun(c, projectId, canvasId, scope, revision, compare);
+     const canvas = await store.getCanvas(projectId, canvasId);
+     if (canvas.revision !== revision) throw new NodeValidationError('The canvas changed. Review it again.');
+-    return confirmRun(review, confirmation, canvas, models, await store.getProject(projectId));
++    const selection = confirmRun(review, confirmation, canvas, models, await store.getProject(projectId));
++    if (!apiToken && canvas.nodes.some(n => selection.referenceReviews.has(n.id) && n.data.loras?.some(s => s.enabled))) {
++      throw new NodeValidationError('LoRA generation requires a desktop session.');
++    }
++    return selection;
+   }
+@@ -1621,3 +1616,3 @@
+   api.post('/projects/:id/canvases/:cid/run-review', async c => {
+-    const body = await c.req.json<{ expectedRevision?: string; nodeIds?: string[]; all?: true }>();
++    const body = await c.req.json<{ expectedRevision?: string; nodeIds?: string[]; all?: true; loraCompare?: number }>();
+     let scope;
+@@ -1625,3 +1620,3 @@
+     catch { return c.json({ error: 'Invalid run scope' }, 400); }
+-    const { review } = await checkRun(c, c.req.param('id'), c.req.param('cid'), scope, body.expectedRevision);
++    const { review } = await checkRun(c, c.req.param('id'), c.req.param('cid'), scope, body.expectedRevision, body.loraCompare);
+     return c.json(review);
+@@ -1636,3 +1631,3 @@
+     const { idempotencyKey, locale, expectedRevision, expectedVideoSpecs, confirmation, confirmedVideoOrderId,
+-      mediaChoice, overrides } = await nodeRunRequest(c, store.mediaBatches);
++      mediaChoice, loraCompare, overrides } = await nodeRunRequest(c, store.mediaBatches);
+     let checked: ReturnType<typeof confirmRun> | undefined;
+@@ -1640,3 +1635,3 @@
+       if (Object.keys(overrides).length) throw new NodeValidationError('Review overrides separately.');
+-      checked = await checkedSelection(c, projectId, canvasId, { nodeIds: [nodeId] }, expectedRevision, confirmation as RunConfirmation);
++      checked = await checkedSelection(c, projectId, canvasId, { nodeIds: [nodeId] }, expectedRevision, confirmation as RunConfirmation, loraCompare);
+       Object.assign(overrides, checked.overrides.get(nodeId));
+@@ -1645,2 +1640,6 @@
+       return c.json({ error: 'Invalid expectedRevision' }, 400);
++    }
++    if (loraCompare !== undefined && (!apiToken || checked?.referenceReviews.get(nodeId)?.protocol !== 'h3-companion' ||
++        typeof loraCompare !== 'number' || !Number.isInteger(loraCompare) || loraCompare < 1 || loraCompare > 15)) {
++      throw new NodeValidationError('Review the LoRA comparison again.');
+     }
+@@ -1652,3 +1651,3 @@
+         jobId, idempotencyKey, expectedRevision,
+-        referenceReviews: checked?.referenceReviews, upscales: checked?.upscales, expectedVideoSpecs: expectedVideoSpecs as ExpectedVideoSpecs | undefined,
++        loraCompare, referenceReviews: checked?.referenceReviews, upscales: checked?.upscales, expectedVideoSpecs: expectedVideoSpecs as ExpectedVideoSpecs | undefined,
+         mediaChoice, reviewedChoice: checked?.overrides.get(nodeId),
+@@ -2303,2 +2302,3 @@
+   api.route('/file-transcription', fileTranscriptionRoutes(providers));
++  if (!options.canAccessProject) api.route('/loras', loraRoutes(providers, store.projectsRoot, !!apiToken));
+   if (!options.canAccessProject) api.route('/model-lab', modelLabRoutes(providers, store.projectsRoot));
+--- a/server/workflows/executor.ts
++++ b/server/workflows/executor.ts
+@@ -5,2 +5,4 @@
+ import { diagnoseStoryboard, storyboardDirectory, storyboardRequest } from '../storyboard-diagnostic.ts';
++import { activeStack, loraPrompt, type LoraRender } from '../../shared/lora.ts';
++import { recordResult } from '../lora-library.ts';
+ import { incompleteEdit, independentStoryboard, shotTreatment } from '../../shared/independent-storyboard.ts';
+@@ -31,3 +33,3 @@
+ import { resolveInputAsset, unresolvedInputReason, type ProjectAccess } from '../projects/source-access.ts';
+-import { captureRunInputs, fingerprint as reviewFingerprint, prepareTakeHistory } from './run-review.ts';
++import { captureRunInputs, verifyLoraTake, takeFingerprints, fingerprint as reviewFingerprint, prepareTakeHistory } from './run-review.ts';
+ import type { RunChoice } from '../../shared/run-review.ts';
+@@ -43,3 +45,3 @@
+ import { reviewKeyframes, type FrameReview } from '../remake/keyframe-review.ts';
+-import { ExecutionReceipt, ExecutionRevision, isGuarded, type ExecutionOptions } from './execution-guard.ts';
++import { renderReceiptKey, ExecutionReceipt, ExecutionRevision, isGuarded, type ExecutionOptions } from './execution-guard.ts';
+ import { clearFailedVideoReceipt, finishInterruptedBatch } from './receipt-protection.ts';
+@@ -119,2 +121,3 @@
+ export interface RunNodeOptions extends ExecutionOptions {
++  loraCompare?: number;
+   videoReservations?: import('./video-reservation.ts').WorkflowReservations;
+@@ -1986,5 +1989,18 @@
+       ? { node: requestedNode, requiredProviderId: undefined } : bindExecutionProvider(requestedNode, options);
++    const stack = activeStack(effectiveNode.data.loras);
++    const compare = options.loraCompare !== undefined;
++    if (stack.length || compare) {
++      const data = effectiveNode.data;
++      if (!stack.length || effectiveNode.type !== 'video' || data.model !== 'local/minimax-h3-ref2va' ||
++          data.providerId !== 'local-minimax-h3' || data.mode !== 'reference-to-video' ||
++          options.referenceReviews?.get(nodeId)?.protocol !== 'h3-companion' || outstanding ||
++          !Number.isSafeInteger(data.seed) || data.seed! < 0 || (data.batchCount ?? 1) !== 1 ||
++          (plan && plan.segments.length !== 1) || (compare && (guarded || !['normal', 'sensitive'].includes(data.videoTreatment ?? '') ||
++            options.loraCompare !== (plan?.durationSec ?? data.durationSec ?? 5)))) {
++        throw new NodeValidationError('Review a single Ref2VA video with a fixed seed and approved LoRA settings.');
++      }
++    }
+     if (!accepted && !pending) requireUpscaleReview(effectiveNode, options);
+     await activeCharge.getStore()?.reviewed?.verifyInputs?.(canvas, effectiveNode);
+-    const requestedCount = !(replace && switched) && (effectiveNode.type === 'image' || effectiveNode.type === 'video')
++    const requestedCount = compare ? 2 : !(replace && switched) && (effectiveNode.type === 'image' || effectiveNode.type === 'video')
+       ? Math.max(1, Math.min(4, Math.round(effectiveNode.data.batchCount ?? 1))) : 1;
+@@ -2073,3 +2089,4 @@
+     const nodeExecKey = this.nodeExecutionKey(project.id, canvas.id, nodeId);
+-    const receipt = new ExecutionReceipt(project.rootDir, canvas.id, nodeId, options.idempotencyKey?.trim());
++    const receipt = new ExecutionReceipt(project.rootDir, canvas.id, nodeId,
++      renderReceiptKey(options.idempotencyKey?.trim(), effectiveNode.data, options.loraCompare));
+     const priorPending = guarded ? undefined : await receipt.pendingJob();
+@@ -2310,2 +2327,10 @@
+       const updatePatch: Partial<CanvasNode['data']> = {};
++      let lora: LoraRender | undefined;
++      let loraElapsed = 0;
++      const saveLora = (take: NodeTake) => {
++        if (take.lora && take.outputAssets?.[0]) recordResult(this.store.projectsRoot, {
++          project: project.id, node: nodeId, take: take.id, asset: take.outputAssets[0],
++          render: take.lora, elapsed: take.durationMs ?? 0,
++        });
++      };
+       const saveBatchTake = async (fields: Pick<NodeTake, 'costUsd' | 'outputAssets' | 'aspectRatio' | 'durationSec' | 'mode' | 'outputMetadataSource'>) => {
+@@ -2314,2 +2339,3 @@
+           modelId: usedModel, providerId: usedProviderId, prompt: combinedPrompt,
++          ...(lora && { lora, durationMs: loraElapsed }),
+           ...(resolvedTakeResolution !== undefined ? { resolution: resolvedTakeResolution } : {}),
+@@ -2317,8 +2343,11 @@
+         };
++        if (compare && take.outputAssets) Object.assign(take, await takeFingerprints(
++          this.store, project.id, undefined, take.outputAssets, options.canAccessProject));
+         const total = (job.totalCostUsd ?? 0) + (take.costUsd ?? 0);
+         canvas = await this.setNodeStatus(project.id, canvas.id, nodeId, 'running',
+-          existing => intermediateTake(existing, take, total), jobId, revision, runId);
++          existing => compare ? { takeHistory: [...(existing.data.takeHistory ?? []), take] } : intermediateTake(existing, take, total), jobId, revision, runId);
+         if (videoOrder && this.store.mediaBatches) deliveredVideoTake(canvas, videoOrder);
+         succeededCount++;
+-        pendingStale = true;
++        saveLora(take);
++        pendingStale = !compare;
+         // Video orders already contribute to the project total through their receipts.
+@@ -2611,3 +2640,3 @@
+         updatePatch.decisionKey = 'manual';
+-        const videoPrompt = await videoGenerationPrompt(this.providers, combinedPrompt, videoMode,
++        const videoPrompt = await videoGenerationPrompt(this.providers, loraPrompt(combinedPrompt, stack), videoMode,
+           { ...effectiveNode, data: { ...effectiveNode.data, videoTreatment: treatment } },
+@@ -2623,5 +2652,10 @@
+           : executionIdempotencyKey;
+-        const batchCount = parts?.length ?? (supersededOrder ? 1 : Math.max(1, Math.min(4, Math.round(effectiveNode.data.batchCount ?? 1))));
++        if (compare && !reviewInputs) throw new NodeValidationError('Verify comparison references before running.');
++        const comparisonId = compare ? createHash('sha256').update(JSON.stringify([
++          project.id, canvas.id, nodeId, reviewInputs && reviewFingerprint(reviewInputs), videoPrompt, stack, effectiveNode.data.seed, durationSec,
++          aspectRatio, resolvedTakeResolution, effectiveNode.data.generateAudio, reviewInputs?.files, validationContext.videoInputs?.references?.soundtracks, validationContext.referenceReview,
++        ])).digest('hex') : undefined;
++        const batchCount = compare ? 2 : parts?.length ?? (supersededOrder ? 1 : Math.max(1, Math.min(4, Math.round(effectiveNode.data.batchCount ?? 1))));
+         const fill = verified?.fill;
+-        const batch = media?.videoBatchRun(
++        const batch = compare ? undefined : media?.videoBatchRun(
+             choice ? undefined : project.videoOrders?.findLast(o => o.canvasId === canvas.id && o.nodeId === nodeId), batchCount,
+@@ -2638,3 +2672,11 @@
+           dispatched = priorVideoTake || !this.providers.checksDispatch;
+-          const batchSeed = effectiveNode.data.seed !== undefined ? effectiveNode.data.seed + batchIdx : undefined;
++          const batchSeed = effectiveNode.data.seed !== undefined ? effectiveNode.data.seed + (compare ? 0 : batchIdx) : undefined;
++          const arm = batchIdx ? 'B' : 'A';
++          const comparison = comparisonId ? { id: comparisonId, arm } as const : undefined;
++          lora = stack.length ? { stack, seed: batchSeed!, prompt: videoPrompt, comparison } : undefined;
++          if (comparison && !batchIdx) {
++            const prior = currentNode.data.takeHistory?.findLast(t => t.lora?.comparison?.id === comparison.id && t.lora.comparison.arm === 'A');
++            if (prior && await verifyLoraTake(this.store, project.id, prior, options.canAccessProject)) continue;
++          }
++          const armStart = Date.now();
+           const orderId = batchIdx === batchCount - 1 ? jobId : `${jobId}-b${batchIdx}`;
+@@ -2657,2 +2699,6 @@
+             beforeDispatch: async (submission, spec) => {
++              if (comparison && reviewInputs) {
++                const latest = await captureRunInputs(this.store, project, canvas, effectiveNode, options.canAccessProject, undefined, editModel);
++                if (reviewFingerprint(latest) !== reviewFingerprint(reviewInputs)) throw new NodeValidationError('Review changed LoRA inputs.');
++              }
+               if (!spec) {
+@@ -2771,3 +2817,3 @@
+             ...mediaRoute,
+-            prompt: partPrompt,
++            prompt: partPrompt, lora,
+             negativePrompt: effectiveNode.data.negativePrompt,
+@@ -2793,3 +2839,3 @@
+             seed: batchSeed,
+-            idempotencyKey: batchCount > 1 ? segmentKey + '-b' + batchIdx : executionIdempotencyKey,
++            idempotencyKey: comparison ? comparison.id + comparison.arm : batchCount > 1 ? segmentKey + '-b' + batchIdx : executionIdempotencyKey,
+             queueTicket: sharedQueueTicket,
+@@ -2827,3 +2873,4 @@
+           const batchRefs = savedVideo.outputAssets;
+-          savedRefs.push(...batchRefs);
++          loraElapsed = Date.now() - armStart;
++          if (!compare || batchIdx) savedRefs.push(...batchRefs);
+
+@@ -3099,2 +3146,3 @@
+       const take: NodeTake = {
++        ...(lora && { lora }),
+         ...(videoOrder?.take.upscaleNeedsReview && { upscaleNeedsReview: true as const }),
+@@ -3128,3 +3176,3 @@
+         costUsd: videoOrder ? videoOrder.take.costUsd : savedBatchTake ? Math.max(0, costUsd - savedTakeCost) : costUsd,
+-        durationMs,
++        durationMs: lora ? loraElapsed : durationMs,
+         ...(updatePatch.outputText !== undefined
+@@ -3150,3 +3198,3 @@
+         'completed',
+-        existing => ({
++        existing => compare ? { takeHistory: appendTake(existing).takeHistory, errorMessage: undefined } : ({
+           ...updatePatch,
+@@ -3167,3 +3215,4 @@
+       succeededCount++;
+-      canvas = await markOutputChanged(canvas);
++      saveLora(take);
++      if (!compare) canvas = await markOutputChanged(canvas);
+       if (videoOrder) {
+@@ -3372,2 +3421,3 @@
+         }
++        if (chosen.lora?.comparison) await verifyLoraTake(this.store, projectId, chosen, canAccessProject);
+         const enrichedOutputs = await enrichAssetRefsWithDimensions(
+@@ -3413,2 +3463,6 @@
+         }
++        if (chosen.lora?.comparison) {
++          dataPatch.loras = chosen.lora.comparison.arm === 'A' ? [] : chosen.lora.stack;
++          dataPatch.seed = chosen.lora.seed;
++        }
+         const nextNode = { ...existing, data: { ...existing.data, ...dataPatch } };
+@@ -3424,2 +3478,7 @@
+     }
++    const selected = updatedNode.data.takeHistory?.[takeIndex];
++    if (selected?.lora && selected.outputAssets?.[0]) recordResult(this.store.projectsRoot, {
++      project: projectId, node: nodeId, take: selected.id, asset: selected.outputAssets[0],
++      render: selected.lora, elapsed: selected.durationMs ?? 0, chosen: true,
++    });
+     const nodeLabel = updatedNode.data.label || updatedNode.type;
+@@ -3795,3 +3854,4 @@
+         const last = this.store.mediaBatches && !order ? project.videoOrders?.findLast(o => o.canvasId === initialCanvas.id && o.nodeId === id) : undefined;
+-        await new ExecutionReceipt(project.rootDir, initialCanvas.id, id, key ? `${key}:${id}` : undefined)
++        const data = initialCanvas.nodes.find(n => n.id === id)!.data;
++        await new ExecutionReceipt(project.rootDir, initialCanvas.id, id, renderReceiptKey(key ? `${key}:${id}` : undefined, data))
+           .check(imageStates.get(id)?.receiptJob ?? recoveringJobId(order) ?? (last?.batch ? last.jobId : undefined), Boolean(order?.batch));
+--- a/server/workflows/node-run-request.ts
++++ b/server/workflows/node-run-request.ts
+@@ -27,3 +27,3 @@
+   const idempotencyKey = headerIdempotencyKey || bodyIdempotencyKey || undefined;
+-  const { idempotencyKey: _ignoredKey, locale, expectedRevision, expectedVideoSpecs, confirmation, confirmedVideoOrderId, mediaChoice, ...overrides } = rawBody;
++  const { idempotencyKey: _ignoredKey, locale, expectedRevision, expectedVideoSpecs, confirmation, confirmedVideoOrderId, loraCompare, mediaChoice, ...overrides } = rawBody;
+   const mediaRun = c.req.path.endsWith('/run-media');
+@@ -32,3 +32,3 @@
+   }
+-  return { idempotencyKey, locale, expectedRevision, expectedVideoSpecs, confirmation, confirmedVideoOrderId,
++  return { idempotencyKey, locale, expectedRevision, expectedVideoSpecs, confirmation, confirmedVideoOrderId, loraCompare,
+     mediaChoice: mediaChoice as MediaChoice | undefined, overrides };
+--- a/web/src/components/canvas/NodeParamDock.tsx
++++ b/web/src/components/canvas/NodeParamDock.tsx
+@@ -121,3 +121,3 @@
+ import { api } from '@/api/client';
+-import { modelKey, nodeModelId } from '../../platform/models';
++import { getModalityForNode, modelKey, nodeModelId } from '../../platform/models';
+ import { useAgentTextModels } from '../../store/useAgentTextModels';
+@@ -464,5 +464,2 @@
+
+-const getModalityForNode = (type: CanvasNode['type']): ModelModality =>
+-  type === 'image' || type === 'video' || type === 'audio' ? type : 'text';
+-
+ const STAGE3D_LIGHTING_ORDER = ['studio', 'cyber', 'golden'] as const;
+@@ -846,2 +843,3 @@
+   const renderPlan = storyboardPlan(canvas, node);
++  const standalone = useAppStore(s => s.standalone);
+   const treatment = dockTreatment(node, canvas);
+@@ -2770,2 +2768,4 @@
+
++            {LoraPicker && standalone && node.type === 'video' && (node.data.model === 'local/minimax-h3-ref2va' || !!node.data.loras?.length) &&
++              renderPlan?.mode !== 'independent' && <React.Suspense fallback={null}><LoraPicker key={node.id} node={node} /></React.Suspense>}
+             {activeVideoMode === 'reference-to-video' && (
+@@ -4195 +4195,4 @@
+ }
++
++declare const __OPENTV_MOUNTED__: boolean;
++const LoraPicker = typeof __OPENTV_MOUNTED__ !== 'undefined' && __OPENTV_MOUNTED__ ? null : React.lazy(() => import('./LoraPicker'));
+--- a/web/src/store/workflowActions.ts
++++ b/web/src/store/workflowActions.ts
+@@ -125,3 +125,3 @@
+   const mediaHealth = get().canvasMediaHealth[canvasKey(activeProjectId, activeCanvasId)];
+-  const needsReview = Boolean(!recoveringMedia && currentCanvas && targetNode && !Object.keys(overrides ?? {}).length &&
++  const needsReview = Boolean(!recoveringMedia && currentCanvas && targetNode && (!Object.keys(overrides ?? {}).length || overrides?.loraCompare) &&
+     reviewRow(currentCanvas, targetNode, models, new Set([nodeId]), activeProject?.aspectRatio).state !== 'run');
+@@ -226,3 +226,3 @@
+         { reviewRun: api.reviewRun, store, signal, stillOnCanvas, regenerationWarning },
+-        expectedVideoSpecs, currentCanvas, { nodeIds: [nodeId] }, revision) : undefined;
++        expectedVideoSpecs, currentCanvas, { nodeIds: [nodeId], ...(overrides?.loraCompare ? { loraCompare: overrides.loraCompare } : {}) }, revision) : undefined;
+   if (needsReview && !confirmation) return;

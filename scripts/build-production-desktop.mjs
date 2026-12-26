@@ -49,7 +49,7 @@ function prepare(dir) {
   const writer = upstream.match(/      \} else if \(effectiveNode.type === 'script'\) \{\n        if \(effectiveNode.data.scriptShots[\s\S]*?(?=      \} else if \(effectiveNode.type === 'image'\))/)?.[0];
   if (!writer) throw Error('Missing storyboard writer');
   write(executor, (old.slice(0, start) + writer + old.slice(end)).replaceAll('\n', '\r\n'));
-  run(root, 'git', 'diff', '-U1', '--output=' + storyboard, baseline, desktopRevision, '--', 'server', 'shared', 'web/src');
+  run(root, 'git', 'diff', '-U1', '--output=' + storyboard, baseline, 'c57c27025ab6f2fb24d55af39e5546176f9d6a14', '--', 'server', 'shared', 'web/src');
   write(storyboard, read(storyboard).replace('{copy.fast}', '{treatment.fast}')
     .replace('{copy.runIndependent}</Button> : !hasVideo', '{treatment.runIndependent}</Button> : !hasVideo'));
   run(dir, 'git', 'apply', '--no-index', storyboard);
@@ -59,6 +59,12 @@ function prepare(dir) {
     .replace('res.text, shotName,', 'res.text, (await this.store.creationNames(options.locale)).shot,')
     .replace(/parsed.shots,(\s+upstreamRefImageNodeIds)/, 'parsed.shots, await this.store.creationNames(options.locale),$1');
   write(executor, adapted);
+  const lora = join(dir, 'lora.patch');
+  run(root, 'git', 'diff', '-U1', '--output=' + lora, 'cfc9d2f86feb89030744c0f005922d942964d4e3', desktopRevision,
+    '--', 'server', 'shared', 'web/src', ':!server/index.ts', ':!server/workflows/executor.ts', ':!server/workflows/editor-shots.ts',
+    ':!web/src/components/canvas/NodeParamDock.tsx', ':!web/src/store/workflowActions.ts');
+  run(dir, 'git', 'apply', '--no-index', lora);
+  run(dir, 'git', 'apply', '--no-index', join(root, 'scripts/opentv-lora-0.1.13.patch'));
 }
 
 function build(dir) {
