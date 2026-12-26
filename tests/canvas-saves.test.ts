@@ -932,3 +932,27 @@ for (const outputText of ['', 'previous take']) {
     assert.equal(canvasSaves.hasUnsavedChanges(), false);
   });
 }
+
+test('H3 keeps the first image when switching to references and mentioning another image', async t => {
+  const { useAppStore: store, api, canvasSaves } = await loadCanvasStore(t);
+  const data = { model: 'local/minimax-h3-fl2va', providerId: 'local-minimax-h3', mode: 'image-to-video',
+    prompt: '@Lake', seed: 2364, resolution: '480p', durationSec: 8, aspectRatio: '9:16' };
+  const nodes = ['lake', 'forest'].map(id => ({ id, type: 'image', data: { label: id } }));
+  const edge = { id: 'e', source: 'lake', target: 'film', sourceHandle: 'out_image', targetHandle: 'first_frame' };
+  const doc = { projectId: 'p', id: 'a', name: 'Scene', revision: 'one', edges: [edge],
+    nodes: [...nodes, { id: 'film', type: 'video', data }] };
+  store.setState({ activeProjectId: 'p', activeCanvasId: 'a', canvases: { 'p:a': doc },
+    userSettings: { preferRunPodH3: true } });
+  let saved: CanvasDocument | undefined;
+  api.saveCanvas = async (_: string, canvas: CanvasDocument) => { saved = canvas; return canvas; };
+  const { updateNode, connectNodes, getActiveCanvas } = store.getState();
+  updateNode('film', { mode: 'reference-to-video', model: 'local/minimax-h3-ref2va' });
+  assert.deepEqual(getActiveCanvas().edges, [{ ...edge, targetHandle: 'ref_image' }]);
+  connectNodes('forest', 'film');
+  updateNode('film', { prompt: '@Lake @Forest' });
+  await canvasSaves.flush('p:a');
+  assert.ok(saved);
+  assert.deepEqual(saved.edges.map(e => [e.source, e.targetHandle]), [['lake', 'ref_image'], ['forest', 'ref_image']]);
+  assert.deepEqual(saved.nodes.at(-1)?.data, { ...data, prompt: '@Lake @Forest',
+    model: 'local/minimax-h3-ref2va', mode: 'reference-to-video' });
+});
