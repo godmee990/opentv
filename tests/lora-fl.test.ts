@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { ExecutionReceipt, renderReceiptKey } from '../server/workflows/execution-guard.ts';
 import { flReview } from '../server/providers/fl-lora.ts';
 import { createServer } from './fixtures/server.ts';
 import { manageOpenDesignFixture } from './opendesign-fixture.ts';
@@ -40,8 +41,21 @@ test('reviewed FL2VA applies ordered weights to text and frames and rejects chan
   const seed = 42;
   const prompt = 'Lake';
   const lora = { stack, prompt, seed };
+  for (const changed of [{ baseUrl: 'https://other-8188.proxy.runpod.net' }, { notes: 'engine=freevideo' }, { enabled: false }]) {
+    await assert.rejects(flReview(configPath, descriptor, { ...provider, ...changed }, { loras: stack, mode: 'text-to-video', seed }));
+  }
   for (const [i, mode] of ['text-to-video', 'image-to-video', 'first-last-frame'].entries()) {
     const referenceReview = await flReview(configPath, descriptor, provider, { loras: stack, mode, seed });
+    const receipt = (settings = stack, value = seed, target = referenceReview.binding) =>
+      new ExecutionReceipt(root, 'canvas', 'video', renderReceiptKey('same', { model, mode, loras: settings, seed: value }, undefined, target));
+    const original = receipt();
+    await original.claim('job-verified');
+    await original.finish();
+    await assert.rejects(receipt().check(), /already completed/);
+    await receipt(stack.slice().reverse()).check();
+    await receipt([{ ...stack[0], strength: 1 }, stack[1]]).check();
+    await receipt(stack, 0).check();
+    await receipt(stack, seed, 'other').check();
     const request = { providerId, model, mode, referenceReview, prompt, lora, extraParams: { seed },
       image: i ? VALID_PNG_BUFFER : undefined, lastImage: i === 2 ? VALID_PNG_BUFFER : undefined };
     await assert.rejects(server.providers.generateVideo(request), /mock stop/);

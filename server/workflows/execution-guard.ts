@@ -92,9 +92,12 @@ export class ExecutionRevision {
   }
 }
 
-export function renderReceiptKey(key: string | undefined, data: CanvasNodeData, compare?: number, binding?: string) {
+export function renderReceiptKey(key: string | undefined, data: Pick<CanvasNodeData, 'model' | 'mode' | 'loras' | 'seed'>,
+  compare?: number, binding?: string) {
   const stack = activeStack(data.loras);
-  return key && stack.length ? fingerprint(key, JSON.stringify([stack, data.seed, binding, ...(compare ? [compare] : [])])) : key;
+  if (!key || !stack.length) return key;
+  const destination = data.model === 'local/minimax-h3-fl2va' ? [data.mode, binding] : [];
+  return fingerprint(key, JSON.stringify([stack, data.seed, ...destination, ...(compare ? [compare] : [])]));
 }
 
 function fingerprint(...parts: string[]) {
