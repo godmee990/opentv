@@ -12,7 +12,7 @@ function words(text = '') {
 export function readCard(raw: string) {
   const original = raw.replaceAll('\r', '');
   const yaml = original.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? '';
-  const sections = original.split(/^# /m).slice(1);
+  const sections = original.split(/^# /m).slice(1).map(s => s.split(/^## Description\b/im)[0]);
   const h3 = sections.filter(s => /^\*\*Base Model\*\*:\s*MiniMax H3\s*$/im.test(s) &&
     /^\*\*Model Type\*\*:\s*LORA\s*$/im.test(s));
   const section = h3.length === 1 ? h3[0] : '';
@@ -35,8 +35,18 @@ export function readCard(raw: string) {
   };
 }
 
-async function read(url: string, request: typeof fetch, max: number) {
-  const response = await request(url, { redirect: 'error', signal: AbortSignal.timeout(30000) });
+async function read(url: string, request: typeof fetch, max: number, attempt = 0): Promise<string> {
+  const response = await request(url, { redirect: 'error', signal: AbortSignal.timeout(30000) })
+    .catch((error: unknown) => {
+      if (attempt >= 4) throw error;
+      return null;
+    });
+  if (!response || (attempt < 4 && (response.status === 429 || response.status >= 500))) {
+    await response?.body?.cancel();
+    const seconds = Math.min(120, Number(response?.headers.get('retry-after')) || 0);
+    await new Promise(resolve => setTimeout(resolve, 1000 * Math.max(2 ** attempt, seconds)));
+    return read(url, request, max, attempt + 1);
+  }
   if (!response.ok || !response.body) throw Error('Source unavailable');
   const chunks = [];
   let length = 0;
@@ -50,9 +60,10 @@ async function read(url: string, request: typeof fetch, max: number) {
 
 type Sibling = { rfilename: string; size: number; lfs?: { sha256: string; size?: number } };
 
-export async function importH3(request = fetch) {
+export async function importH3(request = fetch, currentRevision?: string) {
   const { sha } = JSON.parse(await read(api, request, 4_000_000));
   if (typeof sha !== 'string' || !/^[0-9a-f]{40}$/.test(sha)) throw Error('Invalid revision');
+  if (currentRevision === sha) return [];
   const data = JSON.parse(await read(api + '/revision/' + sha + '?blobs=true', request, 8_000_000));
   const siblings: Sibling[] = data.siblings;
   if (data.sha !== sha || !Array.isArray(siblings) || siblings.length > 5000) throw Error('Invalid snapshot');

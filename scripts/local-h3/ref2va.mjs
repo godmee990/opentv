@@ -209,7 +209,7 @@ export function createApi({ base, workflow, output, allowed, request = fetch }) 
         const type = 'MiniMaxH3ReferencePack';
         const info = await (await comfy('/object_info/' + type, { signal: AbortSignal.timeout(4000) })).json();
         check(info[type], 'Remote ComfyUI lacks Ref2VA reference pack', 502);
-        res.end(JSON.stringify({ origin: new URL(base).origin }));
+        res.end(JSON.stringify({ origin: new URL(base).origin, ...(typeof allowed === 'function' && { digestReview: true, active: active.size }) }));
         return;
       }
       const match = /^\/api\/ref2va\/([a-z0-9_-]{1,64})(\/result\.mp4)?$/.exec(req.url);

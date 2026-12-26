@@ -29,6 +29,7 @@ test('pinned metadata keeps variants, ignores other models and untrusted media',
   assert.deepEqual(files[0].tags, ['sky']);
   assert.equal(files[0].license, 'mit');
   assert.equal(files[0].gallery.length, 1);
+  assert.deepEqual(readCard('# Sky\n**Model Type**: LORA\n**Base Model**: MiniMax H3\n## Description\n**Trigger Words**: Wrong').triggers, []);
   assert.equal(readCard(card + '\n' + card).compatible, false);
   await assert.rejects(importH3(async () => Response.json({ sha, siblings: [{ ...siblings[0], rfilename: '../bad.safetensors' }] })));
 });
@@ -69,12 +70,19 @@ test('a verified pod, volume, digest, size and ComfyUI registration are required
     const script = Buffer.from(input.split(' ')[1], 'base64').toString();
     assert.ok(script.includes('RUNPOD_POD_ID') && script.includes('RUNPOD_VOLUME_ID=disk'));
     assert.ok(script.includes(sha256) && script.includes('sha256sum -c') && script.includes('stat -c %s'));
-    return script.split('echo ').at(-1)! + '\r\n';
+    return name + '\r\r\n' + script.split('echo ').at(-1)! + '\r\n';
   };
   const info = async () => Response.json({ LoraLoaderModelOnly: { input: { required: { lora_name: [[name]] } } } });
   await assert.rejects(verifyWeight(pod, files[0], async () => 'checksum mismatch', info));
   await assert.rejects(verifyWeight(pod, files[0], mock, async () => new Response('', { status: 404 })));
   assert.equal(await verifyWeight(pod, files[0], mock, info), name);
+  const existing = 'sky.safetensors';
+  assert.equal(await verifyWeight(pod, files[0], async (args, input) => {
+    const script = Buffer.from(input.split(' ')[1], 'base64').toString();
+    assert.ok(script.indexOf('c62f189a') < script.indexOf('helper --check'));
+    assert.ok(script.includes('name=sky.safetensors'));
+    return (await mock(args, input)).replace(name, existing);
+  }, async () => Response.json({ LoraLoaderModelOnly: { input: { required: { lora_name: [[existing]] } } } })), existing);
   recordInstall(root, 'demo/disk', files[0], name);
   const library = catalog(root, 'demo/disk');
   const slot = slotFor(library.files[0]);

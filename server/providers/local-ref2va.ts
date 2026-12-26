@@ -30,7 +30,9 @@ export async function generateRef2va(opts: LocalVideoGenerationOptions & { idemp
   const probe = await request(endpoint, { redirect: 'error', signal: withTimeout(opts.signal, 10000) })
     .catch(error => { throw new Error('Ref2VA companion unavailable at 127.0.0.1:8199', { cause: error }); });
   if (!probe.ok) throw new Error('Remote ComfyUI Ref2VA unavailable via companion');
-  if ((await probe.json()).origin !== new URL(opts.baseUrl!).origin) throw new Error('Ref2VA companion endpoint mismatch');
+  const health = await probe.json();
+  if (opts.lora && health.digestReview !== true) throw Error('Update Ref2VA companion for LoRA digest review');
+  if (health.origin !== new URL(opts.baseUrl!).origin) throw new Error('Ref2VA companion endpoint mismatch');
   const settings = { ...computeDimensions(opts.aspectRatio, opts.resolution, 32), duration: opts.duration ?? 5, seed: opts.seed,
     ...(opts.generateAudio === false && { silent: true }) };
   const hash = createHash('sha256').update(JSON.stringify([opts.baseUrl, opts.idempotencyKey, opts.prompt, settings]));

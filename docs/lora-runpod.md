@@ -4,7 +4,7 @@
 
 1. 在离线构建目录完成定制桌面移植。现有 `scripts/build-production-desktop.mjs` 使用固定的 `integrationBase`。合并时将本次相对 `cfc9d2f8` 的 `server/`、`shared/`、`web/src/` 差异加入移植流程，在定制树上检查补丁和预算。保留原有敏感分镜与写作逻辑。单独构建网页不会更新已安装的桌面程序。
 2. 在现有本地转接器目录备份旧脚本和任务目录。用同一版的 `scripts/local-h3/launch-int8.mjs` 和 `scripts/local-h3/ref2va.mjs`，保持文件名和相对导入一致。旧转接器若命名为 `companion.mjs`，请同时调整启动器的导入名。保留原有工作流与 `jobs` 缓存。使用支持 `node:sqlite` 的 Node 22.19+。
-3. 使用已信任的 Windows SSH 主机记录与密钥。Pod 内需要 `RUNPOD_POD_ID`、`bash`、`base64`、`realpath`、`findmnt`、`stat`、`sha256sum` 和可执行的 `/workspace/opentv/runpod-volume.sh`。该脚本须与仓库同名脚本接口一致。确保 `/workspace/ComfyUI/models/loras` 位于同一网络卷内。
+3. 使用已信任的 Windows SSH 主机记录与密钥。Pod 内需要 `RUNPOD_POD_ID`、`bash`、`base64`、`realpath`、`findmnt`、`stat`、`sha256sum` 和可读取的 `/workspace/opentv/runpod-volume.sh`。执行前会对脚本字节核对 SHA256，校验通过后才交给 bash。确保 `/workspace/ComfyUI/models/loras` 位于同一网络卷内。
 4. 在桌面版实际使用的 `config.json` 旁创建仅当前用户可读的 `lora-runpod.json`。请在版本库外保存。将以下占位符全部换成本机值。使用绝对路径。项目根目录应与应用中已配置的数据盘目录相同。
 
 ```json

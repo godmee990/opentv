@@ -5,7 +5,7 @@ import { fileId, importH3, readCard } from './lora-source.ts';
 import { catalog, checkStack, recordInstall, saveCombo, saveNotes, syncFiles } from './lora-library.ts';
 
 export function loraRoutes(providers: Pick<ProviderService, 'configPath' | 'listProviders'>, root: string, desktop: boolean,
-  source = importH3, install = verifyWeight) {
+  source = () => importH3(fetch, catalog(root).files.find(f => f.available && f.revision !== 'local')?.revision), install = verifyWeight) {
   const app = new Hono();
   let syncing = false;
   const pod = async () => getPod(providers.configPath, await providers.listProviders(), root);
@@ -26,7 +26,8 @@ export function loraRoutes(providers: Pick<ProviderService, 'configPath' | 'list
     if (syncing) return c.json({ error: 'Sync in progress' }, 409);
     syncing = true;
     try {
-      syncFiles(root, await source());
+      const files = await source();
+      if (files.length) syncFiles(root, files);
       return c.json(await library());
     } finally {
       syncing = false;
@@ -53,7 +54,7 @@ export function loraRoutes(providers: Pick<ProviderService, 'configPath' | 'list
         path: name, size, sha256, id: fileId('local:' + name, sha256),
       } : undefined;
     if (!file) return c.json({ error: 'Check source' }, 409);
-    const installed = await install(target, file);
+    const installed = await install(target, file, undefined, undefined, undefined, c.req.raw.signal);
     if (binding(target) !== binding(await pod())) throw Error('Destination changed');
     recordInstall(root, binding(target), file, installed);
     return c.json(await library());

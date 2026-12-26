@@ -3,11 +3,11 @@ const mounted = typeof __OPENTV_MOUNTED__ !== 'undefined' && __OPENTV_MOUNTED__;
 const zh = {
   title: 'LoRA 知识库', sync: '同步目录', subtitle: '仅同步公开说明，权重按需下载。', search: '搜索名称、标签、触发词',
   all: '全部', installed: '已安装', favorite: '收藏', tested: '已测试', category: '分类', variants: '版本与文件',
-  fair: '普通', good: '良好', excellent: '优秀', clear: '清除评分', grade: '个人评分', notes: '个人笔记',
+  fair: '普通', good: '良好', excellent: '优秀', clear: '清除评分', grade: '个人评分', notes: '备注',
   name: '中文名称', description: '中文说明', tags: '分类标签（用逗号分隔）', strength: '推荐强度', example: '提示词示例',
   save: '保存', saved: '已保存', triggers: '原始触发词', original: '作者原文', license: '许可', unknown: '未注明',
   gallery: '加载外部示例（可能含敏感内容）', reveal: '取消模糊', blur: '模糊', history: '我的测试', cover: '设为封面',
-  busy: '处理中…', error: '操作失败，请检查网络、文件校验及 RunPod 配置。', unavailable: '来源已移除', incompatible: '未确认兼容 H3',
+  busy: '处理中…', error: '操作失败。同步请检查网络后重试，校验请核对挂载卷、文件摘要并刷新 ComfyUI 模型。', unavailable: '来源已移除', incompatible: '未确认兼容 H3',
   empty: '没有匹配的 LoRA。可同步 Sentinel7/h3 或登记已有权重。', download: '下载到 RunPod 并校验', verify: '重新校验',
   add: '登记已有权重', confirm: '我已确认此文件适用于 MiniMax H3，且允许使用', size: '字节数', filename: '文件名',
   config: '请在桌面端配置 lora-runpod.json，再校验权重。', copy: '复制示例', copied: '已复制', source: '来源',
