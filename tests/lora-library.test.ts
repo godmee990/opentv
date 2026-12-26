@@ -4,7 +4,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { importH3, readCard } from '../server/lora-source.ts';
-import { catalog, checkStack, recordInstall, saveNotes, syncFiles } from '../server/lora-library.ts';
+import { catalog, checkStack, recordInstall, recordResult, saveNotes, syncFiles } from '../server/lora-library.ts';
 import { getPod, verifyWeight } from '../server/lora-pod.ts';
 import { slotFor } from '../shared/lora.ts';
 import { loraRoutes } from '../server/lora-routes.ts';
@@ -194,4 +194,34 @@ test('installation state belongs to the selected pod and revision and failed ver
   assert.equal((await state()).personal, undefined);
   assert.equal((await state()).progress, undefined);
   assert.equal((await run()).status, 409);
+});
+
+test('removing history clears only the matching cover and cannot be undone by choosing a project take', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'history-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const files = await source();
+  syncFiles(root, files);
+  const [first, other] = files;
+  const stack = [first, other].map(f => slotFor({ ...f, installed: 'sky.safetensors', available: true, results: [] }));
+  const result = { project: 'lake', node: 'shot', take: 'clip', elapsed: 15,
+    asset: { id: 'video', name: 'video.mp4', kind: 'video' as const, relativePath: 'media/video.mp4' },
+    render: { prompt: 'lake', seed: 123, stack } };
+  recordResult(root, result);
+  recordResult(root, { ...result, take: 'other' });
+  const personal = { grade: 'good', cover: result.take, notes: 'sky', example: '', tags: '', name: '', description: '', favorite: true };
+  for (const f of [first, other]) saveNotes(root, f.id, personal);
+  const app = loraRoutes({ configPath: join(root, 'config.json'), listProviders: async () => [], getAgentProviderApiKey: async () => undefined }, root, false);
+  const remove = async (revision = sha) => (await app.request('/remove-result', {
+    method: 'POST', body: JSON.stringify({ id: first.id, revision, take: result.take }),
+  })).status;
+  assert.equal(await remove('stale'), 409);
+  assert.equal(await remove(), 200);
+  assert.equal(await remove(), 404);
+  assert.throws(() => saveNotes(root, first.id, personal));
+  recordResult(root, { ...result, chosen: true });
+  const [a, b] = catalog(root).files;
+  assert.deepEqual(a.results.map(r => r.take), ['other']);
+  assert.deepEqual({ ...a.personal, cover: a.personal?.cover }, { ...personal, cover: undefined });
+  assert.deepEqual(b.personal, personal);
+  assert.equal(b.results.length, 2);
 });

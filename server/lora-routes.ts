@@ -4,7 +4,7 @@ import { draftRoutes } from './lora-draft.ts';
 import type { ProviderService } from './providers/store.ts';
 import { binding, getPod, verifyWeight, type Pod } from './lora-pod.ts';
 import { fileId, importH3, readCard } from './lora-source.ts';
-import { catalog, checkStack, clearInstall, recordInstall, saveCombo, saveNotes, syncFiles } from './lora-library.ts';
+import { catalog, checkStack, clearInstall, recordInstall, removeResult, saveCombo, saveNotes, syncFiles } from './lora-library.ts';
 
 type InstallJob = Pick<LoraFile, 'id' | 'revision' | 'sha256'> & { target: string; basename: string; progress: LoraProgress };
 
@@ -53,6 +53,15 @@ export function loraRoutes(providers: Pick<ProviderService, 'configPath' | 'list
     const { id, revision, personal } = await c.req.json<{ id: string; revision: string; personal: Record<string, unknown> }>();
     if (!revision) return c.json({ error: 'Check source' }, 409);
     saveNotes(root, id, personal, revision);
+    return c.json(await library());
+  });
+  app.post('/remove-result', async c => {
+    const { id, revision, take } = await c.req.json();
+    if (typeof id !== 'string' || typeof revision !== 'string' || typeof take !== 'string' || !take) {
+      return c.json({ error: 'Invalid result' }, 400);
+    }
+    const status = removeResult(root, id, take, revision);
+    if (status !== 200) return c.json({ error: 'Refresh results' }, status);
     return c.json(await library());
   });
   app.post('/combo', async c => {

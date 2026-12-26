@@ -95,8 +95,11 @@ export function saveNotes(root: string, id: string, input: Record<string, unknow
     throw Error('Invalid notes');
   }
   const json = JSON.stringify({ name, description, tags, example, notes, strength, favorite, grade, cover });
-  if (!database(root, db => db.prepare("UPDATE files SET personal=? WHERE id=? AND (? IS NULL OR json_extract(source,'$.revision')=?)")
-    .run(json, id, revision ?? null, revision ?? null).changes)) throw Error('Unknown file');
+  database(root, db => {
+    if (cover !== undefined && !db.prepare('SELECT 1 FROM results WHERE id=? AND take=?').get(id, cover)) throw Error('Unknown cover');
+    if (!db.prepare("UPDATE files SET personal=? WHERE id=? AND (? IS NULL OR json_extract(source,'$.revision')=?)")
+      .run(json, id, revision ?? null, revision ?? null).changes) throw Error('Unknown file');
+  });
 }
 
 export function saveCombo(root: string, name: string, stack: LoraSlot[]) {
@@ -114,11 +117,25 @@ export function checkStack(files: LoraEntry[], stack: LoraSlot[]) {
   });
 }
 
+export function removeResult(root: string, id: string, take: string, revision: string) {
+  return database(root, db => {
+    if (!db.prepare("SELECT 1 FROM files WHERE id=? AND json_extract(source,'$.revision')=?").get(id, revision)) return 409;
+    if (!db.prepare('DELETE FROM results WHERE id=? AND take=?').run(id, take).changes) return 404;
+    db.prepare("UPDATE files SET personal=json_remove(personal,'$.cover') WHERE id=? AND json_extract(personal,'$.cover')=?")
+      .run(id, take);
+    return 200;
+  });
+}
+
 export function recordResult(root: string, result: LoraResult) {
   database(root, db => {
     if (result.chosen) db.prepare(`UPDATE results SET result=json_remove(result,'$.chosen')
       WHERE json_extract(result,'$.project')=? AND json_extract(result,'$.node')=?`).run(result.project, result.node);
     for (const slot of result.render.stack) {
+      if (result.chosen) {
+        db.prepare('UPDATE results SET result=? WHERE id=? AND take=?').run(JSON.stringify(result), slot.id, result.take);
+        continue;
+      }
       db.prepare('INSERT OR REPLACE INTO results VALUES(?,?,?)').run(slot.id, result.take, JSON.stringify(result));
     }
   });

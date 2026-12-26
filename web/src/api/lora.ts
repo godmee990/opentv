@@ -2,7 +2,7 @@ import type { LoraCatalog, LoraDraftRequest, LoraDraftResult, LoraEntry } from '
 import { apiFetch } from './transport';
 import { ApiError } from './job-poll';
 
-export async function loraLibrary(action?: 'sync' | 'install' | 'notes' | 'combo', body?: unknown): Promise<LoraCatalog> {
+export async function loraLibrary(action?: 'sync' | 'install' | 'notes' | 'combo' | 'remove-result', body?: unknown): Promise<LoraCatalog> {
   const response = await apiFetch('/loras' + (action ? '/' + action : ''), action
     ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) }
     : { cache: 'no-store' });

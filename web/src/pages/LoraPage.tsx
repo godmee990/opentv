@@ -72,10 +72,17 @@ export default function LoraPage() {
     try {
       const next = await loraLibrary(action, body);
       revision.current++;
+      if (action === 'remove-result' && filter === 'tested') {
+        select(file.id);
+        setFilter('');
+      }
       setLibrary(next);
       return true;
     } catch {
-      setStatus(t.error);
+      if (action === 'remove-result') {
+        setStatus(t.removeFailed);
+        await refresh();
+      } else setStatus(t.error);
       return false;
     } finally {
       setBusy(false);
@@ -221,7 +228,13 @@ function Details({ file, install, act, busy, ready }: {
     {file.results.map(r => <div className="lr-row" key={r.take}>
       <video src={api.getAssetFileUrl(r.project, r.asset)} controls preload="none" />
       <small>{r.render.comparison?.arm} · {r.render.seed} · {(r.elapsed / 1000).toFixed(1)}s {r.chosen && t.chosen}</small>
-      <Button variant="plain" onClick={() => patch({ cover: r.take })}>{t.cover}</Button>
+      <Button variant="plain" disabled={busy} onClick={() => patch({ cover: r.take })}>{t.cover}</Button>
+      <Button variant="plain" disabled={busy} data-testid="remove-result" onClick={async () => {
+        if (!window.confirm(t.removeConfirm)) return;
+        if (await act('remove-result', { id: file.id, revision: file.revision, take: r.take })) {
+          change(current => current?.cover === r.take ? { ...current, cover: undefined } : current);
+        }
+      }}>{t.removeResult}</Button>
     </div>)}
   </>;
 }
