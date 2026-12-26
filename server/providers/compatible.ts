@@ -317,7 +317,8 @@ export interface CompatibleTextOptions {
   redirect?: RequestRedirect;
   observe?: {
     headers: (response: Response) => void;
-    envelope: (value: unknown) => void;
+    envelope: (value: unknown, phase: 'response' | 'stream') => void;
+    failure: (response: Response) => Promise<Error>;
   };
   httpError?: (status: number | undefined, body: unknown) => Error;
 }
@@ -367,13 +368,14 @@ export async function generateCompatibleText(opts: CompatibleTextOptions, reques
   currentGeneration()?.textResponse(response.status);
   opts.observe?.headers(response);
   if (!response.ok) {
+    if (opts.observe) throw await opts.observe.failure(response);
     if (opts.httpError) throw opts.httpError(response.status, await readErrorBody(response));
     const detail = compatibleErrorDetail(await readErrorBody(response, { allowText: true }), opts.apiKey);
     throw new Error(`Compatible chat failed (HTTP ${response.status}): ${detail}`);
   }
   if (!useStream || (opts.observe && response.headers.get('content-type')?.includes('application/json'))) {
     const json = opts.observe ? JSON.parse((await readBoundedResponse(response, 64 * 1024)).toString()) : await response.json();
-    opts.observe?.envelope(json);
+    opts.observe?.envelope(json, 'response');
     storyboardCause(json?.error != null ? 'provider_error' : 'local_validation');
     storyboardResponse(json);
     if (json?.error != null && opts.httpError) throw opts.httpError(undefined, json);
@@ -423,7 +425,7 @@ export async function generateCompatibleText(opts: CompatibleTextOptions, reques
       } catch {
         continue;
       }
-      opts.observe?.envelope(chunk);
+      opts.observe?.envelope(chunk, 'stream');
       if ((chunk?.error != null || (opts.observe && chunk?.choices?.[0]?.error != null)) && opts.httpError) {
         void reader.cancel().catch(() => {});
         throw opts.httpError(undefined, chunk);

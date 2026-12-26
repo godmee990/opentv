@@ -1,8 +1,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { generateByokText } from '../server/providers/compatible.ts';
 import { draftRoutes } from '../server/lora-draft.ts';
 import { modelLabRoutes } from '../server/model-lab.ts';
 import { suggestionModel as model } from '../shared/lora.ts';
+
+test('ordinary compatible providers keep their headers and error handling', async t => {
+  let sent: Headers | undefined;
+  t.mock.method(globalThis, 'fetch', async (_url: unknown, init: RequestInit) => {
+    sent = new Headers(init.headers);
+    return Response.json({ error: { code: 403 } }, { status: 403 });
+  });
+  await assert.rejects(generateByokText({ baseUrl: 'https://example.invalid/v1', apiKey: 'fixture', model: 'example',
+    messages: [{ role: 'user', content: 'Hello' }],
+    httpError: (status, body) => new Error(JSON.stringify({ status, body })),
+  }), /"status":403,"body":\{"error":\{"code":403/);
+  assert.equal(sent?.has('X-OpenRouter-Experimental-Metadata'), false);
+});
 
 const provider = { getAgentProviderApiKey: async () => 'fixture' };
 const prompt = 'Lake';
@@ -39,6 +53,14 @@ for (const lab of [false, true]) {
       [{ error: { code: 403, metadata: { raw: JSON.stringify(nested) } } }, 'region', 'json'],
       [{ error: { code: 403, metadata: { raw: nested } } }, 'region', 'json'],
       [{ error: { code: 403, metadata: { reasons: ['PRIVATE'], flagged_input: 'PRIVATE'.repeat(900) } } }, 'moderation', 'json'],
+      [{ error: { code: 403, metadata: { error_type: 'permission_denied', raw: nested } } }, 'region', 'json'],
+      [{ error: { code: 403, metadata: { provider_code: 'SAFETY' } } }, 'moderation', 'json'],
+      [{ error: { code: 403, metadata: { raw: { error: { code: 'content_policy_violation' } } } } }, 'moderation', 'json'],
+      [{ id: 'gen-PRIVATE', model: 'user/PRIVATE', error: { code: 403, metadata: { request_id: 'req-PRIVATE' } } }, 'forbidden', 'json'],
+      [{ error: { code: 403, metadata: { provider_name: 'Google', raw: { promptFeedback: { blockReason: 'PROHIBITED_CONTENT' } } } } }, 'moderation', 'json'],
+      [{ error: { code: 403, metadata: { raw: '{"candidates":[{"finishReason":"BLOCKLIST"}]}' } } }, 'moderation', 'json'],
+      [{ error: { code: 403, metadata: { raw: { promptFeedback: { blockReason: 'OTHER' }, text: 'SAFETY' } } } }, 'forbidden', 'json'],
+      [{ error: { code: 403, metadata: { provider_name: 'Google' } } }, 'forbidden', 'json'],
       [pipeline('guardrail', 'blocked'), 'guardrail', 'json'],
       [pipeline('guardrail', 'allowed'), 'forbidden', 'json'],
       [pipeline('other', 'blocked'), 'forbidden', 'json'],
@@ -61,6 +83,16 @@ for (const lab of [false, true]) {
       assert.equal(new Date(d.at).toISOString(), d.at);
       assert.doesNotMatch(JSON.stringify(result), /PRIVATE|fixture|Lake|safety filter|User location|guardrail_id/);
     }
+    reply = Response.json({ error: { code: 403, message: 'PRIVATE', metadata: { provider_name: 'Google',
+      raw: JSON.stringify({ ...nested, promptFeedback: { blockReason: 'PROHIBITED_CONTENT', extra: 'PRIVATE' } }),
+    } } }, { status: 403 });
+    const [{ diagnostics }] = await send();
+    assert.equal(diagnostics.hasMessage, true);
+    assert.equal(diagnostics.rawKind, 'json');
+    assert.equal(diagnostics.providerStatus, 'PERMISSION_DENIED');
+    assert.equal(diagnostics.blockReason, 'PROHIBITED_CONTENT');
+    assert.equal(diagnostics.reason, 'moderation');
+    assert.doesNotMatch(JSON.stringify(diagnostics), /PRIVATE|User location/);
     let cancelled = false;
     reply = new Response(new ReadableStream({
       start(controller) { controller.enqueue(new Uint8Array(70000)); },
@@ -69,7 +101,7 @@ for (const lab of [false, true]) {
     const [large] = await send();
     assert.equal(large.diagnostics.ray, undefined);
     assert.equal(cancelled, true);
-    assert.equal(headers.length, fixtures.length + 1);
+    assert.equal(headers.length, fixtures.length + 2);
     for (const h of headers) assert.equal(h.get('X-OpenRouter-Experimental-Metadata'), 'enabled');
   });
 

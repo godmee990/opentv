@@ -1,6 +1,7 @@
 import { sidecarErrno } from '../shared/sidecar-errno.ts';
 import { loopbackFetch } from './loopback-fetch.ts';
 import { faultSummary, type sidecarFaults } from '../shared/desktop-fault.ts';
+import type { TextDiagnostics } from '../shared/openrouter-text.ts';
 import type { DiagnosticEvent } from './diagnostics.ts';
 
 function send(message: unknown, done = () => {}) {
@@ -14,6 +15,13 @@ export function desktopPolicy(config: import('../shared/runtime-config.ts').Runt
 
 export function desktopConsentChanged() {
   send('opentv:consent-changed');
+}
+
+export function desktopTextFailure(source: 'shot' | 'draft' | 'lab', { reason, phase, bodyKind, http }: TextDiagnostics) {
+  if (!reason || reason === 'stopped') return;
+  const scope = 'or_' + source + '_' + (phase ?? 'request');
+  const category = (bodyKind ?? 'none') + '_' + reason.toLowerCase();
+  send({ type: 'diagnostic', scope, category, status: http });
 }
 
 export function desktopFailure(event: DiagnosticEvent) {

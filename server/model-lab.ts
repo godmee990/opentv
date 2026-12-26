@@ -80,7 +80,7 @@ function providerFailure(reason: TextFailure): LabError {
     case 'expired': return 'auth';
     case 'server': return 'network';
     case 'moderation': case 'refusal': return 'content_filter';
-    case 'guardrail': case 'workspace': case 'guardrailBudget': case 'keyLimit': case 'permission': return 'forbidden';
+    case 'region': case 'guardrail': case 'workspace': case 'guardrailBudget': case 'keyLimit': case 'permission': return 'forbidden';
     default: return reason;
   }
 }
@@ -173,7 +173,7 @@ export function modelLabRoutes(providers: Pick<ProviderService, 'getAgentProvide
         if (params.some(k => !model.parameters.includes(k))) { turn.status = 'unsupported'; return; }
         turn.effort = effort;
         const result = await openRouterText({
-          apiKey, signal, model: body.model,
+          source: 'lab', apiKey, signal, model: body.model,
           messages: body.system.trim() ? [{ role: 'system', content: body.system }, ...body.messages] : body.messages,
           temperature: body.temperature, maxTokens: body.max_tokens,
           top_p: body.top_p, reasoning, requireParameters: !!params.length || !!reasoning,

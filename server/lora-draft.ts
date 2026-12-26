@@ -13,7 +13,7 @@ import type { ProviderService } from './providers/store.ts';
 function shotError(reason: TextFailure) {
   switch (reason) {
     case 'auth': case 'expired': return 'unauthorized';
-    case 'permission': case 'guardrail': case 'workspace': case 'keyLimit': case 'guardrailBudget':
+    case 'region': case 'permission': case 'guardrail': case 'workspace': case 'keyLimit': case 'guardrailBudget':
     case 'forbidden': return 'forbidden';
     case 'moderation': case 'refusal': return 'refused';
     case 'stopped': return 'timeout';
@@ -81,7 +81,7 @@ async function generate(root: string, input: z.infer<typeof request>, key: strin
   if (!file || !metadata) return { error: 'changed' };
   signal.throwIfAborted();
   const { envelope, diagnostics } = await openRouterText({
-    model, apiKey: key, signal, reasoning, maxTokens: 2048, json: true, requireParameters: true,
+    model, source: 'draft', apiKey: key, signal, reasoning, maxTokens: 2048, json: true, requireParameters: true,
     messages: [{ role: 'system', content: system }, { role: 'user', content: JSON.stringify(metadata) }],
   });
   if (diagnostics.reason) return { error: shotError(diagnostics.reason), diagnostics };
@@ -149,7 +149,7 @@ export function draftRoutes(providers: Pick<ProviderService, 'getAgentProviderAp
       const credential = await shotKey();
       if (!credential.key) return c.json({ error: credential.error }, 409);
       const { diagnostics, envelope } = await openRouterText({
-        apiKey: credential.key, signal, model: selected.id, maxTokens: 1400,
+        source: 'shot', apiKey: credential.key, signal, model: selected.id, maxTokens: 1400,
         requireParameters: selected.parameters.includes('max_tokens'),
         messages: [{ role: 'system', content: shotSystem }, { role: 'user', content: input.prompt }],
       });

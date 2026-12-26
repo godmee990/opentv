@@ -22,6 +22,11 @@ export function RequestDetails({ data, system, user }: RequestSnapshot) {
     if (open) panel.current?.scrollIntoView({ block: 'nearest' });
   }, [open]);
   const rows = [
+    [labels.at, data.at], [labels.phase, data.phase && labels.phases[data.phase]],
+    [labels.body, data.bodyKind && labels.kinds[data.bodyKind]], [labels.ray, data.ray],
+    [labels.message, data.hasMessage == null ? undefined : data.hasMessage ? labels.present : labels.absent],
+    [labels.rawKind, data.rawKind && labels.kinds[data.rawKind]], [labels.providerStatus, data.providerStatus],
+    [labels.blockReason, data.blockReason], [labels.guardrail, data.guardrailBlocked && labels.blocked],
     [labels.endpoint, data.endpoint], [labels.requested, data.model], [labels.returned, data.returnedModel],
     [labels.provider, data.provider], [labels.requestId, data.requestId], [labels.generationId, data.generationId],
     [labels.cost, data.cost], [labels.code, data.code], [labels.providerCode, data.providerCode],
