@@ -18,6 +18,61 @@ for (const lab of [false, true]) {
     const response = await app.request(lab ? '/chat' : '/suggest', { method: 'POST', body: JSON.stringify(body) });
     return (await response.text()).trim().split('\n').map(line => JSON.parse(line));
   };
+  test((lab ? 'lab' : 'shot') + ' distinguishes denial evidence from untrusted text', async t => {
+    let reply: Response;
+    const headers: Headers[] = [];
+    t.mock.method(globalThis, 'fetch', async (url: URL | string, init: RequestInit) => {
+      if (String(url).endsWith('/models')) return Response.json({ data: [{ id: model, name: 'Test',
+        supported_parameters: ['max_tokens'], architecture: { input_modalities: ['text'], output_modalities: ['text'] } }] });
+      headers.push(new Headers(init.headers));
+      return reply;
+    });
+    const blocked = 'This request was blocked by a safety filter';
+    const location = 'User location is not supported for the API use.';
+    const nested = { error: { status: 'PERMISSION_DENIED', message: location, code: 403 } };
+    const pipeline = (type: string, action: string) => ({ openrouter_metadata: { pipeline: [
+      { type, data: { action }, summary: blocked, guardrail_id: 'PRIVATE' },
+    ] }, error: { code: 403 } });
+    const fixtures = [
+      [{ error: { code: 403, message: blocked } }, 'moderation', 'json'],
+      [{ error: { code: 403, message: location } }, 'region', 'json'],
+      [{ error: { code: 403, metadata: { raw: JSON.stringify(nested) } } }, 'region', 'json'],
+      [{ error: { code: 403, metadata: { raw: nested } } }, 'region', 'json'],
+      [{ error: { code: 403, metadata: { reasons: ['PRIVATE'], flagged_input: 'PRIVATE'.repeat(900) } } }, 'moderation', 'json'],
+      [pipeline('guardrail', 'blocked'), 'guardrail', 'json'],
+      [pipeline('guardrail', 'allowed'), 'forbidden', 'json'],
+      [pipeline('other', 'blocked'), 'forbidden', 'json'],
+      [{ error: { code: 403, message: 'PRIVATE ' + blocked, metadata: { raw: 'PRIVATE ' + location } } }, 'forbidden', 'json'],
+      [{ error: { code: 403, metadata: { reasons: [], flagged_input: blocked } } }, 'forbidden', 'json'],
+      [blocked, 'moderation', 'text'], ['<html>' + blocked, 'forbidden', 'html'],
+      ['{"error":', 'forbidden', 'invalid'], ['', 'forbidden', 'empty'],
+      [JSON.stringify({ error: { message: blocked, extra: 'x'.repeat(70000) } }), 'forbidden', 'oversize'],
+    ] as const;
+    for (const [body, reason, kind] of fixtures) {
+      reply = new Response(typeof body === 'string' ? body : JSON.stringify(body), { status: 403,
+        headers: { 'cf-ray': 'abc123456789abcd-SJC', 'x-openrouter-request-id': 'req-123abc', 'x-request-id': 'req-sk-PRIVATE' } });
+      const [result] = await send();
+      const d = result.diagnostics;
+      assert.equal(d.reason, reason);
+      assert.equal(d.bodyKind, kind);
+      assert.equal(d.phase, 'http');
+      assert.equal(d.ray, 'abc123456789abcd-SJC');
+      assert.equal(d.requestId, 'req-123abc');
+      assert.equal(new Date(d.at).toISOString(), d.at);
+      assert.doesNotMatch(JSON.stringify(result), /PRIVATE|fixture|Lake|safety filter|User location|guardrail_id/);
+    }
+    let cancelled = false;
+    reply = new Response(new ReadableStream({
+      start(controller) { controller.enqueue(new Uint8Array(70000)); },
+      cancel() { cancelled = true; },
+    }), { status: 403, headers: { 'cf-ray': 'sk-PRIVATE' } });
+    const [large] = await send();
+    assert.equal(large.diagnostics.ray, undefined);
+    assert.equal(cancelled, true);
+    assert.equal(headers.length, fixtures.length + 1);
+    for (const h of headers) assert.equal(h.get('X-OpenRouter-Experimental-Metadata'), 'enabled');
+  });
+
   test((lab ? 'lab' : 'shot') + ' preserves only verified OpenRouter diagnostics', async t => {
     let reply: Response;
     const calls: RequestInit[] = [];
@@ -55,6 +110,7 @@ for (const lab of [false, true]) {
     if (lab) assert.equal(events[0].delta, 'partial');
     assert.doesNotMatch(JSON.stringify(events), /PRIVATE/);
     assert.equal(events.at(-1).diagnostics.http, 200);
+    assert.equal(events.at(-1).diagnostics.phase, lab ? 'stream' : 'response');
     assert.equal(events.at(-1).diagnostics.reason, 'permission');
     const refused = { model, choices: [{ finish_reason: 'stop', [lab ? 'delta' : 'message']: { refusal: 'PRIVATE' } }] };
     reply = lab ? new Response('data: ' + JSON.stringify(refused)) : Response.json(refused);

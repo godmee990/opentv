@@ -274,6 +274,7 @@ test('model lab streams text, switches models, saves a preset and recovers inter
   await page.waitForSelector('.text-diagnostics pre');
   const details = await page.$eval('.text-diagnostics', el => el.textContent);
   assert.match(details, /openrouter_key_limit/);
+  assert.match(details, /响应正文JSON/);
   assert.doesNotMatch(details, /PRIVATE|fixture|visible fragment/);
   assert.equal(await page.$eval(draft, el => (el as HTMLTextAreaElement).value), 'permission');
   await capture('lab-403');

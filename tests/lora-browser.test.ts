@@ -558,6 +558,7 @@ test('quick tests review lead order, submit once, play back and remove history w
       await page.waitForSelector('.text-diagnostics pre');
       const details = await page.$eval('.text-diagnostics', el => el.textContent);
       assert.match(details, /permission_denied/);
+      assert.match(details, /响应正文JSON/);
       assert.doesNotMatch(details, /PRIVATE|fixture/);
       assert.ok(details.includes(initial.trim()));
     }
