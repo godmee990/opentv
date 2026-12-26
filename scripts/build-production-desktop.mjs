@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, cpSync, readdirSync, statSync } from 'node:fs';
 import { checkBudgets } from '../desktop/scripts/budgets.cjs';
 import { join, resolve } from 'node:path';
-import { labRevision, dockRevision, integrationBase as desktopRevision } from './production-bundles.mjs';
+import { labRevision, dockRevision, modeRevision, integrationBase as desktopRevision } from './production-bundles.mjs';
 import { compilePrompt } from './deploy-opentv-prompts.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -72,12 +72,19 @@ function prepare(dir) {
   run(dir, 'git', 'apply', '--no-index', fl);
   run(dir, 'git', 'apply', '--no-index', join(root, 'scripts/opentv-fl-lora-0.1.13.patch'));
   const modes = join(dir, 'h3-mode.patch');
-  run(root, 'git', 'diff', '-U1', '--output=' + modes, dockRevision, desktopRevision,
+  run(root, 'git', 'diff', '-U1', '--output=' + modes, dockRevision, modeRevision,
     '--', 'server/workflows/executor.ts', 'shared', 'web/src');
   write(modes, read(modes).replace(" import { getOrderedIncomingEntries } from '../../shared/media-refs.ts';\n", '')
     .replace(" \n+    get().pushHistorySnapshot();\n+    trackUiClick('canvas_create', 'connect_nodes'",
       "     nodesWorking = reconnectScriptShots(nodesWorking, srcNode, tgtNode);\n+    get().pushHistorySnapshot();\n+    trackUiClick('canvas_create', 'connect_nodes'"));
   run(dir, 'git', 'apply', '--no-index', '--recount', modes);
+  const mentions = join(dir, 'h3-mentions.patch');
+  run(root, 'git', 'diff', '-U1', '--output=' + mentions, modeRevision, desktopRevision,
+    '--', 'server', 'shared', 'web/src');
+  write(mentions, read(mentions).replace(" import { getOrderedIncomingEntries } from '../../shared/media-refs.ts';\n", '')
+    .replace('           const res = await this.providers.generateVideo({',
+      '           const draft = { id: orderId, jobId, canvasId: canvas.id, nodeId, inputKey, imageInputs, completionDigest: guarded ? receipt.completionDigest : undefined };'));
+  run(dir, 'git', 'apply', '--no-index', '--recount', mentions);
 }
 
 function build(dir) {
