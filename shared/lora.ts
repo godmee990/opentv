@@ -126,7 +126,7 @@ export function slotFor(file: LoraEntry): LoraSlot {
   return { id, revision, sha256, triggers, name: file.installed, enabled: true, insert: false, strength: file.personal?.strength ?? 1 };
 }
 
-export const suggestionModel = 'google/gemini-3.5-flash';
+export const suggestionModel = 'google/gemini-3.5-flash-preview';
 export type LoraSuggestion = { suggestion: string; model: string } | { error: LoraDraftError };
 
 export const leadRoles = ['male', 'female'] as const;

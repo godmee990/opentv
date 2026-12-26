@@ -23,12 +23,13 @@ async function setup(t: TestContext, respond: () => Response | Promise<Response>
   t.after(() => rm(root, { recursive: true, force: true }));
   syncFiles(root, [file, { ...file, id: 'f'.repeat(64), revision: 'local' }]);
   saveNotes(root, file.id, notes);
+  const available = [input.model, 'google/gemini-3.5-flash', 'google/gemini-3-flash-preview'];
   const calls: { url: string; init: RequestInit }[] = [];
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
-    if (url === base + '/models') return Response.json({ data: [{
-      id: input.model, name: 'Text', reasoning: { mandatory: false }, supported_parameters: ['response_format'],
+    if (url === base + '/models') return Response.json({ data: available.map(id => ({
+      id, name: 'Text', reasoning: { mandatory: false }, supported_parameters: ['response_format'],
       architecture: { input_modalities: ['text'], output_modalities: ['text'] },
-    }] });
+    })) });
     calls.push({ url, init });
     return respond();
   });
@@ -39,20 +40,23 @@ async function setup(t: TestContext, respond: () => Response | Promise<Response>
     },
   }, root, desktop);
   const post = (change = {}) => app.request('/draft', { method: 'POST', body: JSON.stringify({ ...input, ...change }) });
-  return { root, post, calls, app };
+  return { root, post, calls, app, available };
 }
 
 test('shot suggestions pin Gemini, preserve role tokens and reject invalid results without fallback', async t => {
   const prompt = 'Walking in rain @[female]';
-  const model = 'google/gemini-3.5-flash';
+  const model = 'google/gemini-3.5-flash-preview';
   const replies = [ { model: 'other', content: prompt }, { model, content: 'rain' }, { model, content: prompt } ];
-  const { app, calls } = await setup(t, () => {
+  const { app, calls, available } = await setup(t, () => {
     const answer = replies.shift()!;
     return Response.json({ model: answer.model, choices: [{ finish_reason: 'stop', message: { content: answer.content } }] });
   });
   const send = (body: object) => app.request('/draft/suggest', { method: 'POST', body: JSON.stringify(body) });
   for (const body of [{ prompt: '' }, { prompt, model: 'other' }, { prompt, images: [] }]) assert.equal((await send(body)).status, 400);
   assert.equal(calls.length, 0);
+  assert.deepEqual(await (await send({ prompt })).json(), { error: 'unsupported' });
+  assert.equal(calls.length, 0);
+  available.push(model);
   for (let i = 0; i < 2; i++) assert.deepEqual(await (await send({ prompt })).json(), { error: 'invalid' });
   assert.deepEqual(await (await send({ prompt })).json(), { model, suggestion: prompt });
   assert.equal(calls.length, 3);

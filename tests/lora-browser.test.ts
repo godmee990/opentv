@@ -461,14 +461,24 @@ test('quick tests review lead order, submit once, play back and remove history w
     if (new URL(request.url()).origin !== url) return request.abort();
     return request.continue({ headers: { ...request.headers(), 'X-OpenTV-Token': server.apiToken! } });
   });
+  let exact = false;
+  const model = 'google/gemini-3.5-flash-preview';
   const sent: { model: string; messages: { content: string }[] }[] = [];
   const original = globalThis.fetch;
   t.mock.method(server.providers, 'getAgentProviderApiKey', async () => 'fixture');
   t.mock.method(globalThis, 'fetch', async (target: string, init: RequestInit) => {
+    if (String(target) === 'https://openrouter.ai/api/v1/models') {
+      assert.equal(init.body, undefined);
+      assert.equal(new Headers(init.headers).has('authorization'), false);
+      return Response.json({ data: [{
+        id: exact ? model : 'google/gemini-3.5-flash', name: 'Flash',
+        architecture: { input_modalities: ['text'], output_modalities: ['text'] },
+      }] });
+    }
     if (String(target) !== 'https://openrouter.ai/api/v1/chat/completions') return original(target, init);
     sent.push(JSON.parse(String(init.body)));
     if (sent.length === 1) return new Response(null, { status: 429 });
-    return Response.json({ model: 'google/gemini-3.5-flash', choices: [
+    return Response.json({ model, choices: [
       { finish_reason: 'stop', message: { content: 'Lake @[male] meets @[female] by the shore.' } },
     ] });
   });
@@ -522,11 +532,17 @@ test('quick tests review lead order, submit once, play back and remove history w
   assert.equal(sent.length, 0);
   await page.click('[data-testid=suggest-shot]');
   await page.waitForSelector('.lr-test [role=alert]');
+  assert.match(await page.$eval('.lr-test [role=alert]', el => el.textContent), /指定模型不可用/);
+  assert.equal(sent.length, 0);
+  if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, 'unavailable.png') });
+  exact = true;
+  await page.click('[data-testid=suggest-shot]');
+  await page.waitForFunction(() => document.querySelector('.lr-test [role=alert]')?.textContent?.includes('请求上限'));
   assert.equal(await page.$eval('.lr-test textarea', el => el.value), initial);
   await page.click('[data-testid=suggest-shot]');
   await page.waitForSelector('[data-testid=apply-shot]');
   assert.equal(sent.length, 2);
-  assert.equal(sent[1].model, 'google/gemini-3.5-flash');
+  assert.equal(sent[1].model, model);
   assert.equal(sent[1].messages[1].content, initial.trim());
   assert.equal(await page.$eval('.lr-test textarea', el => el.value), initial);
   if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, 'suggestion.png') });

@@ -119,6 +119,8 @@ export function draftRoutes(providers: Pick<ProviderService, 'getAgentProviderAp
     active.add('suggest');
     const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(45000)]);
     try {
+      const catalog = await openRouterTextModels(signal);
+      if (!catalog.some(row => row.id === suggestionModel)) return c.json({ error: 'unsupported' }, 409);
       let key: string | undefined;
       try {
         key = await providers.getAgentProviderApiKey({
@@ -153,7 +155,7 @@ export function draftRoutes(providers: Pick<ProviderService, 'getAgentProviderAp
         return c.json({ error: 'network' }, 502);
       }
       const bytes = await readBoundedResponse(response, 64 * 1024);
-      const data = completion.extend({ model: z.enum([suggestionModel, 'google/gemini-3.5-flash-20260519']) }).parse(JSON.parse(bytes.toString()));
+      const data = completion.extend({ model: z.literal(suggestionModel) }).parse(JSON.parse(bytes.toString()));
       const { message, finish_reason } = data.choices[0];
       if (message.refusal || finish_reason === 'content_filter') return c.json({ error: 'refused' }, 502);
       const suggestion = message.content?.trim();

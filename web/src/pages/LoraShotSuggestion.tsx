@@ -39,7 +39,7 @@ export function LoraShotSuggestion({ prompt, edit }: { prompt: string; edit: (te
     </div>
     <small>{q.suggestionCost}</small>
     {answer && ('error' in answer
-      ? <p role="alert">{answer.error === 'invalid' || answer.error === 'pending' ? q[answer.error] : t.draft[answer.error]}</p>
+      ? <p role="alert">{answer.error === 'unsupported' || answer.error === 'invalid' || answer.error === 'pending' ? q[answer.error] : t.draft[answer.error]}</p>
       : <section className="lr-suggestion" aria-live="polite">
         <pre>{answer.suggestion}</pre>
         {prompt === answer.suggestion
