@@ -11,23 +11,26 @@ export const previousModules = {
   'web/dist/assets/media-refs-aNk89gor.js': 'cef07bc5eb61d60454fc32bd515b47971674c1ed992440b7102683d6b7905479',
 };
 export const labRevision = '3edabeaa47cd04b3de33ad75fee0efab7a6fe48f';
-export const integrationBase = '30e006173d3616621e21855174779ef64fc64f1b';
-export const targetTree = 'ee101820ddcbba8c61a3385ef03d2b89d9c002eeacbfe13234f0ec2a42d62c31';
-export const originalFiles = '151005867e3be1867ffa1cd6d797d06d3e4720e15d7064c63bf149cdcaffefc9';
+export const integrationBase = '47ddc286fce88a4697d114d03d797e5a380a7335';
+export const dockRevision = '30e006173d3616621e21855174779ef64fc64f1b';
+export const targetTree = '8afb1afa308ef65b9ee3e1238775c4a1b1ef387afd4b70d0a4971a3c2a93a8c8';
+export const originalFiles = 'dae1bbe5e54de1662fd29a5b6086921274a329b3cc49c4446cce466ea1d0ddd2';
 export const recoveryServer = '01295e191d3a7130214a5b31b1676bc7f1373c63d92a3180b4b723847a863fd0';
 export const timedServer = 'd7c279b4174250bf3d7877ae3ef0826994809513c44f1cba73cd546542173f4c';
 export const freeformServer = '2bae770cc14ba38ab1570b7a05c88f7334c5c38321cf0758cbf8450f43478cfe';
 export const freeformWeb = '65e829d767320b6c4718365f1c0e7a163adfd28af345605c9c908e7811165606';
 export const independentServer = '6ca70caaa338d918be40ec76454da369ea271ffa74e41bcb2de993c423a035e9';
 export const draftServer = '5dcc32ec84613b7a5689565f52a65616c61f4c77421cfd997241b89395596c2c';
-export const productionServer = '1c3509e76e94cd902712f4d8d407e687ffc77a6a0284513e6a167f91e462c2f8';
+export const productionServer = 'f9ead31cc4acc9e5d6373cd6c71faa00c2c6c7487ef99d00c4ddeea05958d398';
+export const dockServer = '1c3509e76e94cd902712f4d8d407e687ffc77a6a0284513e6a167f91e462c2f8';
 export const historyServer = 'c9aec1ecbc6acf2ea3caaad10ce0b654554dd568f668af1545525bb55da54463';
 export const recoveryWeb = '3a101a830c574ad118591512f23181691df4f22e26cb4c9cfd0e910506732aeb';
 export const timedWeb = 'def67f7d8e9f8801021e06b4433df139734b288dcf7e942cac9b2b07d43aa702';
 export const independentWeb = '7a8315aaecb91863e0588d5216151c053d9951db1c1b997b8b0ca2652de2ccb1';
 export const draftWeb = '050133e5cdd1a6dd5356b4f2655dcbc9d5790517c154f765e348aa03529f94f8';
 export const flLoraWeb = '2a28d8ef350efbdcd699682d429ca95c4e2de8bc23cb6a8066461f75ec4aea8e';
-export const productionWeb = 'b239a855a9be0d78c2ccf11e63eac0b40f4e7505a1eff0ea76a6fa2d5cf3eec8';
+export const productionWeb = '922f8c664ee6d2783a35fcdf7798b8e71ac91cdc434cdd336b2d10609892d42e';
+export const dockWeb = 'b239a855a9be0d78c2ccf11e63eac0b40f4e7505a1eff0ea76a6fa2d5cf3eec8';
 export const historyWeb = '8a48ef1350bfddeefc901f33d32a5010521cd610f155338837c203cc812272eb';
 export const storyboardServer = '7f3ffd1e5618505baf06620fe6c3272081cd67ae300bea0081b9fbbf9609d73a';
 export const storyboardWeb = '3d0b830624dfe690fd52b1bc0b0fe1c629faf878421d5d2aa7b133bbfe1cf476';
@@ -80,6 +83,11 @@ export const flLoraModules = {
   'web/dist/assets/media-refs-CyYGz2v5.js': '419922cdbe2da842cf7ce83824c7484c574dd212840784c43e9e28ef369065b4'
 };
 export const promptModules = {
+  'chunks/chunk-272ESWQU.mjs': '0e724592cf2df715e782e67fb4767be83ce4c3da0a44f8940acb5452516c4631',
+  'chunks/chunk-C7ZIPQNA.mjs': 'bd03ea0bfa5c163258eb2b16425548142967faa5d7a1cac027d79f96eee733fb',
+  'web/dist/assets/media-refs-Ip2jsh5S.js': 'e16c6bd43ca03515030ab89ba9de6e3bb983210eb9db5f1d9b162559e6c120cd'
+};
+export const dockModules = {
   'chunks/chunk-HIQG6RZQ.mjs': '0ae581d6f3e25e0430354bf6a07e96106e17cc5e531042c95ee0ccf14546c877',
   'chunks/chunk-V4VFP547.mjs': '0e86cdec3bacf69c65dc26bc99b3edb3d7ba5ceb5b67ea5d3f7f6c3a1c91afde',
   'web/dist/assets/media-refs-B6v5gI2h.js': '34e64d53a85964c1ccdb688386d7d613fb1f3a0d5329a734cab808d88aa4b6d0'
