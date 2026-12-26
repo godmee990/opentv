@@ -4,7 +4,7 @@ import { h3Binding } from '@shared/h3-routing';
 import { leadRoles, loraPrompt, slotFor, testPrompt, validTestPrompt, type LeadRole, type LoraEntry, type LoraTestTarget } from '@shared/lora';
 import type { AssetRef } from '@shared/types';
 import { api } from '../api/client';
-import { prepareLoraTest } from '../api/lora';
+import { loadLead, saveLead, prepareLoraTest } from '../api/lora';
 import { useAppStore } from '../store/useAppStore';
 import { useI18n } from '../store/useI18n';
 
@@ -47,6 +47,31 @@ export function LoraQuickTest({ file, example, insertTriggers, strength, refresh
   const [slot] = useState(() => slotFor(file));
   const [state, set] = useState<State>({ phase: 'draft' });
   const [images, attach] = useState<Partial<Record<LeadRole, File>>>({});
+  const [sync, setSync] = useState<'loading' | 'ready' | 'saving' | 'failed' | 'unsaved'>('loading');
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setSync('loading');
+    Promise.all(leadRoles.map(role => loadLead(role, controller.signal))).then(([male, female]) => {
+      if (controller.signal.aborted) return;
+      attach({ male, female });
+      setSync('ready');
+    }).catch(() => {
+      if (!controller.signal.aborted) setSync('failed');
+    });
+    return () => controller.abort();
+  }, [attempt]);
+  async function changeLead(role: LeadRole, file?: File) {
+    setSync('saving');
+    try {
+      await saveLead(role, file);
+      if (!file) edit(previous => previous.replaceAll('@[' + role + ']', ''));
+      attach(previous => ({ ...previous, [role]: file }));
+      setSync('ready');
+    } catch {
+      setSync('unsaved');
+    }
+  }
   const [prompt, edit] = useState(example);
   const [weight, adjust] = useState(String(strength));
   const [seed, reseed] = useState(() => String(crypto.getRandomValues(new Uint32Array(1))[0]));
@@ -59,9 +84,9 @@ export function LoraQuickTest({ file, example, insertTriggers, strength, refresh
   const tag = (role: LeadRole) => '<Picture ' + (roles.indexOf(role) + 1) + '>';
   const resolved = testPrompt(prompt, roles);
   const preview = loraPrompt(resolved, [{ ...slot, insert }]);
-  const valid = roles.every(role => images[role]!.size <= 20 * 1024 * 1024) && validTestPrompt(preview, roles.length) && weight !== '' && Math.abs(Number(weight)) <= 2 &&
+  const valid = sync === 'ready' && roles.every(role => images[role]!.size <= 20 * 1024 * 1024) && validTestPrompt(preview, roles.length) && weight !== '' && Math.abs(Number(weight)) <= 2 &&
     seed !== '' && Number.isSafeInteger(Number(seed)) && Number(seed) >= 0;
-  const busy = state.phase === 'reviewing' || state.phase === 'submitting' || state.phase === 'running';
+  const busy = sync === 'saving' || state.phase === 'reviewing' || state.phase === 'submitting' || state.phase === 'running';
   function mention(role: LeadRole) {
     const area = input.current!;
     const token = '@[' + role + ']';
@@ -137,14 +162,16 @@ export function LoraQuickTest({ file, example, insertTriggers, strength, refresh
     <p>{slot.name} × {weight} · Turbo × 1.0 · {t.seed} {seed}</p>
     {editing && <>
       <small>{q.hint}</small>
-      <div className="lr-pair">{leadRoles.map(role => <div className="lr-card" key={role}>
+      <small>{q.shared}</small>
+      {sync === 'loading' && <small role="status">{q.loading}</small>}
+      {sync === 'failed' && <p role="alert">{q.loadError} <Button variant="plain" onClick={() => retry(attempt + 1)}>{q.retry}</Button></p>}
+      {sync === 'unsaved' && <p role="alert">{q.saveError} <Button variant="plain" onClick={() => retry(attempt + 1)}>{q.retry}</Button></p>}
+      {sync === 'saving' && <small role="status">{q.saving}</small>}
+      {sync !== 'loading' && sync !== 'failed' && <fieldset disabled={sync === 'saving'} className="lr-pair">{leadRoles.map(role => <div className="lr-card" key={role}>
         <strong>{q[role]} {images[role] && tag(role)}</strong>
-        <LeadImage role={role} image={images[role]} change={image => {
-          if (!image) edit(prompt.replaceAll('@[' + role + ']', ''));
-          attach({ ...images, [role]: image });
-        }} />
+        <LeadImage role={role} image={images[role]} change={image => void changeLead(role, image)} />
         {images[role] && <Button variant="plain" data-role={role} onClick={() => mention(role)}>{q.add}</Button>}
-      </div>)}</div>
+      </div>)}</fieldset>}
       <label>{t.example}<textarea ref={input} rows={3} value={prompt} onChange={e => edit(e.target.value)} /></label>
       <div className="lr-row">
         <label>{t.weight} <input type="number" min="-2" max="2" step="any" value={weight} onChange={e => adjust(e.target.value)} /></label>
@@ -160,12 +187,12 @@ export function LoraQuickTest({ file, example, insertTriggers, strength, refresh
       {roles.map(role => <div key={role}>{tag(role)} · {q[role]} · {images[role]?.name}</div>)}
       <pre>{state.prompt}</pre>
     </>}
-    {busy && <div role="status"><progress /> {state.phase === 'running' ? q.running : state.phase === 'reviewing' ? q.reviewing : q.submitting}</div>}
+    {busy && sync !== 'saving' && <div role="status"><progress /> {state.phase === 'running' ? q.running : state.phase === 'reviewing' ? q.reviewing : q.submitting}</div>}
     {state.phase === 'complete' && <>
       <h3>{q.complete}</h3><video controls src={api.getAssetFileUrl(state.project, state.asset)} />
       <Button variant="plain" onClick={() => close(true)}>{q.rate}</Button>
     </>}
-    {(!valid || state.phase === 'error') && <p role="alert">{state.phase === 'error' && state.target ? q.uncertain : q.error}</p>}
+    {((sync === 'ready' && !valid) || state.phase === 'error') && <p role="alert">{state.phase === 'error' && state.target ? q.uncertain : q.error}</p>}
     <div className="lr-row">
       {(state.phase === 'review' || (state.phase === 'error' && state.target)) &&
         <Button variant="plain" onClick={() => set({ phase: 'draft' })}>{q.edit}</Button>}

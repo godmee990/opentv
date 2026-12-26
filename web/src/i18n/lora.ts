@@ -2,6 +2,8 @@ declare const __OPENTV_MOUNTED__: boolean;
 const mounted = typeof __OPENTV_MOUNTED__ !== 'undefined' && __OPENTV_MOUNTED__;
 const zh = {
   test: {
+    shared: '男主和女主图片分别自动保存在本机，所有 LoRA 试片共用。替换或移除不影响历史试片。',
+    loading: '正在读取共用图片…', saving: '正在保存图片…', loadError: '读取图片失败。', saveError: '未能保存，请检查图片格式、大小和磁盘空间。',
     reuse: '复用提示词', open: '快速测试', male: '男主', female: '女主', add: '插入引用', replace: '替换图片', upload: '上传图片',
     hint: '可选 PNG、JPEG 或 WebP，每张不超过 20 MB。按男主、女主排序，单图始终为 <Picture 1>。检查时会保存独立测试项目和图片，即使未生成也会保留。',
     settings: '快速 · 480p · 16:9 · 3 秒 · 静音 · 1 条', text: '未添加图片，将使用文生视频。',
@@ -49,6 +51,8 @@ const zh = {
 };
 const en: typeof zh = {
   test: {
+    shared: 'Each lead is saved locally for all LoRA tests. Replacing or removing an image leaves previous tests unchanged.',
+    loading: 'Loading shared images…', saving: 'Saving image…', loadError: 'Could not load images.', saveError: 'Could not save. Check the file format, size and disk space.',
     reuse: 'Reuse prompt', open: 'Quick test', male: 'Male lead', female: 'Female lead', add: 'Insert reference', replace: 'Replace image', upload: 'Upload image',
     hint: 'Optional PNG, JPEG or WebP, up to 20 MB each. Male lead first, then female lead. A single image is always <Picture 1>. Review saves a separate test project and images even if you never generate.',
     settings: 'Fast · 480p · 16:9 · 3 seconds · Silent · 1 clip', text: 'No images selected. This test uses text to video.',

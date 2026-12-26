@@ -12,6 +12,7 @@ export function database<T>(root: string, run: (db: DatabaseSync) => T) {
       CREATE TABLE IF NOT EXISTS legacy_names (id TEXT, pod TEXT, name TEXT, PRIMARY KEY(id,pod));
       CREATE TABLE IF NOT EXISTS combos (name TEXT PRIMARY KEY, stack TEXT);
       CREATE TABLE IF NOT EXISTS results (id TEXT, take TEXT, result TEXT, PRIMARY KEY(id,take));
+      CREATE TABLE IF NOT EXISTS quick_leads (role TEXT PRIMARY KEY, name TEXT, ext TEXT, image BLOB);
       CREATE TABLE IF NOT EXISTS quick_inputs (project TEXT PRIMARY KEY, prompt TEXT NOT NULL, auto_insert INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS sync (source TEXT PRIMARY KEY, synced TEXT);
       BEGIN IMMEDIATE`);

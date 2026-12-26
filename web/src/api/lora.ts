@@ -1,4 +1,4 @@
-import type { LoraCatalog, LoraDraftRequest, LoraDraftResult, LoraEntry, LoraTestTarget } from '@shared/lora';
+import type { LeadRole, LoraCatalog, LoraDraftRequest, LoraDraftResult, LoraEntry, LoraTestTarget } from '@shared/lora';
 import { apiFetch } from './transport';
 import { ApiError } from './job-poll';
 
@@ -31,6 +31,21 @@ export function matchesLora(file: LoraEntry, query: string) {
   const text = [file.title, file.path, file.installed, p?.name, p?.description, p?.tags, p?.example, p?.notes,
     ...file.tags, ...file.triggers].join(' ').normalize('NFKC').toLowerCase();
   return query.normalize('NFKC').trim().toLowerCase().split(/\s+/).every(word => text.includes(word));
+}
+
+export async function loadLead(role: LeadRole, signal: AbortSignal) {
+  const response = await apiFetch('/loras/lead/' + role, { cache: 'no-store', signal });
+  if (!response.ok) throw new ApiError('Load reference', response.status);
+  if (response.status === 204) return;
+  const blob = await response.blob();
+  return new File([blob], decodeURIComponent(response.headers.get('X-Image-Name') || role), { type: blob.type });
+}
+
+export async function saveLead(role: LeadRole, file?: File) {
+  const body = new FormData();
+  if (file) body.set('image', file);
+  const response = await apiFetch('/loras/lead/' + role, file ? { method: 'POST', body } : { method: 'DELETE' });
+  if (!response.ok) throw new ApiError('Save reference', response.status);
 }
 
 export async function prepareLoraTest(body: FormData): Promise<LoraTestTarget> {

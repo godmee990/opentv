@@ -1,4 +1,4 @@
-import { hashedName, safeName, type LoraFile, type LoraProgress } from '../shared/lora.ts';
+import { leadRoles, hashedName, safeName, type LoraFile, type LoraProgress } from '../shared/lora.ts';
 import { bodyLimit } from 'hono/body-limit';
 import type { ProjectStore } from './projects/store.ts';
 import { Hono } from 'hono';
@@ -6,7 +6,7 @@ import { draftRoutes } from './lora-draft.ts';
 import type { ProviderService } from './providers/store.ts';
 import { binding, getPod, verifyWeight, type Pod } from './lora-pod.ts';
 import { fileId, importH3, readCard } from './lora-source.ts';
-import { catalog, checkStack, clearInstall, recordInstall, removeResult, saveCombo, saveNotes, syncFiles } from './lora-library.ts';
+import { database, catalog, checkStack, clearInstall, recordInstall, removeResult, saveCombo, saveNotes, syncFiles } from './lora-library.ts';
 
 type InstallJob = Pick<LoraFile, 'id' | 'revision' | 'sha256'> & { target: string; basename: string; progress: LoraProgress };
 
@@ -41,6 +41,35 @@ export function loraRoutes(providers: Pick<ProviderService, 'configPath' | 'list
     return c.json([...jobs.values()].filter(job => job.target === target).map(({ id, revision, sha256, progress }) =>
       ({ id, revision, sha256, progress })));
   });
+  if (desktop) {
+    app.get('/lead/:role', c => {
+      const role = leadRoles.find(value => value === c.req.param('role'));
+      if (!role) return c.notFound();
+      c.header('Cache-Control', 'no-store');
+      const row = database(root, db => db.prepare('SELECT * FROM quick_leads WHERE role=?').get(role));
+      if (!row) return c.body(null, 204);
+      c.header('X-Image-Name', encodeURIComponent(String(row.name)));
+      c.header('X-Content-Type-Options', 'nosniff');
+      c.header('Content-Type', 'image/' + (row.ext === 'jpg' ? 'jpeg' : row.ext));
+      return c.body(new Uint8Array(row.image as Uint8Array));
+    });
+    app.post('/lead/:role', bodyLimit({ maxSize: 21 * 1024 * 1024 }), async c => {
+      const role = leadRoles.find(value => value === c.req.param('role'));
+      if (!role) return c.notFound();
+      const { readLeadImage } = await import('./lora-test.ts');
+      const form = await c.req.formData();
+      if (form.getAll('image').length !== 1) return c.json({ error: 'Expected one image' }, 400);
+      const { name, ext, buffer } = await readLeadImage(form.get('image'));
+      database(root, db => db.prepare('INSERT OR REPLACE INTO quick_leads VALUES(?,?,?,?)').run(role, name, ext, buffer));
+      return c.body(null, 204);
+    });
+    app.delete('/lead/:role', c => {
+      const role = leadRoles.find(value => value === c.req.param('role'));
+      if (!role) return c.notFound();
+      database(root, db => db.prepare('DELETE FROM quick_leads WHERE role=?').run(role));
+      return c.body(null, 204);
+    });
+  }
   app.post('/prepare-test', bodyLimit({ maxSize: 41 * 1024 * 1024 }), async c => {
     if (!desktop || typeof storage === 'string') return c.json({ error: 'Desktop session required' }, 403);
     const { prepareLoraTest } = await import('./lora-test.ts');

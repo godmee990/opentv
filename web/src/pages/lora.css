@@ -43,6 +43,7 @@
 .lr-upload { position: relative; display: block; padding: var(--od-space-8); text-align: center; border: 1px dashed var(--otv-border); border-radius: var(--od-radius-lg); }
 .lr-upload:focus-within { outline: 2px solid currentColor; }
 .lr-upload input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.lr-test fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .lr-test img { width: 100%; height: 112px; object-fit: contain; }
 .lr-test input[type=number] { width: 145px; }
 .lr-test .lr-card button { margin: var(--od-space-8) var(--od-space-8) 0 0; }

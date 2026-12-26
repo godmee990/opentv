@@ -5,6 +5,15 @@ import { activeStack, leadRoles, loraPrompt, slotFor, testPrompt, validTestPromp
 import { probeImageBufferDimensions } from './media/image-dimensions.ts';
 import type { ProjectStore } from './projects/store.ts';
 
+export async function readLeadImage(image: FormDataEntryValue | null) {
+  if (!(image instanceof File) || !image.size || image.size > 20 * 1024 * 1024) throw Error('Invalid image');
+  const buffer = Buffer.from(await image.arrayBuffer());
+  const ext = buffer[0] === 0x89 ? 'png' : buffer[0] === 0xff ? 'jpg'
+    : buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP' ? 'webp' : '';
+  if (!ext || !probeImageBufferDimensions(buffer)) throw Error('Invalid image');
+  return { buffer, ext, name: image.name.slice(0, 255) };
+}
+
 export async function prepareLoraTest(store: ProjectStore, library: LoraCatalog, form: FormData): Promise<LoraTestTarget> {
   const file = library.files.find(f => f.id === form.get('id') && f.revision === form.get('revision'));
   if (!file || !library.podReady || file.installed !== form.get('installed')) throw Error('Check installation');
@@ -18,10 +27,8 @@ export async function prepareLoraTest(store: ProjectStore, library: LoraCatalog,
   for (const role of leadRoles) {
     const image = form.get(role);
     if (!image) continue;
-    if (!(image instanceof File) || image.size > 20 * 1024 * 1024 || form.getAll(role).length !== 1) throw Error('Invalid image');
-    const buffer = Buffer.from(await image.arrayBuffer());
-    const ext = buffer[0] === 0x89 ? 'png' : buffer[0] === 0xff ? 'jpg' : buffer.toString('ascii', 0, 4) === 'RIFF' ? 'webp' : '';
-    if (!ext || !probeImageBufferDimensions(buffer)) throw Error('Invalid image');
+    if (form.getAll(role).length !== 1) throw Error('Invalid image');
+    const { buffer, ext } = await readLeadImage(image);
     images.push({ role, filename: role + '.' + ext, buffer });
   }
   const prompt = testPrompt(text, images.map(image => image.role));
