@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import type { Grade, LoraCatalog, LoraEntry, LoraNotes } from '@shared/lora';
 import { api, loraLibrary } from '../api/client';
 import { matchesLora } from '../api/lora';
+import { LoraDraftPanel } from './LoraDraftPanel';
 import { useI18n } from '../store/useI18n';
 import './lora.css';
 
@@ -15,6 +16,7 @@ export default function LoraPage() {
   const t = useI18n().lora;
   const [library, setLibrary] = useState<LoraCatalog>({ files: [], combos: [] });
   const [selected, select] = useState('');
+  const [edits, setEdits] = useState<Record<string, LoraNotes>>({});
   const [query, search] = useState('');
   const [filter, setFilter] = useState('');
   const [category, setCategory] = useState('');
@@ -80,22 +82,23 @@ export default function LoraPage() {
         <strong>{f.personal?.favorite && '★ '}{title(f)}</strong>
         <small>{f.installed && t.installed + ' · '}{f.personal?.grade && t[f.personal.grade] + ' · '}{f.path}</small>
       </Button>)}</aside>
-      <article>
+      <article key={file.id}>
         <select aria-label={t.variants} value={file.id} onChange={e => { search(''); setFilter(''); setGrade(''); setCategory(''); select(e.target.value); }}>
           {library.files.filter(f => f.model === file.model).map(f =>
             <option key={f.id} value={f.id}>{f.path} · {f.sha256.slice(0, 10)}</option>)}
         </select>
-        <Details key={file.id} file={file} act={act} busy={busy} ready={!!library.podReady} />
+        <Details file={file} act={act} busy={busy} ready={!!library.podReady}
+          personal={edits[file.id] ?? file.personal ?? { name: '', description: '', notes: '', tags: '', favorite: false, example: '' }}
+          change={value => { setStatus(''); setEdits(prev => ({ ...prev, [file.id]: value })); }} />
       </article>
     </div> : <p>{t.empty}</p>}
   </section>;
 }
 
-function Details({ file, act, busy, ready }: { file: LoraEntry; act: Action; busy: boolean; ready: boolean }) {
+function Details({ file, act, busy, ready, personal, change }: {
+  file: LoraEntry; act: Action; busy: boolean; ready: boolean; personal: LoraNotes; change: (value: LoraNotes) => void;
+}) {
   const t = useI18n().lora;
-  const [personal, change] = useState<LoraNotes>(file.personal ?? {
-    name: '', description: '', notes: '', tags: '', favorite: false, example: '',
-  });
   const [gallery, load] = useState(false);
   const [blur, obscure] = useState(true);
   const example = personal.example || [...file.triggers, file.title].filter(Boolean).join(', ');
@@ -105,6 +108,7 @@ function Details({ file, act, busy, ready }: { file: LoraEntry; act: Action; bus
     <div className="lr-row"><h2>{file.title || file.path}</h2>
       <Button variant="plain" aria-pressed={personal.favorite} onClick={() => patch({ favorite: !personal.favorite })}>★ {t.favorite}</Button>
     </div>
+    <LoraDraftPanel key={file.revision} file={file} personal={personal} patch={patch} busy={busy} />
     <small>{file.revision === 'local' ? 'RunPod' : 'Sentinel7/h3'} · {t.license} {file.license || t.unknown} · {(file.size / 1048576).toFixed(1)} MiB</small>
     <details><summary>{t.source}</summary><code>{file.revision} / {file.path}<br />SHA256 {file.sha256}</code></details>
     <div className="lr-row">{file.tags.map(tag => <small key={tag}>{tag}</small>)}</div>
@@ -119,7 +123,7 @@ function Details({ file, act, busy, ready }: { file: LoraEntry; act: Action; bus
       </div>
       <label>{t.notes}<textarea name="notes" value={personal.notes} onChange={e => patch({ notes: e.target.value })} /></label>
       {(['name', 'description', 'tags', 'example'] as const).map(key => <label key={key}>{t[key]}
-        <textarea rows={key === 'description' ? 3 : 1} value={personal[key]} placeholder={key === 'example' ? example : ''}
+        <textarea name={key} rows={key === 'description' ? 3 : 1} value={personal[key]} placeholder={key === 'example' ? example : ''}
           onChange={e => patch({ [key]: e.target.value })} />
       </label>)}
       <div className="lr-row"><label>{t.strength} <input type="number" min="-2" max="2" step="any" value={personal.strength ?? ''}

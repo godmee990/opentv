@@ -1,7 +1,16 @@
 declare const __OPENTV_MOUNTED__: boolean;
 const mounted = typeof __OPENTV_MOUNTED__ !== 'undefined' && __OPENTV_MOUNTED__;
 const zh = {
-  title: 'LoRA 知识库', sync: '同步目录', subtitle: '仅同步公开说明，权重按需下载。', search: '搜索名称、标签、触发词',
+  title: 'LoRA 知识库', sync: '同步目录', subtitle: '仅同步公开说明，权重按需下载。', search: '搜索名称、说明、标签、示例、备注或触发词',
+  draft: {
+    open: '生成中文资料', cost: '仅发送当前文件的公开标题、标签和说明。生成可能产生费用。', model: '选择文本模型',
+    submit: '生成草稿', cancel: '取消', discard: '丢弃草稿', loading: '正在获取模型…', generating: '正在生成…',
+    review: 'AI 草稿，未经作者确认。应用后请在下方核对并保存。', empty: '填入空白项', replace: '替换', use: '填入', applied: '已填入',
+    configure: '请在设置中启用 OpenRouter 并核对密钥。', changed: '当前版本缺少可用的公开资料，请核对来源。',
+    unsupported: '没有可用的 JSON 文本模型，请重新选择。', rate: '已达到请求上限，请稍后再试。',
+    timeout: '请求超时，请稍后再试。', invalid: '模型未返回完整的中文资料，请尝试其他模型。',
+    network: 'OpenRouter 请求失败，请检查连接或账户额度。', pending: '此文件正在生成资料，请稍后再试。',
+  },
   all: '全部', installed: '已安装', favorite: '收藏', tested: '已测试', category: '分类', variants: '版本与文件',
   fair: '普通', good: '良好', excellent: '优秀', clear: '清除评分', grade: '个人评分', notes: '备注',
   name: '中文名称', description: '中文说明', tags: '分类标签（用逗号分隔）', strength: '推荐强度', example: '提示词示例',
@@ -19,7 +28,16 @@ const zh = {
   stale: '请重新选择已校验的版本', readonly: '仅支持单个 Ref2VA 视频，请检查模型、模式与批次数。',
 };
 const en: typeof zh = {
-  title: 'LoRA library', sync: 'Sync catalog', subtitle: 'Sync public metadata. Download weights on demand.', search: 'Name, tag or trigger',
+  title: 'LoRA library', sync: 'Sync catalog', subtitle: 'Sync public metadata. Download weights on demand.', search: 'Name, description, tag, example, notes or trigger',
+  draft: {
+    open: 'Generate Chinese details', cost: 'Only the public title, tags and description of this file are sent. Charges may apply.', model: 'Choose a text model',
+    submit: 'Generate draft', cancel: 'Cancel', discard: 'Discard draft', loading: 'Loading models…', generating: 'Generating…',
+    review: 'AI draft, unverified by the author. Review applied fields below and save.', empty: 'Fill empty fields', replace: 'Replace', use: 'Apply', applied: 'Applied',
+    configure: 'Enable OpenRouter and check your key in Settings.', changed: 'No usable public details for this version. Check the source.',
+    unsupported: 'No compatible JSON text model available. Choose another model.', rate: 'Rate limit reached. Try again later.',
+    timeout: 'Request timed out. Try again later.', invalid: 'Incomplete Chinese details. Try another model.',
+    network: 'OpenRouter request failed. Check your connection or credit balance.', pending: 'Generation is in progress for this file.',
+  },
   all: 'All', installed: 'Installed', favorite: 'Favorite', tested: 'Tested', category: 'Category', variants: 'Version and file',
   fair: 'Fair', good: 'Good', excellent: 'Excellent', clear: 'Clear rating', grade: 'Your rating', notes: 'Personal notes',
   name: 'Chinese name', description: 'Chinese description', tags: 'Tags, separated by commas', strength: 'Suggested strength', example: 'Example prompt',

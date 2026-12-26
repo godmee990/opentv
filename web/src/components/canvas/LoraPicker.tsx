@@ -32,6 +32,7 @@ export default function LoraPicker({ node }: { node: CanvasNode }) {
     (data.batchCount ?? 1) === 1 && (!plan || plan.segments.length === 1);
   const manual = data.videoTreatment === 'normal' || data.videoTreatment === 'sensitive';
   const files = library?.files.filter(f => f.available && f.compatible && f.installed) ?? [];
+  const matches = files.filter(f => matchesLora(f, query));
   const history = data.takeHistory ?? [];
   const pair = history.findLast(take => take.lora?.comparison)?.lora?.comparison?.id;
   const takes = pair ? (['A', 'B'] as const).map(arm => history.findLastIndex(take =>
@@ -79,10 +80,14 @@ export default function LoraPicker({ node }: { node: CanvasNode }) {
           if (file) save([...slots, slotFor(file)]);
         }}>
           <option value="">{t.choose}</option>
-          {files.filter(f => matchesLora(f, query)).map(f =>
+          {matches.map(f =>
             <option key={f.id} value={f.id}>{f.personal?.name || f.title} · {f.path}</option>)}
         </select>
       </div>
+      {query.trim() && <small role="status">{matches.length} / {files.length} · {t.installed}
+        {matches.slice(0, 3).map(f => ' · ' + (f.personal?.name || f.title || f.path))}
+        {matches.length > 3 && ' …'}
+      </small>}
       {slots.map((s, i) => {
         const file = library?.files.find(f => f.id === s.id);
         const patch = (values: Partial<LoraSlot>) => save(slots.map((item, j) => i === j ? { ...item, ...values } : item));

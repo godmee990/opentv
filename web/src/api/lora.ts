@@ -1,4 +1,4 @@
-import type { LoraCatalog, LoraEntry } from '@shared/lora';
+import type { LoraCatalog, LoraDraftRequest, LoraDraftResult, LoraEntry } from '@shared/lora';
 import { apiFetch } from './transport';
 import { ApiError } from './job-poll';
 
@@ -10,7 +10,19 @@ export async function loraLibrary(action?: 'sync' | 'install' | 'notes' | 'combo
   return response.json();
 }
 
+export async function generateLoraDraft(input: LoraDraftRequest, signal: AbortSignal): Promise<LoraDraftResult> {
+  const response = await apiFetch('/loras/draft', {
+    method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+  });
+  const result: LoraDraftResult = await response.json();
+  if (response.ok && 'draft' in result) return result;
+  return 'error' in result ? result : { error: 'network' };
+}
+
 export function matchesLora(file: LoraEntry, query: string) {
-  return [file.title, file.path, file.personal?.name, file.personal?.description, file.personal?.tags,
-    ...file.tags, ...file.triggers].join(' ').toLowerCase().includes(query.trim().toLowerCase());
+  if (!query.trim()) return true;
+  const p = file.personal;
+  const text = [file.title, file.path, file.installed, p?.name, p?.description, p?.tags, p?.example, p?.notes,
+    ...file.tags, ...file.triggers].join(' ').normalize('NFKC').toLowerCase();
+  return query.normalize('NFKC').trim().toLowerCase().split(/\s+/).every(word => text.includes(word));
 }

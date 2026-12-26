@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer } from './fixtures/server.ts';
 import { manageOpenDesignFixture } from './opendesign-fixture.ts';
-import { resolveChromeBinary } from './helpers/browser.ts';
+import { browserTestConfig, resolveChromeBinary } from './helpers/browser.ts';
 import { catalog, recordInstall, syncFiles } from '../server/lora-library.ts';
 import { readCard } from '../server/lora-source.ts';
 import { VALID_MP4_BUFFER, VALID_PNG_BUFFER } from './fixtures/media.ts';
@@ -44,15 +44,32 @@ test('desktop library persists ratings and the video picker dispatches only afte
   });
   const { url } = await server.listen(0, '127.0.0.1');
   assert.equal((await fetch(url + '/api/loras')).status, 401);
+  assert.equal((await fetch(url + '/api/loras/draft', { method: 'POST' })).status, 401);
   const browser = await fixture.launchBrowser({ executablePath, args: ['--no-sandbox', '--disable-gpu'] });
   const page = await browser.newPage();
   page.setDefaultTimeout(12000);
   await page.setViewport({ width: 1440, height: 900 });
   await page.setRequestInterception(true);
   let picker = false;
-  page.on('request', request => {
+  const model = 'demo/text';
+  const draft = { name: '晨光', description: '适合表现清晨柔和的光线。', tags: '朝霞, 薄雾', example: 'Cloud, 远山倒映在湖面。' };
+  const requests: unknown[] = [];
+  let catalogs = 0;
+  const release = Promise.withResolvers<void>();
+  page.on('request', async request => {
     const target = new URL(request.url());
     if (target.origin !== url) return request.abort();
+    if (target.pathname === '/api/model-lab/models') {
+      catalogs++;
+      return request.respond({ contentType: 'application/json', body: JSON.stringify({
+        configured: true, models: [{ id: model, parameters: ['response_format'] }],
+      }) });
+    }
+    if (target.pathname === '/api/loras/draft') {
+      requests.push(JSON.parse(request.postData()!));
+      await release.promise;
+      return request.respond({ contentType: 'application/json', body: JSON.stringify({ draft }) });
+    }
     if (target.pathname === '/api/agents') return request.respond({ contentType: 'application/json', body: '{"agents":[]}' });
     if (picker && target.pathname === '/api/loras') return request.respond({ contentType: 'application/json',
       body: JSON.stringify({ ...catalog(root, 'test/disk'), podReady: true }) });
@@ -82,12 +99,60 @@ test('desktop library persists ratings and the video picker dispatches only afte
       assert.equal(notes?.grade, undefined);
       assert.equal(notes?.notes, '');
     });
+    assert.equal(catalogs, 0);
+    const generate = async () => {
+      await page.click('.lr-draft button.primary');
+      await page.waitForSelector('.lr-draft select');
+      await page.select('.lr-draft select', model);
+      await page.click('.lr-draft button.primary');
+    };
+    await generate();
+    await t.waitFor(() => assert.equal(requests.length, 1));
+    await page.type('textarea[name=name]', '手写');
+    await page.select('article select', variant.id);
+    release.resolve();
+    assert.equal(await page.$('.lr-draft textarea'), null);
+    assert.equal(await page.$eval('textarea[name=name]', el => el.value), '');
+    await page.select('article select', file.id);
+    await generate();
+    await page.waitForSelector('.lr-draft textarea');
+    if (browserTestConfig.screenshots) {
+      await page.$eval('article', el => { el.scrollTop = 0; });
+      await page.screenshot({ path: join(browserTestConfig.screenshots, 'lora-draft.png') });
+    }
+    assert.deepEqual(requests, Array(2).fill({ id: file.id, revision: file.revision, model }));
+    await page.click('.lr-draft button.primary');
+    assert.equal(await page.$eval('textarea[name=name]', el => el.value), '手写');
+    assert.equal(await page.$eval('textarea[name=example]', el => el.value), draft.example);
+    assert.equal(catalog(root).files[0].personal?.example, '');
+    await page.click('.lr-draft label + button:enabled');
+    await page.click('.lr-draft .lr-row:first-child button:last-child');
+    assert.equal(await page.$('.lr-draft textarea'), null);
+    assert.equal(await page.$eval('textarea[name=name]', el => el.value), draft.name);
+    await page.click('article button[type=submit]');
+    await t.waitFor(() => assert.equal(catalog(root).files[0].personal?.name, draft.name));
+    syncFiles(root, [{ ...file, revision: 'e'.repeat(40) }, variant]);
+    await page.reload({ waitUntil: 'networkidle2' });
+    await page.type('.lora input[type=search]', '远山  cloud');
+    await page.select('.lora select', '朝霞');
+    assert.equal(await page.$$eval('aside button[aria-pressed]', rows => rows.length), 1);
+    assert.equal(await page.$eval('textarea[name=description]', el => el.value), draft.description);
+    assert.equal(catalog(root).files[1].personal, undefined);
+    assert.equal(catalogs, 2);
     picker = true;
     await page.goto(url + '/projects/' + project.id + '/canvas/' + canvas.id + '?lang=zh-CN', { waitUntil: 'networkidle2' });
     await page.$eval('.react-flow__node[data-id="sky"]', el => (el as HTMLElement).click());
     await page.waitForSelector('[data-testid=lora-picker]');
     await page.click('[data-testid=lora-picker]');
     await page.waitForSelector('dialog.lora select option[value="' + file.id + '"]');
+    await page.type('dialog.lora input[type=search]', '雨林');
+    assert.equal(await page.$('dialog.lora select option[value="' + file.id + '"]'), null);
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Backspace');
+    await page.type('dialog.lora input[type=search]', '远山  朝霞');
+    assert.match(await page.$eval('dialog.lora small[role=status]', el => el.textContent), /晨光/);
+    if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, 'lora-picker.png') });
+    assert.equal(await page.$$eval('dialog.lora select:first-of-type option[value]:not([value=""])', rows => rows.length), 1);
     await page.select('dialog.lora select', file.id);
     await page.waitForSelector('.lr-card');
     assert.equal(await page.$eval('dialog.lora button.primary', el => (el as HTMLButtonElement).disabled), true);
