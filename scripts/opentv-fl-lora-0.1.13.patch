@@ -1,0 +1,146 @@
+diff --git a/server/providers/store.ts b/server/providers/store.ts
+index 284f525..1376922 100644
+--- a/server/providers/store.ts
++++ b/server/providers/store.ts
+@@ -5,3 +5,3 @@ import { runwayModel, runwayVideoModel, runwayProviderId, runwayUrl, usesRunway
+ import type { ProviderGatewayLike } from '../workflows/executor.ts';
+-import { assertVideoReferenceCount, validateVideoRequest, type VideoGenerationRequest } from './video-request.ts';
++import { assertVideoReferenceCount, checkFrames, validateVideoRequest, type VideoGenerationRequest } from './video-request.ts';
+ export type { VideoGenerationRequest } from './video-request.ts';
+@@ -2929,3 +2929,3 @@ export class ProviderService {
+     const beforeDispatch = await validateVideoRequest(model, provider, { ...req, beforeDispatch: confirmed }, !!edit,
+-      () => this.getAgentProviderApiKey(provider), () => this.listProviders());
++      () => this.getAgentProviderApiKey(provider), () => this.listProviders(), this.configPath);
+     const referenceOnly = videoMode === 'reference-to-video';
+@@ -3095,2 +3095,4 @@ export class ProviderService {
+       const res = await (companion ? generateRef2va : generateLocalVideo)({
++        beforeUpload: req.referenceReview?.protocol === 'h3-fl2va' ? async () =>
++          checkFrames(this.configPath, model, req, (await this.listProviders()).find(p => p.id === provider.id)) : undefined,
+         lora: req.lora, references: req.references, generateAudio: req.generateAudio,
+@@ -3465,3 +3467,3 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
+             const { preflightReferences } = await import('./reference-inputs.ts');
+-            await preflightReferences(model, provider, data, context, workflowPreflight, signal);
++            await preflightReferences(model, provider, data, context, workflowPreflight, signal, service.configPath);
+           }
+diff --git a/server/workflows/executor.ts b/server/workflows/executor.ts
+index 2f149af..ba846a4 100644
+--- a/server/workflows/executor.ts
++++ b/server/workflows/executor.ts
+@@ -5,3 +5,3 @@ import { activeCharge, withChargeNode } from '../agents/charge.ts';
+ import { diagnoseStoryboard, storyboardDirectory, storyboardRequest } from '../storyboard-diagnostic.ts';
+-import { activeStack, loraPrompt, type LoraRender } from '../../shared/lora.ts';
++import { activeStack, flFrameCount, loraPrompt, type LoraRender } from '../../shared/lora.ts';
+ import { recordResult } from '../lora-library.ts';
+@@ -1992,10 +1992,11 @@ export class WorkflowExecutor {
+     if (stack.length || compare) {
+-      const data = effectiveNode.data;
+-      if (!stack.length || effectiveNode.type !== 'video' || data.model !== 'local/minimax-h3-ref2va' ||
+-          data.providerId !== 'local-minimax-h3' || data.mode !== 'reference-to-video' ||
+-          options.referenceReviews?.get(nodeId)?.protocol !== 'h3-companion' || outstanding ||
+-          !Number.isSafeInteger(data.seed) || data.seed! < 0 || (data.batchCount ?? 1) !== 1 ||
+-          (plan && plan.segments.length !== 1) || (compare && (guarded || !['normal', 'sensitive'].includes(data.videoTreatment ?? '') ||
++      const { data } = effectiveNode, protocol = options.referenceReviews?.get(nodeId)?.protocol;
++      const supported = protocol === 'h3-fl2va'
++        ? !compare && data.model === 'local/minimax-h3-fl2va' && flFrameCount(data.mode) >= 0
++        : protocol === 'h3-companion' && data.model === 'local/minimax-h3-ref2va' && data.mode === 'reference-to-video';
++      if (!stack.length || effectiveNode.type !== 'video' || !supported || data.providerId !== 'local-minimax-h3' || outstanding ||
++          !Number.isSafeInteger(data.seed) || data.seed! < 0 || (data.batchCount ?? 1) !== 1 || (plan && plan.segments.length !== 1) ||
++          (compare && (guarded || !['normal', 'sensitive'].includes(data.videoTreatment ?? '') ||
+             options.loraCompare !== (plan?.durationSec ?? data.durationSec ?? 5)))) {
+-        throw new NodeValidationError('Review a single Ref2VA video with a fixed seed and approved LoRA settings.');
++        throw new NodeValidationError('Review a single H3 video with a fixed seed and approved LoRA settings.');
+       }
+@@ -2090,3 +2091,3 @@ export class WorkflowExecutor {
+     const receipt = new ExecutionReceipt(project.rootDir, canvas.id, nodeId,
+-      renderReceiptKey(options.idempotencyKey?.trim(), effectiveNode.data, options.loraCompare));
++      renderReceiptKey(options.idempotencyKey?.trim(), effectiveNode.data, options.loraCompare, validationContext.referenceReview?.binding));
+     const priorPending = guarded ? undefined : await receipt.pendingJob();
+@@ -2652,3 +2653,3 @@ export class WorkflowExecutor {
+           : executionIdempotencyKey;
+-        if (compare && !reviewInputs) throw new NodeValidationError('Verify comparison references before running.');
++        if (stack.length && !reviewInputs) throw new NodeValidationError('Verify LoRA inputs before running.');
+         const comparisonId = compare ? createHash('sha256').update(JSON.stringify([
+@@ -2699,3 +2700,3 @@ export class WorkflowExecutor {
+             beforeDispatch: async (submission, spec) => {
+-              if (comparison && reviewInputs) {
++              if (lora && reviewInputs) {
+                 const latest = await captureRunInputs(this.store, project, canvas, effectiveNode, options.canAccessProject, undefined, editModel);
+@@ -3855,3 +3856,3 @@ export class WorkflowExecutor {
+         const data = initialCanvas.nodes.find(n => n.id === id)!.data;
+-        await new ExecutionReceipt(project.rootDir, initialCanvas.id, id, renderReceiptKey(key ? `${key}:${id}` : undefined, data))
++        await new ExecutionReceipt(project.rootDir, initialCanvas.id, id, renderReceiptKey(key ? `${key}:${id}` : undefined, data, undefined, options.referenceReviews?.get(id)?.binding))
+           .check(imageStates.get(id)?.receiptJob ?? recoveringJobId(order) ?? (last?.batch ? last.jobId : undefined), Boolean(order?.batch));
+diff --git a/server/providers/local-video.ts b/server/providers/local-video.ts
+index ec5db89..32ce665 100644
+--- a/server/providers/local-video.ts
++++ b/server/providers/local-video.ts
+@@ -54,2 +54,4 @@ export interface LocalMediaOutput {
+ export interface LocalVideoGenerationOptions {
++  beforeUpload?: () => Promise<void>;
++  lora?: import('../../shared/lora.ts').LoraRender;
+   references?: import('../../shared/video-references.ts').VideoReferences;
+@@ -344,3 +346,3 @@ async function uploadComfyImage(
+   fallbackName: string,
+-  signal?: AbortSignal,
++  signal?: AbortSignal, beforeUpload?: () => Promise<void>,
+ ): Promise<string> {
+@@ -353,3 +355,5 @@ async function uploadComfyImage(
+
++  await beforeUpload?.();
+   const res = await fetch(`${baseUrl}/upload/image`, {
++    redirect: beforeUpload ? 'error' : undefined,
+     method: 'POST',
+@@ -496,2 +500,3 @@ async function runComfyPromptAndDownload(opts: {
+   workflow: Record<string, unknown>;
++  redirect?: RequestRedirect;
+   preferImages?: boolean;
+@@ -508,3 +513,3 @@ async function runComfyPromptAndDownload(opts: {
+   const promptRes = await submit(`${opts.baseUrl}/prompt`, {
+-    method: 'POST',
++    method: 'POST', redirect: opts.redirect,
+     headers,
+@@ -535,3 +540,3 @@ async function runComfyPromptAndDownload(opts: {
+       const histRes = await request(`${opts.baseUrl}/history/${encodeURIComponent(promptId)}`, {
+-        method: 'GET',
++        method: 'GET', redirect: opts.redirect,
+         headers: buildAuthHeaders(opts.apiKey, { Accept: 'application/json' }),
+@@ -579,3 +584,3 @@ async function runComfyPromptAndDownload(opts: {
+       const viewRes = await fetch(viewUrl, {
+-        method: 'GET',
++        method: 'GET', redirect: opts.redirect,
+         headers: buildAuthHeaders(opts.apiKey),
+@@ -872,2 +877,5 @@ export async function generateLocalVideo(
+   const engine = detectLocalVideoEngine({ baseUrl: opts.baseUrl, notes: opts.notes });
++  if (opts.lora && (engine !== 'comfyui' || opts.model !== 'local/minimax-h3-fl2va' || opts.lora.comparison ||
++      !opts.beforeDispatch || !opts.beforeUpload || opts.referenceImages?.length ||
++      opts.seed !== opts.lora.seed || opts.prompt !== opts.lora.prompt)) throw Error('Invalid FL2VA LoRA request');
+   if (engine === 'h3c') {
+@@ -905,3 +913,4 @@ export async function generateLocalVideo(
+   opts.signal?.throwIfAborted();
+-  await opts.beforeDispatch?.();
++  if (opts.lora && !custom) throw Error('Configure the verified H3 Turbo workflow for LoRA.');
++  if (!opts.lora) await opts.beforeDispatch?.();
+
+@@ -916,3 +925,3 @@ export async function generateLocalVideo(
+     await opts.onProgress?.('Uploading first frame to local server...');
+-    firstFrameName = await uploadComfyImage(baseUrl, opts.apiKey, opts.image, 'first_frame.png', opts.signal);
++    firstFrameName = await uploadComfyImage(baseUrl, opts.apiKey, opts.image, 'first_frame.png', opts.signal, opts.beforeUpload);
+   }
+@@ -920,3 +929,3 @@ export async function generateLocalVideo(
+     await opts.onProgress?.('Uploading last frame to local server...');
+-    lastFrameName = await uploadComfyImage(baseUrl, opts.apiKey, opts.lastImage, 'last_frame.png', opts.signal);
++    lastFrameName = await uploadComfyImage(baseUrl, opts.apiKey, opts.lastImage, 'last_frame.png', opts.signal, opts.beforeUpload);
+   }
+@@ -944,2 +953,7 @@ export async function generateLocalVideo(
+
++  if (opts.lora) {
++    const { bindFlLoras } = await import('./fl-lora.ts');
++    bindFlLoras(workflow, opts.lora, firstFrameName, lastFrameName);
++    await opts.beforeDispatch?.();
++  }
+   return runComfyPromptAndDownload({
+@@ -947,3 +961,3 @@ export async function generateLocalVideo(
+     apiKey: opts.apiKey,
+-    workflow,
++    workflow, redirect: opts.lora ? 'error' : undefined,
+     preferImages: false,

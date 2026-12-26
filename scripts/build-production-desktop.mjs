@@ -59,12 +59,18 @@ function prepare(dir) {
     .replace('res.text, shotName,', 'res.text, (await this.store.creationNames(options.locale)).shot,')
     .replace(/parsed.shots,(\s+upstreamRefImageNodeIds)/, 'parsed.shots, await this.store.creationNames(options.locale),$1');
   write(executor, adapted);
+  const drafts = '72feb038c566acf94d8d209109412c706719a060';
   const lora = join(dir, 'lora.patch');
-  run(root, 'git', 'diff', '-U1', '--output=' + lora, 'cfc9d2f86feb89030744c0f005922d942964d4e3', desktopRevision,
+  run(root, 'git', 'diff', '-U1', '--output=' + lora, 'cfc9d2f86feb89030744c0f005922d942964d4e3', drafts,
     '--', 'server', 'shared', 'web/src', ':!server/index.ts', ':!server/workflows/executor.ts', ':!server/workflows/editor-shots.ts',
     ':!web/src/components/canvas/NodeParamDock.tsx', ':!web/src/store/workflowActions.ts');
   run(dir, 'git', 'apply', '--no-index', lora);
   run(dir, 'git', 'apply', '--no-index', join(root, 'scripts/opentv-lora-0.1.13.patch'));
+  const fl = join(dir, 'fl-lora.patch');
+  run(root, 'git', 'diff', '-U1', '--output=' + fl, drafts, desktopRevision,
+    '--', 'server', 'shared', 'web/src', ':!server/providers/local-video.ts', ':!server/providers/store.ts', ':!server/workflows/executor.ts');
+  run(dir, 'git', 'apply', '--no-index', fl);
+  run(dir, 'git', 'apply', '--no-index', join(root, 'scripts/opentv-fl-lora-0.1.13.patch'));
 }
 
 function build(dir) {

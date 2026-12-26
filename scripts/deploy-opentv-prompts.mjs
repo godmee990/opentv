@@ -8,7 +8,7 @@ import { existsSync, statSync, mkdirSync, readFileSync, renameSync, writeFileSyn
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import ts from 'typescript';
-import { loraModules, loraServer, loraWeb, independentModules, independentServer, independentWeb, freeformServer, freeformWeb, freeformModules, timedServer, timedWeb, timedModules, recoveryServer, recoveryWeb, recoveryModules, historyServer, historyWeb, historyModules, openingServer, openingWeb, openingModules, labModules, labServer, labWeb, integrationBase, h3Server, h3Web, previousServer, previousModules, productionServer, productionWeb, promptChanges, promptModules, storyboardServer, storyboardWeb, storyboardModules } from './production-bundles.mjs';
+import { draftModules, draftServer, draftWeb, loraModules, loraServer, loraWeb, independentModules, independentServer, independentWeb, freeformServer, freeformWeb, freeformModules, timedServer, timedWeb, timedModules, recoveryServer, recoveryWeb, recoveryModules, historyServer, historyWeb, historyModules, openingServer, openingWeb, openingModules, labModules, labServer, labWeb, integrationBase, h3Server, h3Web, previousServer, previousModules, productionServer, productionWeb, promptChanges, promptModules, storyboardServer, storyboardWeb, storyboardModules } from './production-bundles.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const desktop = 'E:/Apps/OpenTV';
@@ -116,6 +116,7 @@ export function plan() {
   const sidecar = join(installed, 'app-server');
   const server = hash(readFileSync(join(sidecar, 'server/index.mjs')));
   const bundle = new Map([
+    [draftServer, [draftWeb, draftModules]],
     [productionServer, [productionWeb, promptModules]],
     [loraServer, [loraWeb, loraModules]],
     [independentServer, [independentWeb, independentModules]],
