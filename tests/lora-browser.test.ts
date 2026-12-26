@@ -185,6 +185,7 @@ test('desktop library persists ratings and the video picker dispatches only afte
     await page.waitForSelector('.lr-draft select');
     assert.equal(await page.$eval('.lr-draft select', el => el.value), '');
     assert.equal(await page.$eval('.lr-draft button.primary', el => (el as HTMLButtonElement).disabled), true);
+    assert.match(await page.$eval('.lr-draft [role=alert]', el => el.textContent), /不可用/);
     assert.equal(catalogs, 4);
     picker = true;
     await page.reload({ waitUntil: 'networkidle2' });
@@ -198,10 +199,15 @@ test('desktop library persists ratings and the video picker dispatches only afte
         assert.ok(r > g + 45 && r > b + 45, color);
       }
     }
+    const shot = async (name: string) => {
+      if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, name + '.png') });
+    };
+    await shot('installed');
     await page.select('article select', variant.id);
     await page.type('textarea[name=name]', 'temporary');
     await page.click('article > button');
     await page.waitForSelector('article progress[value="21"]');
+    await shot('progress');
     assert.match(await page.$eval('article', el => el.innerText), /50%/);
     assert.equal(catalog(root).files[1].personal, undefined);
     await page.select('article select', file.id);
@@ -253,33 +259,45 @@ test('desktop library persists ratings and the video picker dispatches only afte
     await server.providers.upsertProvider({ id: providerId, baseUrl: 'https://test-8188.proxy.runpod.net' });
     const next = await server.store.createProject({ name: 'Blank' });
     await server.agentRuntime.createSession(next.project.id, { agentId: 'opentv-native', modelId: 'test', mode: 'auto' });
-    await server.store.addNode(next.project.id, next.canvas.id, { type: 'video', id: 'blank', position: { x: 0, y: 0 },
-      data: { model: 'local/minimax-h3-fl2va', providerId, mode: 'text-to-video', durationSec: 5,
-        resolution: '720p', videoTreatment: 'sensitive', prompt: 'Lake' } });
     await page.setViewport({ width: 720, height: 900 });
     await page.goto(url + '/projects/' + next.project.id + '/canvas/' + next.canvas.id + '?lang=zh-CN', { waitUntil: 'networkidle2' });
-    await page.$eval('.react-flow__node[data-id="blank"]', el => (el as HTMLElement).click());
+    await page.click('button[title*="参考图生成视频"]');
+    await page.waitForSelector('.react-flow__node');
+    await page.$eval('.react-flow__node', el => (el as HTMLElement).click());
     await page.waitForSelector('[data-testid=lora-picker]', { visible: true });
+    await page.click('.otv-flow-wrap [contenteditable=true]');
+    await page.keyboard.type('Lake');
+    await page.select('[data-testid=dock-video-treatment]', 'sensitive');
+    await shot('narrow');
     assert.ok(await page.$eval('[data-testid=lora-picker]', el => {
       const r = el.getBoundingClientRect();
       return r.left >= 0 && r.right <= innerWidth && el.contains(document.elementFromPoint(r.right - 4, r.top + r.height / 2));
     }));
+    await page.setViewport({ width: 1440, height: 1000 });
+    await page.waitForFunction(() => document.querySelector('.otv-param-dock')!.getBoundingClientRect().width > 500);
+    await shot('fresh');
     await page.click('[data-testid=lora-picker]');
     await page.waitForSelector('dialog.lora select option[value="' + file.id + '"]');
     await page.select('dialog.lora select', file.id);
     await page.click('dialog.lora .lr-card label:last-of-type input');
     assert.equal(await page.$('dialog.lora button.primary'), null);
+    await shot('selector');
     await page.click('dialog.lora header button');
     await page.click('[data-testid=dock-run-btn]');
     await page.waitForSelector('[data-testid=review-run]');
     assert.equal(graphs.length, 0);
     await page.click('[data-testid=review-run]');
-    await t.waitFor(() => assert.equal(graphs.length, 1), { timeout: 8000 });
+    await t.waitFor(() => assert.equal(graphs.length, 1), { timeout: 8000 }).catch(async error => {
+      const {data} = (await server.store.getCanvas(next.project.id, next.canvas.id)).nodes[0];
+      console.error(data.status, data.mode, data.errorMessage);
+      throw error;
+    });
     assert.match(String(graphs[0].video.inputs.prompt), /Lake, Cloud/);
     assert.equal(graphs[0].video.inputs.first_frame, undefined);
     assert.equal(graphs[0][1].inputs.lora_name, 'sky.safetensors');
     assert.deepEqual(graphs[0].turbo.inputs.model, ['1', 0]);
   } catch (error) {
+    if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, 'error.png') });
     console.error(await page.evaluate(() => document.body.innerText.slice(-800)));
     throw error;
   }
