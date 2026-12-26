@@ -6,8 +6,12 @@ export type LoraDraftRequest = Pick<LoraFile, 'id' | 'revision'> & { model: stri
 export type LoraDraftError = 'configure' | 'changed' | 'unsupported' | 'rate' | 'timeout' | 'invalid' | 'refused' | 'network' | 'pending';
 export type LoraDraftResult = { draft: LoraDraft } | { error: LoraDraftError };
 
+function fixedTextModel(id: string) {
+  return /^[\w.-]+\/[\w.-]+(?::free)?$/.test(id) && !/^openrouter\//i.test(id);
+}
+
 export function draftModel(model: { id: string; parameters: string[] }) {
-  return /^[\w.-]+\/[\w.-]+(?::free)?$/.test(model.id) && !/^openrouter\//i.test(model.id) && model.parameters.includes('response_format');
+  return fixedTextModel(model.id) && model.parameters.includes('response_format');
 }
 
 export interface LoraNotes {
@@ -126,8 +130,12 @@ export function slotFor(file: LoraEntry): LoraSlot {
   return { id, revision, sha256, triggers, name: file.installed, enabled: true, insert: false, strength: file.personal?.strength ?? 1 };
 }
 
-export const suggestionModel = 'google/gemini-3.5-flash-preview';
-export type LoraSuggestion = { suggestion: string; model: string } | { error: LoraDraftError };
+export const suggestionModel = 'google/gemini-3.5-flash';
+export type LoraSuggestionRequest = { prompt: string; model: string };
+export function suggestionModelId(id: string) {
+  return fixedTextModel(id) && id !== 'google/gemini-3.5-flash-preview';
+}
+export type LoraSuggestion = { suggestion: string; model: string; cost?: number } | { error: LoraDraftError };
 
 export const leadRoles = ['male', 'female'] as const;
 export type LeadRole = typeof leadRoles[number];

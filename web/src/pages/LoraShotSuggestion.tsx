@@ -1,17 +1,71 @@
 import { Button } from 'open-design-ui/button';
 import { useEffect, useRef, useState } from 'react';
-import { suggestionModel, type LoraSuggestion } from '@shared/lora';
+import { suggestionModel, suggestionModelId, type LoraSuggestion } from '@shared/lora';
+import type { LabModel } from '@shared/model-lab';
+import { modelLab } from '../api/model-lab';
+import { localPreferences } from '../store/preferences';
 import { suggestShot } from '../api/lora';
 import { useI18n } from '../store/useI18n';
 
+const modelKey = 'lora.suggestionModel';
+type Menu = { phase: 'idle' | 'loading' }
+  | { phase: 'choosing'; models: LabModel[]; filter: string }
+  | { phase: 'error'; error: 'network' | 'configure' };
+
+function readChoice() {
+  try {
+    return { model: localPreferences().get(modelKey) ?? suggestionModel, storageError: false };
+  } catch {
+    return { model: suggestionModel, storageError: true };
+  }
+}
+
 export function LoraShotSuggestion({ prompt, edit }: { prompt: string; edit: (text: string) => void }) {
-  const t = useI18n().lora;
+  const { lora: t, modelLab: lab } = useI18n();
+  const [menu, setMenu] = useState<Menu>({ phase: 'idle' });
+  const [{ model, storageError }, choose] = useState(readChoice);
+  const [selected, setSelected] = useState<LabModel>();
   const q = t.test;
   const [answer, show] = useState<LoraSuggestion>();
   const [source, save] = useState('');
   const [waiting, setWaiting] = useState(false);
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
+
+  async function openMenu() {
+    if (active.current) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setMenu({ phase: 'loading' });
+    try {
+      const catalog = await modelLab.models(controller.signal);
+      if (controller.signal.aborted) return;
+      if (!catalog.configured) {
+        setMenu({ phase: 'error', error: 'configure' });
+        return;
+      }
+      const models = catalog.models.filter(m => suggestionModelId(m.id)).sort((a, b) => a.id.localeCompare(b.id));
+      setSelected(models.find(m => m.id === model));
+      setMenu({ phase: 'choosing', models, filter: '' });
+    } catch {
+      if (!controller.signal.aborted) setMenu({ phase: 'error', error: 'network' });
+    } finally {
+      active.current = null;
+    }
+  }
+
+  function selectModel(choice: LabModel) {
+    try {
+      localPreferences().set(modelKey, choice.id);
+      choose({ model: choice.id, storageError: false });
+    } catch {
+      choose({ model: choice.id, storageError: true });
+    }
+    setSelected(choice);
+    setMenu({ phase: 'idle' });
+    show(undefined);
+  }
+
   async function generate() {
     if (active.current || !prompt.trim()) return;
     const controller = new AbortController();
@@ -20,7 +74,7 @@ export function LoraShotSuggestion({ prompt, edit }: { prompt: string; edit: (te
     show(undefined);
     setWaiting(true);
     try {
-      const result = await suggestShot(prompt, controller.signal);
+      const result = await suggestShot({ prompt, model }, controller.signal);
       if (!controller.signal.aborted) show(result);
     } catch {
       if (!controller.signal.aborted) show({ error: 'network' });
@@ -29,14 +83,38 @@ export function LoraShotSuggestion({ prompt, edit }: { prompt: string; edit: (te
       if (!controller.signal.aborted) setWaiting(false);
     }
   }
+  const visible = menu.phase === 'choosing' ? menu.models.filter(m =>
+    (m.id + ' ' + m.name).toLowerCase().includes(menu.filter.trim().toLowerCase())) : [];
+  const price = (m: LabModel) => m.free ? lab.free : m.prices ? m.prices.join(' / ') + ' ' + lab.price : t.draft.pricing;
   return <>
     <div className="lr-row">
       <label htmlFor="lr-quick-prompt">{t.example}</label>
-      <Button variant="plain" data-testid="suggest-shot" disabled={waiting || !prompt.trim() || prompt.length > 10000} onClick={generate}>
+      <Button variant="plain" data-testid="suggest-shot" disabled={waiting || menu.phase === 'loading' || menu.phase === 'choosing' || !prompt.trim() || prompt.length > 10000} onClick={generate}>
         {waiting ? q.suggesting : q.suggest}
       </Button>
-      <small>OpenRouter · {answer && 'model' in answer ? answer.model : suggestionModel}</small>
+      <Button variant="plain" data-testid="shot-model" aria-expanded={menu.phase === 'choosing'} aria-label={q.model} disabled={waiting || menu.phase === 'loading'}
+        onClick={() => menu.phase === 'choosing' ? setMenu({ phase: 'idle' }) : openMenu()}>
+        {menu.phase === 'loading' ? t.draft.loading : 'OpenRouter · ' + model}
+      </Button>
     </div>
+    {menu.phase === 'choosing' && <div className="lr-draft">
+      <div className="lr-row">
+        <input type="search" aria-label={lab.search} placeholder={lab.search} value={menu.filter}
+          onChange={e => setMenu({ ...menu, filter: e.target.value })} />
+        <select aria-label={q.model} value="" onChange={e => {
+          const choice = visible.find(m => m.id === e.target.value);
+          if (choice) selectModel(choice);
+        }}>
+          <option value="">{visible.length ? q.model : lab.noMatch}</option>
+          {visible.map(m => <option key={m.id} value={m.id}>{m.id} · {m.name} · {price(m)}</option>)}
+        </select>
+        <Button variant="plain" onClick={() => setMenu({ phase: 'idle' })}>{t.draft.cancel}</Button>
+      </div>
+      {!selected && <p role="alert">{t.draft.unavailable}</p>}
+    </div>}
+    {selected && <small>{price(selected)}</small>}
+    {storageError && <p role="alert">{lab.storage}</p>}
+    {menu.phase === 'error' && <p role="alert">{t.draft[menu.error]}</p>}
     <small>{q.suggestionCost}</small>
     {answer && ('error' in answer
       ? <p role="alert">{answer.error === 'unsupported' || answer.error === 'invalid' || answer.error === 'pending' ? q[answer.error] : t.draft[answer.error]}</p>

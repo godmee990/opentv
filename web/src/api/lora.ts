@@ -1,4 +1,4 @@
-import type { LeadRole, LoraSuggestion, LoraCatalog, LoraDraftRequest, LoraDraftResult, LoraEntry, LoraTestTarget } from '@shared/lora';
+import type { LeadRole, LoraSuggestion, LoraSuggestionRequest, LoraCatalog, LoraDraftRequest, LoraDraftResult, LoraEntry, LoraTestTarget } from '@shared/lora';
 import { apiFetch } from './transport';
 import { ApiError } from './job-poll';
 
@@ -33,9 +33,9 @@ export function matchesLora(file: LoraEntry, query: string) {
   return query.normalize('NFKC').trim().toLowerCase().split(/\s+/).every(word => text.includes(word));
 }
 
-export async function suggestShot(prompt: string, signal: AbortSignal): Promise<LoraSuggestion> {
+export async function suggestShot(input: LoraSuggestionRequest, signal: AbortSignal): Promise<LoraSuggestion> {
   const response = await apiFetch('/loras/draft/suggest', {
-    method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt }),
+    method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
   });
   const result: LoraSuggestion = await response.json();
   if (response.ok && 'suggestion' in result) return result;

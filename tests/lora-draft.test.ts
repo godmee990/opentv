@@ -27,7 +27,7 @@ async function setup(t: TestContext, respond: () => Response | Promise<Response>
   const calls: { url: string; init: RequestInit }[] = [];
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     if (url === base + '/models') return Response.json({ data: available.map(id => ({
-      id, name: 'Text', reasoning: { mandatory: false }, supported_parameters: ['response_format'],
+      id, canonical_slug: id + '-dated', name: 'Text', reasoning: { mandatory: false }, supported_parameters: ['response_format'],
       architecture: { input_modalities: ['text'], output_modalities: ['text'] },
     })) });
     calls.push({ url, init });
@@ -43,22 +43,27 @@ async function setup(t: TestContext, respond: () => Response | Promise<Response>
   return { root, post, calls, app, available };
 }
 
-test('shot suggestions pin Gemini, preserve role tokens and reject invalid results without fallback', async t => {
+test('shot suggestions default to Flash, preserve role tokens and reject invalid results without fallback', async t => {
   const prompt = 'Walking in rain @[female]';
-  const model = 'google/gemini-3.5-flash-preview';
-  const replies = [ { model: 'other', content: prompt }, { model, content: 'rain' }, { model, content: prompt } ];
+  const model = 'google/gemini-3.5-flash';
+  const replies = [ { model: input.model + '-dated', content: prompt }, { model, content: 'rain' }, { model, content: prompt },
+    { model: input.model + '-dated', content: prompt } ];
   const { app, calls, available } = await setup(t, () => {
     const answer = replies.shift()!;
     return Response.json({ model: answer.model, choices: [{ finish_reason: 'stop', message: { content: answer.content } }] });
   });
   const send = (body: object) => app.request('/draft/suggest', { method: 'POST', body: JSON.stringify(body) });
-  for (const body of [{ prompt: '' }, { prompt, model: 'other' }, { prompt, images: [] }]) assert.equal((await send(body)).status, 400);
+  for (const body of [{ prompt: '' }, { prompt, model: '' }, { prompt, model: null }, { prompt, images: [] }]) assert.equal((await send(body)).status, 400);
   assert.equal(calls.length, 0);
-  assert.deepEqual(await (await send({ prompt })).json(), { error: 'unsupported' });
+  available.push('openrouter/auto', model + '-preview');
+  for (const id of ['openrouter/auto', model + '-preview', 'demo/missing', model + '-dated', ' ' + model]) {
+    assert.deepEqual(await (await send({ prompt, model: id })).json(), { error: 'unsupported' });
+  }
   assert.equal(calls.length, 0);
-  available.push(model);
   for (let i = 0; i < 2; i++) assert.deepEqual(await (await send({ prompt })).json(), { error: 'invalid' });
   assert.deepEqual(await (await send({ prompt })).json(), { model, suggestion: prompt });
+  assert.deepEqual(await (await send({ prompt, model: input.model })).json(), { model: input.model + '-dated', suggestion: prompt });
+  assert.equal(JSON.parse(String(calls.pop()!.init.body)).model, input.model);
   assert.equal(calls.length, 3);
   for (const { url, init } of calls) {
     assert.equal(url, base + '/chat/completions');
@@ -68,6 +73,20 @@ test('shot suggestions pin Gemini, preserve role tokens and reject invalid resul
     assert.deepEqual(body.messages[1], { role: 'user', content: prompt });
     assert.doesNotMatch(String(init.body), /private|fixture|personal|safetensors|https:/);
   }
+});
+
+test('shot suggestions share one flight across models and never retry a refusal', async t => {
+  const pending = Promise.withResolvers<Response>();
+  const { app, calls } = await setup(t, () => pending.promise);
+  const send = (model?: string) => app.request('/draft/suggest', {
+    method: 'POST', body: JSON.stringify({ prompt: 'Lake', model }),
+  });
+  const first = send(input.model);
+  await t.waitFor(() => assert.equal(calls.length, 1));
+  assert.deepEqual(await (await send()).json(), { error: 'pending' });
+  pending.resolve(Response.json({ model: input.model, choices: [{ finish_reason: 'stop', message: { refusal: 'no' } }] }));
+  assert.deepEqual(await (await first).json(), { error: 'refused' });
+  assert.equal(calls.length, 1);
 });
 
 test('one generation sends only bounded public text and returns a separate draft with literal triggers', async t => {

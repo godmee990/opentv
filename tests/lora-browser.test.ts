@@ -461,8 +461,7 @@ test('quick tests review lead order, submit once, play back and remove history w
     if (new URL(request.url()).origin !== url) return request.abort();
     return request.continue({ headers: { ...request.headers(), 'X-OpenTV-Token': server.apiToken! } });
   });
-  let exact = false;
-  const model = 'google/gemini-3.5-flash-preview';
+  const model = 'demo/text';
   const sent: { model: string; messages: { content: string }[] }[] = [];
   const original = globalThis.fetch;
   t.mock.method(server.providers, 'getAgentProviderApiKey', async () => 'fixture');
@@ -471,7 +470,7 @@ test('quick tests review lead order, submit once, play back and remove history w
       assert.equal(init.body, undefined);
       assert.equal(new Headers(init.headers).has('authorization'), false);
       return Response.json({ data: [{
-        id: exact ? model : 'google/gemini-3.5-flash', name: 'Flash',
+        id: model, name: 'Sky writer', pricing: { prompt: '0', completion: '0' },
         architecture: { input_modalities: ['text'], output_modalities: ['text'] },
       }] });
     }
@@ -535,7 +534,14 @@ test('quick tests review lead order, submit once, play back and remove history w
   assert.match(await page.$eval('.lr-test [role=alert]', el => el.textContent), /指定模型不可用/);
   assert.equal(sent.length, 0);
   if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, 'unavailable.png') });
-  exact = true;
+  const picker = '[data-testid=shot-model]';
+  assert.match(await page.$eval(picker, el => el.textContent), /google\/gemini-3\.5-flash$/);
+  await page.click(picker);
+  await page.waitForSelector('.lr-test select');
+  await page.type('.lr-test input[type=search]', 'SKY');
+  await page.select('.lr-test select', model);
+  assert.equal(sent.length, 0);
+  assert.ok((await page.$eval(picker, el => el.textContent)).includes(model));
   await page.click('[data-testid=suggest-shot]');
   await page.waitForFunction(() => document.querySelector('.lr-test [role=alert]')?.textContent?.includes('请求上限'));
   assert.equal(await page.$eval('.lr-test textarea', el => el.value), initial);
@@ -546,6 +552,9 @@ test('quick tests review lead order, submit once, play back and remove history w
   assert.equal(sent[1].messages[1].content, initial.trim());
   assert.equal(await page.$eval('.lr-test textarea', el => el.value), initial);
   if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, 'suggestion.png') });
+  await page.type('.lr-test textarea', 'x');
+  assert.ok(await page.$eval('[data-testid=apply-shot]', el => el.hasAttribute('disabled')));
+  await page.keyboard.press('Backspace');
   await page.click('[data-testid=apply-shot]');
   assert.match(await page.$eval('.lr-test textarea', el => el.value), /shore/);
   await page.click('[data-testid=undo-shot]');
@@ -600,6 +609,7 @@ test('quick tests review lead order, submit once, play back and remove history w
   await page.select('article select', other.id);
   await page.click(open);
   await page.waitForSelector('.lr-test img[alt="blue.png"]');
+  assert.ok((await page.$eval(picker, el => el.textContent)).includes(model));
   assert.match(await page.$eval('.lr-test', el => el.textContent), /sky2.safetensors/);
   assert.deepEqual(await page.$$eval('.lr-test img', imgs => imgs.map(img => img.alt)), ['sky.png', 'blue.png']);
   await page.click('.lr-test .lr-card:nth-child(2) button');

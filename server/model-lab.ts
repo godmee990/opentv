@@ -28,7 +28,7 @@ const requestSchema = z.strictObject({
 });
 
 const modelSchema = z.object({
-  id: z.string().min(1), name: z.string(),
+  id: z.string().min(1), canonical_slug: z.string().nullish(), name: z.string(),
   architecture: z.object({ input_modalities: z.array(z.string()), output_modalities: z.array(z.string()) }),
   context_length: z.number().nullish(),
   supported_parameters: z.array(z.string()).nullish(),
@@ -47,13 +47,13 @@ function choices(row: z.infer<typeof modelSchema>): LabEffort[] | undefined {
   return [...result, 'default'];
 }
 
-async function catalog(signal: AbortSignal): Promise<LabModel[]> {
+async function catalog(signal: AbortSignal, includeCanonical = false) {
   const response = await compatibleFetch(baseUrl + '/models', {
     redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
   });
   const bytes = await readBoundedResponse(response, 16 * 1024 * 1024);
   const rows = z.object({ data: z.array(z.unknown()) }).parse(JSON.parse(bytes.toString()));
-  const models: LabModel[] = [];
+  const models: (LabModel & { canonical?: string })[] = [];
   for (const item of rows.data) {
     const row = modelSchema.safeParse(item).data;
     if (!row?.architecture.input_modalities.includes('text') ||
@@ -63,6 +63,7 @@ async function catalog(signal: AbortSignal): Promise<LabModel[]> {
     const known = price?.prompt != null && price.completion != null &&
       Number.isFinite(input + output) && input >= 0 && output >= 0;
     models.push({
+      ...(includeCanonical && row.canonical_slug && { canonical: row.canonical_slug }),
       id: row.id, name: row.name, parameters: row.supported_parameters ?? [], efforts: choices(row),
       context: row.context_length ?? undefined,
       free: known && Object.values(price).every(v => v != null && String(v).trim() && Number(v) === 0),

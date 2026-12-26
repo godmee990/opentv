@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import * as z from 'zod';
-import { digest, draftModel, suggestionModel, type LoraDraftResult, type LoraFile } from '../shared/lora.ts';
+import { digest, draftModel, suggestionModel, suggestionModelId, type LoraDraftResult, type LoraFile } from '../shared/lora.ts';
 import { currentSource } from './lora-library.ts';
 import { cardDescription } from './lora-source.ts';
 import { openRouterTextModels, openRouterUrl } from './model-lab.ts';
@@ -113,14 +113,17 @@ export function draftRoutes(providers: Pick<ProviderService, 'getAgentProviderAp
     } catch {
       return c.json({ error: 'invalid' }, 400);
     }
-    const input = z.strictObject({ prompt: z.string().trim().min(1).max(10000) }).safeParse(body).data;
+    const input = z.strictObject({
+      prompt: z.string().trim().min(1).max(10000), model: z.string().min(1).max(256).default(suggestionModel),
+    }).safeParse(body).data;
     if (!input) return c.json({ error: 'invalid' }, 400);
     if (active.has('suggest')) return c.json({ error: 'pending' }, 409);
     active.add('suggest');
     const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(45000)]);
     try {
-      const catalog = await openRouterTextModels(signal);
-      if (!catalog.some(row => row.id === suggestionModel)) return c.json({ error: 'unsupported' }, 409);
+      const catalog = await openRouterTextModels(signal, true);
+      const selected = catalog.find(row => row.id === input.model);
+      if (!selected || !suggestionModelId(input.model)) return c.json({ error: 'unsupported' }, 409);
       let key: string | undefined;
       try {
         key = await providers.getAgentProviderApiKey({
@@ -135,7 +138,7 @@ export function draftRoutes(providers: Pick<ProviderService, 'getAgentProviderAp
         method: 'POST', redirect: 'error', signal,
         headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model: suggestionModel, max_tokens: 1400, provider: { allow_fallbacks: false },
+          model: selected.id, max_tokens: 1400, provider: { allow_fallbacks: false },
           messages: [
             { role: 'system', content: [
               'Act as a cinematographer. Rewrite the supplied scene into one usable 3-second silent 16:9 video shot in Simplified Chinese.',
@@ -155,7 +158,10 @@ export function draftRoutes(providers: Pick<ProviderService, 'getAgentProviderAp
         return c.json({ error: 'network' }, 502);
       }
       const bytes = await readBoundedResponse(response, 64 * 1024);
-      const data = completion.extend({ model: z.literal(suggestionModel) }).parse(JSON.parse(bytes.toString()));
+      const data = completion.extend({
+        model: z.string().refine(id => id === selected.id || id === selected.canonical),
+        usage: z.object({ cost: z.number().nonnegative().nullish() }).nullish(),
+      }).parse(JSON.parse(bytes.toString()));
       const { message, finish_reason } = data.choices[0];
       if (message.refusal || finish_reason === 'content_filter') return c.json({ error: 'refused' }, 502);
       const suggestion = message.content?.trim();
@@ -163,9 +169,9 @@ export function draftRoutes(providers: Pick<ProviderService, 'getAgentProviderAp
       if (!suggestion || suggestion.length > 10000 || finish_reason !== 'stop' || tokens(input.prompt) !== tokens(suggestion)) {
         return c.json({ error: 'invalid' }, 502);
       }
-      return c.json({ suggestion, model: data.model });
+      return c.json({ suggestion, model: data.model, cost: data.usage?.cost ?? undefined });
     } catch (error) {
-      if (signal.aborted) return c.json({ error: 'timeout' }, 504);
+      if (signal.aborted || (error instanceof Error && error.name === 'TimeoutError')) return c.json({ error: 'timeout' }, 504);
       return c.json({ error: error instanceof SyntaxError || error instanceof z.ZodError ? 'invalid' : 'network' }, 502);
     } finally {
       active.delete('suggest');
