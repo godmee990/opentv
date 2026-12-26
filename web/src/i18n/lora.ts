@@ -3,6 +3,7 @@ const mounted = typeof __OPENTV_MOUNTED__ !== 'undefined' && __OPENTV_MOUNTED__;
 const zh = {
   title: 'LoRA 知识库', sync: '同步目录', subtitle: '仅同步公开说明，权重按需下载。', search: '搜索名称、说明、标签、示例、备注或触发词',
   draft: {
+    refused: '模型拒绝生成，未写入资料。', pricing: '价格未知', stop: '取消等待仍可能计费。',
     open: '生成中文资料', cost: '仅发送当前文件的公开标题、标签和说明。生成可能产生费用。', model: '选择文本模型',
     submit: '生成草稿', cancel: '取消', discard: '丢弃草稿', loading: '正在获取模型…', generating: '正在生成…',
     review: 'AI 草稿，未经作者确认。应用后请在下方核对并保存。', empty: '填入空白项', replace: '替换', use: '填入', applied: '已填入',
@@ -30,6 +31,7 @@ const zh = {
 const en: typeof zh = {
   title: 'LoRA library', sync: 'Sync catalog', subtitle: 'Sync public metadata. Download weights on demand.', search: 'Name, description, tag, example, notes or trigger',
   draft: {
+    refused: 'Model refused the request. No changes saved.', pricing: 'Price unknown', stop: 'Cancelling may still incur charges.',
     open: 'Generate Chinese details', cost: 'Only the public title, tags and description of this file are sent. Charges may apply.', model: 'Choose a text model',
     submit: 'Generate draft', cancel: 'Cancel', discard: 'Discard draft', loading: 'Loading models…', generating: 'Generating…',
     review: 'AI draft, unverified by the author. Review applied fields below and save.', empty: 'Fill empty fields', replace: 'Replace', use: 'Apply', applied: 'Applied',

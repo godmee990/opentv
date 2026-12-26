@@ -4,8 +4,8 @@ import { activeStack, loraPrompt, slotFor, type LoraCatalog, type LoraSlot } fro
 import { h3Opening } from '@shared/h3-opening';
 import { storyboardPlan, storyboardPreview, sensitiveFraming } from '@shared/storyboard-plan';
 import type { CanvasNode } from '@shared/types';
-import { api, loraLibrary } from '../../api/client';
-import { matchesLora } from '../../api/lora';
+import { api } from '../../api/client';
+import { loraLibrary, matchesLora } from '../../api/lora';
 import { useAppStore } from '../../store/useAppStore';
 import { useI18n } from '../../store/useI18n';
 import '../../pages/lora.css';

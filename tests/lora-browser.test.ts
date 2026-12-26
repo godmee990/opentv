@@ -62,7 +62,11 @@ test('desktop library persists ratings and the video picker dispatches only afte
     if (target.pathname === '/api/model-lab/models') {
       catalogs++;
       return request.respond({ contentType: 'application/json', body: JSON.stringify({
-        configured: true, models: [{ id: model, parameters: ['response_format'] }],
+        configured: true, models: [
+          { id: model, name: 'Sky', free: true, parameters: ['response_format'] },
+          { id: 'demo/paid', prices: [1, 2], parameters: ['response_format'] },
+          { id: 'demo/other', parameters: ['response_format'] },
+        ],
       }) });
     }
     if (target.pathname === '/api/loras/draft') {
@@ -103,13 +107,24 @@ test('desktop library persists ratings and the video picker dispatches only afte
     const generate = async () => {
       await page.click('.lr-draft button.primary');
       await page.waitForSelector('.lr-draft select');
+      await page.select('.lr-draft select', 'demo/paid');
+      assert.match(await page.$eval('.lr-draft strong', el => el.textContent), /1 \/ 2/);
+      await page.select('.lr-draft select', 'demo/other');
+      assert.match(await page.$eval('.lr-draft strong', el => el.textContent), /价格未知|Price unknown/);
+      await page.type('.lr-draft input', 'sky');
       await page.select('.lr-draft select', model);
+      assert.match(await page.$eval('.lr-draft strong', el => el.textContent), /免费|Free/);
       await page.click('.lr-draft button.primary');
     };
     await generate();
     await t.waitFor(() => assert.equal(requests.length, 1));
+    assert.equal(await page.$eval('.lr-draft button.primary', el => (el as HTMLButtonElement).disabled), true);
+    await page.type('textarea[name=notes]', '松林');
+    await page.click('article form .lr-row button:nth-of-type(2)');
     await page.type('textarea[name=name]', '手写');
+    await page.focus('article select');
     await page.select('article select', variant.id);
+    assert.equal(await page.$eval('article select', el => document.activeElement === el), true);
     release.resolve();
     assert.equal(await page.$('.lr-draft textarea'), null);
     assert.equal(await page.$eval('textarea[name=name]', el => el.value), '');
@@ -121,6 +136,10 @@ test('desktop library persists ratings and the video picker dispatches only afte
       await page.screenshot({ path: join(browserTestConfig.screenshots, 'lora-draft.png') });
     }
     assert.deepEqual(requests, Array(2).fill({ id: file.id, revision: file.revision, model }));
+    await page.focus('.lr-draft textarea');
+    await page.keyboard.press('End');
+    await page.keyboard.type('湖');
+    const editedName = draft.name + '湖';
     await page.click('.lr-draft button.primary');
     assert.equal(await page.$eval('textarea[name=name]', el => el.value), '手写');
     assert.equal(await page.$eval('textarea[name=example]', el => el.value), draft.example);
@@ -128,12 +147,14 @@ test('desktop library persists ratings and the video picker dispatches only afte
     await page.click('.lr-draft label + button:enabled');
     await page.click('.lr-draft .lr-row:first-child button:last-child');
     assert.equal(await page.$('.lr-draft textarea'), null);
-    assert.equal(await page.$eval('textarea[name=name]', el => el.value), draft.name);
+    assert.equal(await page.$eval('textarea[name=name]', el => el.value), editedName);
     await page.click('article button[type=submit]');
-    await t.waitFor(() => assert.equal(catalog(root).files[0].personal?.name, draft.name));
+    await t.waitFor(() => assert.equal(catalog(root).files[0].personal?.name, editedName));
+    assert.equal(catalog(root).files[0].personal?.notes, '松林');
+    assert.equal(catalog(root).files[0].personal?.grade, 'good');
     syncFiles(root, [{ ...file, revision: 'e'.repeat(40) }, variant]);
     await page.reload({ waitUntil: 'networkidle2' });
-    await page.type('.lora input[type=search]', '远山  cloud');
+    await page.type('.lora input[type=search]', '远山 松林 cloud');
     await page.select('.lora select', '朝霞');
     assert.equal(await page.$$eval('aside button[aria-pressed]', rows => rows.length), 1);
     assert.equal(await page.$eval('textarea[name=description]', el => el.value), draft.description);
@@ -149,7 +170,8 @@ test('desktop library persists ratings and the video picker dispatches only afte
     assert.equal(await page.$('dialog.lora select option[value="' + file.id + '"]'), null);
     await page.keyboard.press('Backspace');
     await page.keyboard.press('Backspace');
-    await page.type('dialog.lora input[type=search]', '远山  朝霞');
+    await page.type('dialog.lora input[type=search]', '远山 松林 朝霞');
+    assert.equal(requests.length, 2);
     assert.match(await page.$eval('dialog.lora small[role=status]', el => el.textContent), /晨光/);
     if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, 'lora-picker.png') });
     assert.equal(await page.$$eval('dialog.lora select:first-of-type option[value]:not([value=""])', rows => rows.length), 1);

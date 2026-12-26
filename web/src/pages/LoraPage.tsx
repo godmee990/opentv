@@ -1,15 +1,15 @@
 import { Button } from 'open-design-ui/button';
 import { useEffect, useState } from 'react';
 import type { Grade, LoraCatalog, LoraEntry, LoraNotes } from '@shared/lora';
-import { api, loraLibrary } from '../api/client';
-import { matchesLora } from '../api/lora';
+import { api } from '../api/client';
+import { loraLibrary, matchesLora } from '../api/lora';
 import { LoraDraftPanel } from './LoraDraftPanel';
 import { useI18n } from '../store/useI18n';
 import './lora.css';
 
 const grades: Grade[] = ['fair', 'good', 'excellent'];
 const title = (f: LoraEntry) => f.personal?.name || f.title || f.path.split('/').at(-1);
-const tags = (f: LoraEntry) => [...f.tags, ...(f.personal?.tags ?? '').split(/[,\uFF0C]/).map(tag => tag.trim())].filter(Boolean);
+const tags = (f: LoraEntry) => [...f.tags, ...(f.personal?.tags ?? '').split(/[,\uFF0C\u3001]/).map(tag => tag.trim())].filter(Boolean);
 type Action = (...args: Parameters<typeof loraLibrary>) => Promise<void>;
 
 export default function LoraPage() {
@@ -82,12 +82,12 @@ export default function LoraPage() {
         <strong>{f.personal?.favorite && '★ '}{title(f)}</strong>
         <small>{f.installed && t.installed + ' · '}{f.personal?.grade && t[f.personal.grade] + ' · '}{f.path}</small>
       </Button>)}</aside>
-      <article key={file.id}>
+      <article>
         <select aria-label={t.variants} value={file.id} onChange={e => { search(''); setFilter(''); setGrade(''); setCategory(''); select(e.target.value); }}>
           {library.files.filter(f => f.model === file.model).map(f =>
             <option key={f.id} value={f.id}>{f.path} · {f.sha256.slice(0, 10)}</option>)}
         </select>
-        <Details file={file} act={act} busy={busy} ready={!!library.podReady}
+        <Details key={[file.id, file.revision, file.available].join(':')} file={file} act={act} busy={busy} ready={!!library.podReady}
           personal={edits[file.id] ?? file.personal ?? { name: '', description: '', notes: '', tags: '', favorite: false, example: '' }}
           change={value => { setStatus(''); setEdits(prev => ({ ...prev, [file.id]: value })); }} />
       </article>
@@ -108,7 +108,7 @@ function Details({ file, act, busy, ready, personal, change }: {
     <div className="lr-row"><h2>{file.title || file.path}</h2>
       <Button variant="plain" aria-pressed={personal.favorite} onClick={() => patch({ favorite: !personal.favorite })}>★ {t.favorite}</Button>
     </div>
-    <LoraDraftPanel key={file.revision} file={file} personal={personal} patch={patch} busy={busy} />
+    <LoraDraftPanel file={file} personal={personal} patch={patch} busy={busy} />
     <small>{file.revision === 'local' ? 'RunPod' : 'Sentinel7/h3'} · {t.license} {file.license || t.unknown} · {(file.size / 1048576).toFixed(1)} MiB</small>
     <details><summary>{t.source}</summary><code>{file.revision} / {file.path}<br />SHA256 {file.sha256}</code></details>
     <div className="lr-row">{file.tags.map(tag => <small key={tag}>{tag}</small>)}</div>
