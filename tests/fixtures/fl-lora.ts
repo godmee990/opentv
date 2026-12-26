@@ -47,6 +47,7 @@ export function mockPod(t: TestContext, names: string[]) {
     if (String(url).endsWith('/object_info/LoraLoaderModelOnly')) {
       return Response.json({ LoraLoaderModelOnly: { input: { required: { lora_name: [names] } } } });
     }
+    assert.equal(init?.redirect, 'error');
     if (String(url).endsWith('/upload/image')) return Response.json({ name: ++uploads + '.png' });
     if (String(url).endsWith('/prompt')) graphs.push(JSON.parse(String(init?.body)).prompt);
     return new Response('mock stop', { status: 400 });

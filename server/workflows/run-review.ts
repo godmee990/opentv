@@ -1,3 +1,4 @@
+import { flFrameCount } from '../../shared/lora.ts';
 import { h3Opening } from '../../shared/h3-opening.ts';
 import { routeVideos } from '../../shared/h3-routing.ts';
 import { computeStructuralCanvasRevision } from '../agents/turn-guard.ts';
@@ -210,7 +211,10 @@ export async function reviewRun(store: ProjectStore, projectId: string, canvasId
     }
     if (model?.id === 'local/minimax-h3-fl2va' && node.data.loras?.some(slot => slot.enabled) && rows[i].state !== 'reuse') {
       const provider = (await providers.listProviders()).find(p => p.id === model.providerId);
-      if (!provider || rows[i].state !== 'confirm' || node.data.referenceLinks?.length) {
+      const local = await localizeTemplateInputs(store, project, canvas, node, planned, canAccessProject);
+      const refs = collectConsumedNodeMediaRefs(local, node, { entities: project.entities, plannedUpstreamNodeIds: planned });
+      if (!provider || node.data.providerId !== provider.id || rows[i].state !== 'confirm' || node.data.referenceLinks?.length ||
+          (node.data.batchCount ?? 1) !== 1 || refs.length !== flFrameCount(node.data.mode) || refs.some(ref => ref.kind !== 'image')) {
         throw new NodeValidationError('Review one RunPod H3 video and its settings.');
       }
       const { flReview } = await import('../providers/fl-lora.ts');

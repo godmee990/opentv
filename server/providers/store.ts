@@ -3,7 +3,7 @@ import { storyboardResolved } from '../storyboard-diagnostic.ts';
 import { videoUpscaleProtocol } from '../../shared/video-upscale.ts';
 import { runwayModel, runwayVideoModel, runwayProviderId, runwayUrl, usesRunway, type UpscaleReview } from '../../shared/runway.ts';
 import type { ProviderGatewayLike } from '../workflows/executor.ts';
-import { validateVideoRequest, type VideoGenerationRequest } from './video-request.ts';
+import { checkFrames, validateVideoRequest, type VideoGenerationRequest } from './video-request.ts';
 export type { VideoGenerationRequest } from './video-request.ts';
 import type { NodeModelValidationContext, WorkflowVideoInput } from '../workflows/execution-provider.ts';
 import { isSpeechRequest } from './compatible-speech.ts';
@@ -3091,6 +3091,8 @@ export class ProviderService {
         await verifyInstalled(this.configPath, provider, req.lora.stack, req.signal);
       }
       const res = await (companion ? generateRef2va : generateLocalVideo)({
+        beforeUpload: req.referenceReview?.protocol === 'h3-fl2va' ? async () =>
+          checkFrames(this.configPath, model, req, (await this.listProviders()).find(p => p.id === provider.id)) : undefined,
         lora: req.lora, references: req.references, generateAudio: req.generateAudio,
         idempotencyKey: req.idempotencyKey,
         beforeDispatch,

@@ -46,6 +46,11 @@ test('reviewed FL2VA applies ordered weights to text and frames and rejects chan
   }
   for (const [i, mode] of ['text-to-video', 'image-to-video', 'first-last-frame'].entries()) {
     const referenceReview = await flReview(configPath, descriptor, provider, { loras: stack, mode, seed });
+    if (!i) {
+      for (const mode of [undefined, '', ' ']) {
+        assert.deepEqual(await flReview(configPath, descriptor, provider, { loras: stack, mode, seed }), referenceReview);
+      }
+    }
     const receipt = (settings = stack, value = seed, target = referenceReview.binding) =>
       new ExecutionReceipt(root, 'canvas', 'video', renderReceiptKey('same', { model, mode, loras: settings, seed: value }, undefined, target));
     const original = receipt();
@@ -56,7 +61,7 @@ test('reviewed FL2VA applies ordered weights to text and frames and rejects chan
     await receipt([{ ...stack[0], strength: 1 }, stack[1]]).check();
     await receipt(stack, 0).check();
     await receipt(stack, seed, 'other').check();
-    const request = { providerId, model, mode, referenceReview, prompt, lora, extraParams: { seed },
+    const request = { providerId, model, mode: i ? mode : undefined, referenceReview, prompt, lora, extraParams: { seed },
       image: i ? VALID_PNG_BUFFER : undefined, lastImage: i === 2 ? VALID_PNG_BUFFER : undefined };
     await assert.rejects(server.providers.generateVideo(request), /mock stop/);
     const graph = graphs[i];
@@ -71,10 +76,12 @@ test('reviewed FL2VA applies ordered weights to text and frames and rejects chan
     for (const override of [{ referenceReview: undefined }, { extraParams: { seed: 0 } },
       { lora: { ...lora, comparison: { arm: 'A' as const, id: 'pair' } } },
       { lora: { ...lora, stack: stack.slice().reverse() } },
-      ...[{ strength: 2 }, { sha256: 'e'.repeat(64) }, { name: turbo }, { name: flTurbo }].map(patch =>
+      ...[{ strength: 2 }, { sha256: 'e'.repeat(64) }, { name: names[1] }, { name: turbo }, { name: flTurbo }].map(patch =>
         ({ lora: { ...lora, stack: [{ ...stack[0], ...patch }, stack[1]] } }))]) {
       await assert.rejects(server.providers.generateVideo({ ...request, ...override }));
     }
+    await writeFile(path, workflow.replace('{', '{"unused":{"class_type":"LoadImage","inputs":{"image":"unused"}},'));
+    await assert.rejects(server.providers.generateVideo(request), /locked Turbo/);
     await writeFile(path, workflow.replace(flTurbo, turbo));
     await assert.rejects(server.providers.generateVideo(request), /locked Turbo/);
     await writeFile(path, workflow);

@@ -47,6 +47,7 @@ export interface LocalMediaOutput {
 }
 
 export interface LocalVideoGenerationOptions {
+  beforeUpload?: () => Promise<void>;
   lora?: import('../../shared/lora.ts').LoraRender;
   references?: import('../../shared/video-references.ts').VideoReferences;
   beforeDispatch?: () => Promise<void>;
@@ -333,7 +334,7 @@ async function uploadComfyImage(
   apiKey: string | undefined,
   media: string | Buffer,
   fallbackName: string,
-  signal?: AbortSignal,
+  signal?: AbortSignal, beforeUpload?: () => Promise<void>,
 ): Promise<string> {
   const resolved = await resolveInputMedia(media, fallbackName, signal);
   const form = new FormData();
@@ -342,7 +343,9 @@ async function uploadComfyImage(
   form.append('type', 'input');
   form.append('overwrite', 'true');
 
+  await beforeUpload?.();
   const res = await fetch(`${baseUrl}/upload/image`, {
+    redirect: beforeUpload ? 'error' : undefined,
     method: 'POST',
     headers: buildAuthHeaders(apiKey),
     body: form,
@@ -522,6 +525,7 @@ async function runComfyPromptAndDownload(opts: {
   baseUrl: string;
   apiKey?: string;
   workflow: Record<string, unknown>;
+  redirect?: RequestRedirect;
   preferImages?: boolean;
   signal?: AbortSignal;
   onProgress?: (status: string) => void | Promise<void>;
@@ -531,7 +535,7 @@ async function runComfyPromptAndDownload(opts: {
 
   const request = opts.preferImages ? localImageFetch : fetch;
   const promptRes = await request(`${opts.baseUrl}/prompt`, {
-    method: 'POST',
+    method: 'POST', redirect: opts.redirect,
     headers: buildAuthHeaders(opts.apiKey, { 'Content-Type': 'application/json' }),
     body: JSON.stringify({ prompt: opts.workflow, client_id: clientId }),
     signal: withTimeout(opts.signal, 30_000),
@@ -567,7 +571,7 @@ async function runComfyPromptAndDownload(opts: {
     }
 
     const histRes = await request(`${opts.baseUrl}/history/${encodeURIComponent(promptId)}`, {
-      method: 'GET',
+      method: 'GET', redirect: opts.redirect,
       headers: buildAuthHeaders(opts.apiKey, { Accept: 'application/json' }),
       signal: withTimeout(opts.signal, 15_000),
     });
@@ -616,7 +620,7 @@ async function runComfyPromptAndDownload(opts: {
     let buffer: Buffer, header: string | null;
     try {
       const viewRes = await fetch(viewUrl, {
-        method: 'GET',
+        method: 'GET', redirect: opts.redirect,
         headers: buildAuthHeaders(opts.apiKey),
         signal: withTimeout(opts.signal, 120_000),
       });
@@ -932,6 +936,7 @@ async function generateViaH3cCli(opts: LocalVideoGenerationOptions): Promise<Loc
 export async function generateLocalVideo(opts: LocalVideoGenerationOptions): Promise<LocalGenerationResult> {
   const engine = detectLocalVideoEngine({ baseUrl: opts.baseUrl, notes: opts.notes });
   if (opts.lora && (engine !== 'comfyui' || opts.model !== 'local/minimax-h3-fl2va' || opts.lora.comparison ||
+      !opts.beforeDispatch || !opts.beforeUpload || opts.referenceImages?.length ||
       opts.seed !== opts.lora.seed || opts.prompt !== opts.lora.prompt)) throw Error('Invalid FL2VA LoRA request');
   if (engine === 'h3c') {
     const release = await reserveH3('use');
@@ -968,11 +973,11 @@ export async function generateLocalVideo(opts: LocalVideoGenerationOptions): Pro
 
   if (opts.image) {
     await opts.onProgress?.('Uploading first frame to local server...');
-    firstFrameName = await uploadComfyImage(baseUrl, opts.apiKey, opts.image, 'first_frame.png', opts.signal);
+    firstFrameName = await uploadComfyImage(baseUrl, opts.apiKey, opts.image, 'first_frame.png', opts.signal, opts.beforeUpload);
   }
   if (opts.lastImage) {
     await opts.onProgress?.('Uploading last frame to local server...');
-    lastFrameName = await uploadComfyImage(baseUrl, opts.apiKey, opts.lastImage, 'last_frame.png', opts.signal);
+    lastFrameName = await uploadComfyImage(baseUrl, opts.apiKey, opts.lastImage, 'last_frame.png', opts.signal, opts.beforeUpload);
   }
   for (let i = 0; i < (opts.referenceImages?.length ?? 0); i++) {
     const ref = opts.referenceImages![i];
@@ -1001,7 +1006,7 @@ export async function generateLocalVideo(opts: LocalVideoGenerationOptions): Pro
   return runComfyPromptAndDownload({
     baseUrl,
     apiKey: opts.apiKey,
-    workflow,
+    workflow, redirect: opts.lora ? 'error' : undefined,
     preferImages: false,
     signal: opts.signal,
     onProgress: opts.onProgress,

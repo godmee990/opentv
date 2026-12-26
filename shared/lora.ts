@@ -87,7 +87,7 @@ export const flTurbo = 'pika_h3_flex_turbo_8step_hd_fl2va.safetensors';
 export const isTurbo = (name: string) => [turbo, flTurbo].includes(name.toLowerCase());
 
 export function flFrameCount(mode?: string) {
-  return ['text-to-video', 'image-to-video', 'first-last-frame'].indexOf(mode ?? '');
+  return ['text-to-video', 'image-to-video', 'first-last-frame'].indexOf(mode?.trim() || 'text-to-video');
 }
 
 export const safeName = /^[a-zA-Z0-9][\w.-]{0,150}\.safetensors$/;
@@ -102,7 +102,8 @@ export function activeStack(slots: LoraSlot[] = []) {
     throw Error('Invalid LoRA stack');
   }
   const active = slots.filter(s => s.enabled);
-  if (new Set(active.map(s => s.sha256)).size !== active.length) throw Error('Duplicate LoRA');
+  if (new Set(active.map(s => s.sha256)).size !== active.length ||
+      new Set(active.map(s => s.name.toLowerCase())).size !== active.length) throw Error('Duplicate LoRA');
   return active;
 }
 

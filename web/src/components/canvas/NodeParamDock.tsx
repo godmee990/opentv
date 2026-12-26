@@ -2765,7 +2765,8 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
               <span>{isZh ? '上传' : 'Upload'}</span>
             </Button>
 
-            {LoraPicker && standalone && node.type === 'video' && (node.data.model === 'local/minimax-h3-ref2va' || node.data.model === 'local/minimax-h3-fl2va' || !!node.data.loras?.length) &&
+            {LoraPicker && standalone && node.type === 'video' && node.data.providerId === 'local-minimax-h3' &&
+              (node.data.model === 'local/minimax-h3-ref2va' || node.data.model === 'local/minimax-h3-fl2va' || !!node.data.loras?.length) &&
               renderPlan?.mode !== 'independent' && <React.Suspense fallback={null}><LoraPicker key={node.id} node={node} /></React.Suspense>}
             {activeVideoMode === 'reference-to-video' && (
               <VideoReferenceLinks model={currentModel ?? compatibleVideoModel(models, node.data.model, node.data.providerId)}

@@ -30,7 +30,7 @@ export default function LoraPicker({ node }: { node: CanvasNode }) {
   const seconds = plan?.durationSec ?? data.durationSec ?? 5;
   const reference = data.model === 'local/minimax-h3-ref2va' && data.mode === 'reference-to-video';
   const frames = data.model === 'local/minimax-h3-fl2va' && flFrameCount(data.mode) >= 0;
-  const supported = (reference || frames) &&
+  const supported = data.providerId === 'local-minimax-h3' && (reference || frames) &&
     (data.batchCount ?? 1) === 1 && (!plan || plan.segments.length === 1);
   const manual = data.videoTreatment === 'normal' || data.videoTreatment === 'sensitive';
   const files = library?.files.filter(f => f.available && f.compatible && f.installed) ?? [];

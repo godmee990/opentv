@@ -16,7 +16,7 @@ export async function flReview(config: string, model: ModelDescriptor, provider:
   }
   const pod = await getPod(config, [provider], root);
   checkStack(catalog(pod.projectsRoot, binding(pod)).files, stack);
-  const identity = [binding(pod), pod.projectsRoot, provider.baseUrl, provider.notes, model.id, data.mode, stack, data.seed];
+  const identity = [binding(pod), pod.projectsRoot, provider.baseUrl, provider.notes, model.id, images, stack, data.seed];
   return { protocol: 'h3-fl2va', channel: provider.name, host: new URL(provider.baseUrl!).host,
     images, videos: 0, audio: 0, binding: createHash('sha256').update(JSON.stringify(identity)).digest('hex') };
 }
@@ -64,10 +64,13 @@ export function bindFlLoras(workflow: Record<string, unknown>, render: LoraRende
   link(sample.inputs.sigmas, schedule);
   link(decoder.inputs.samples, sampler);
   link(output.inputs.images, decode);
+  const frames = [first, last].filter(Boolean);
+  if (nodes.filter(([, n]) => n.class_type === 'LoadImage').length !== frames.length ||
+      new Set(frames).size !== frames.length) invalid();
   for (const [key, file] of [['first_frame', first], ['last_frame', last]] as const) {
     const edge = video.inputs[key];
     if (!file && edge === undefined) continue;
-    if (!file || !Array.isArray(edge) || edge[1] !== 0 || graph[edge[0]]?.class_type !== 'LoadImage' ||
+    if (!file || !Array.isArray(edge) || edge.length !== 2 || edge[1] !== 0 || graph[edge[0]]?.class_type !== 'LoadImage' ||
         graph[edge[0]].inputs.image !== file) invalid();
   }
   let id = 1;
