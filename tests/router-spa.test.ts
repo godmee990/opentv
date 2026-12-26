@@ -1641,7 +1641,7 @@ describe('OpenDesign TV History Router & SPA Fallback Tests', () => {
     // Keep wallet offers and remote CMS updates from moving the hovered card mid-test.
     const dir = await mkdtemp(path.join(os.tmpdir(), 'opentv-pricing-'));
     manageOpenDesignFixture(t, dir).setEnvironment({
-      HOME: dir, USERPROFILE: dir, AMR_HOME: dir, LOCALAPPDATA: dir, XDG_DATA_HOME: dir,
+      HOME: dir, USERPROFILE: dir, AMR_HOME: dir, LOCALAPPDATA: dir, XDG_DATA_HOME: dir, TMP: dir, TEMP: dir,
       OPENTV_VELA_BIN: path.join(dir, 'no-vela'), OPENTV_TELEMETRY: '0', PATH: process.env.PATH,
     });
     const handle = await createServer({
