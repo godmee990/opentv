@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, cpSync, readdirSync, statSync } from 'node:fs';
 import { checkBudgets } from '../desktop/scripts/budgets.cjs';
 import { join, resolve } from 'node:path';
-import { labRevision, dockRevision, modeRevision, integrationBase as desktopRevision } from './production-bundles.mjs';
+import { labRevision, dockRevision, modeRevision, integrationBase as desktopRevision, tagsRevision } from './production-bundles.mjs';
 import { compilePrompt } from './deploy-opentv-prompts.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -79,12 +79,21 @@ function prepare(dir) {
       "     nodesWorking = reconnectScriptShots(nodesWorking, srcNode, tgtNode);\n+    get().pushHistorySnapshot();\n+    trackUiClick('canvas_create', 'connect_nodes'"));
   run(dir, 'git', 'apply', '--no-index', '--recount', modes);
   const mentions = join(dir, 'h3-mentions.patch');
-  run(root, 'git', 'diff', '-U1', '--output=' + mentions, modeRevision, desktopRevision,
+  run(root, 'git', 'diff', '-U1', '--output=' + mentions, modeRevision, tagsRevision,
     '--', 'server', 'shared', 'web/src');
   write(mentions, read(mentions).replace(" import { getOrderedIncomingEntries } from '../../shared/media-refs.ts';\n", '')
     .replace('           const res = await this.providers.generateVideo({',
       '           const draft = { id: orderId, jobId, canvasId: canvas.id, nodeId, inputKey, imageInputs, completionDigest: guarded ? receipt.completionDigest : undefined };'));
   run(dir, 'git', 'apply', '--no-index', '--recount', mentions);
+  const quick = join(dir, 'quick.patch');
+  run(root, 'git', 'diff', '-U1', '--output=' + quick, tagsRevision, desktopRevision,
+    '--', 'server', 'shared', 'web/src', ':!web/src/api/client.ts');
+  write(quick, read(quick).replace('selections: {} }, undefined, () => set(', 'selections: {} }, undefined, undefined, undefined, () => set('));
+  run(dir, 'git', 'apply', '--no-index', quick);
+  const client = join(dir, 'web/src/api/client.ts');
+  write(client, read(client)
+    .replace("mediaChoice?: import('@shared/media-retry').MediaChoice,", "mediaChoice?: import('@shared/media-retry').MediaChoice, onSubmitted?: (job: WorkflowJob) => void,")
+    .replace(/(confirmation, confirmedVideoOrderId, locale, mediaChoice }\),\s+})\);/, '$1, onSubmitted);'));
 }
 
 function build(dir) {
