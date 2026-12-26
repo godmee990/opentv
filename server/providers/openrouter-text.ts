@@ -94,8 +94,9 @@ function observe(d: TextDiagnostics, raw: unknown) {
   d.code = code(error.code);
   if (data.error != null || choice.error != null) d.hasMessage = typeof error.message === 'string' && !!error.message.trim();
   const nested = providerError(d, meta.raw);
-  d.providerCode = code(meta.provider_code) ?? code(nested.code);
-  if (typeof meta.error_type === 'string' && errors.has(meta.error_type)) d.errorType = meta.error_type;
+  d.providerCode = code(meta.provider_code) ?? code(meta.provider_error_code) ?? code(nested.code);
+  d.errorType = [meta.error_type, error.error_type, error.type].find((type): type is string =>
+    typeof type === 'string' && errors.has(type));
   if (typeof meta.limit_source === 'string' && limits.has(meta.limit_source)) d.limitSource = meta.limit_source;
   const status = d.http && d.http >= 400 ? d.http : typeof d.code === 'number' ? d.code : d.providerCode;
   const pipeline = object(data.openrouter_metadata).pipeline;
@@ -126,12 +127,55 @@ function observe(d: TextDiagnostics, raw: unknown) {
 type Request = Pick<CompatibleTextOptions, 'model' | 'messages' | 'temperature' | 'maxTokens' | 'onDelta'> & {
   source: 'lab' | 'shot' | 'draft';
   apiKey: string;
+  showDenial?: boolean;
   signal: AbortSignal;
   top_p?: number;
   reasoning?: TextDiagnostics['parameters']['reasoning'];
   json?: boolean;
   requireParameters?: boolean;
 };
+
+const denialWords = new Set((
+  'a accept acceptable accepted access account accounts action actions active additional administrator ' +
+  'administrators after again against allow allowed allows an and api application apply approval approved are ' +
+  'as at authentication authorised authorization authorized availability available balance be because been ' +
+  'before being beta billing block blocked blocking budget but by caller calling can cannot capacity category ' +
+  'check complete completion completions compliance comply configured consent contact content controls cost ' +
+  'could countries country credentials credits current currently daily data declined default denied deny ' +
+  'deployment deployments destination detected did disabled do does downstream due eligibility eligible enable ' +
+  'enabled endpoint endpoints enforced enforcement enterprise entitlement entitlements error exceeded ' +
+  'exhausted explicit explicitly external failed failure feature filter filtered filtering flagged for ' +
+  'forbidden free from funds gated generation geographic globally google grant granted grants guardrail ' +
+  'guardrails had harm has have higher imposed in insufficient internal into invalid is issue it lacks later ' +
+  'law legal level license licensed limit limited limits local location locations managed manual maximum may ' +
+  'member membership missing model models moderation monthly more must need needs new no not of on only ' +
+  'openrouter operation or organization organizational our out outside owner paid payment payments pending per ' +
+  'perform permission permissions permitted plan platform please policies policy preview process processed ' +
+  'processing prohibited project protected provider providers provision provisioned provisioning public ' +
+  'purchase pursuant quota rate reach reached reason reasons refusal refused region regional regions ' +
+  'regulatory rejected request requested requesting requests require required requirements requires resource ' +
+  'resources response restricted restriction restrictions returned review role route routes routing rules ' +
+  'safety scope security selected service services settings so specified spending subscription support ' +
+  'supported suspended temporarily temporary terms that the their these this tier to trial try unable ' +
+  'unavailable under unsafe unsupported until upstream usage use user users using valid validation ' +
+  'verification verified verify violates violation was we were will with within workspace you your'
+).split(' '));
+
+function shotDenial(raw: unknown, key: string, messages: Request['messages']) {
+  if (typeof raw !== 'string' || raw.length > 240) return;
+  const text = raw.replace(/^ +| +$/g, '').replace(/ +/g, ' ');
+  if (!text.match(/^[A-Za-z]+(?:[.,]? [A-Za-z]+)+\.?$/) || text.toLowerCase().includes(key.toLowerCase())) return;
+  const words = text.toLowerCase().replace(/[.,]/g, '').split(' ');
+  if (words.some(word => !denialWords.has(word))) return;
+  for (const { role, content } of messages) {
+    const sent: string[] = content?.toLowerCase().match(/[a-z]+/g) ?? [];
+    const compact = sent.join('');
+    if (role === 'user' && words.some(word => word.length >= 4 && compact.includes(word))) return;
+    const phrase = ' ' + sent.join(' ') + ' ';
+    if (words.some((word, i) => i && phrase.includes(' ' + words[i - 1] + ' ' + word + ' '))) return;
+  }
+  return text;
+}
 
 export async function openRouterText(input: Request) {
   const { model, messages, apiKey, signal, onDelta, temperature, maxTokens, top_p, reasoning } = input;
@@ -143,6 +187,7 @@ export async function openRouterText(input: Request) {
     parameters: { stream: !!onDelta, max_tokens: maxTokens, temperature, top_p, reasoning, provider, response_format: responseFormat },
   };
   let envelope: unknown;
+  let upstreamMessage: string | undefined;
   try {
     signal.throwIfAborted();
     const answer = await generateByokText({
@@ -161,6 +206,9 @@ export async function openRouterText(input: Request) {
           diagnostics.phase = 'http';
           diagnostics.bodyKind = kind;
           observe(diagnostics, value);
+          if (input.source === 'shot' && input.showDenial && response.status === 403) {
+            upstreamMessage = shotDenial(object(object(value).error).message, apiKey, messages);
+          }
           return new Error('OpenRouter error');
         },
         envelope(raw, phase) {
@@ -184,7 +232,7 @@ export async function openRouterText(input: Request) {
     else if (cause instanceof Error && cause.name === 'TimeoutError') diagnostics.reason = 'timeout';
     diagnostics.reason ??= cause instanceof SyntaxError
       ? 'invalid' : 'network';
-    return { diagnostics };
+    return { diagnostics, upstreamMessage };
   } finally {
     desktopTextFailure(input.source, diagnostics);
   }

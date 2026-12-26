@@ -13,7 +13,7 @@ export function useRequestCopy() {
 
 export type RequestSnapshot = { data: TextDiagnostics; system: string; user: string };
 
-export function RequestDetails({ data, system, user }: RequestSnapshot) {
+export function RequestDetails({ data, system, user, upstreamMessage }: RequestSnapshot & { upstreamMessage?: string }) {
   const t = useRequestCopy();
   const labels = t.request;
   const panel = useRef<HTMLDetailsElement>(null);
@@ -24,7 +24,8 @@ export function RequestDetails({ data, system, user }: RequestSnapshot) {
   const rows = [
     [labels.at, data.at], [labels.phase, data.phase && labels.phases[data.phase]],
     [labels.body, data.bodyKind && labels.kinds[data.bodyKind]], [labels.ray, data.ray],
-    [labels.message, data.hasMessage == null ? undefined : data.hasMessage ? labels.present : labels.absent],
+    upstreamMessage ? [labels.unverified, upstreamMessage]
+      : [labels.message, data.hasMessage == null ? undefined : data.hasMessage ? labels.present : labels.absent],
     [labels.rawKind, data.rawKind && labels.kinds[data.rawKind]], [labels.providerStatus, data.providerStatus],
     [labels.blockReason, data.blockReason], [labels.guardrail, data.guardrailBlocked && labels.blocked],
     [labels.endpoint, data.endpoint], [labels.requested, data.model], [labels.returned, data.returnedModel],

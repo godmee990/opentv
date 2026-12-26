@@ -1,7 +1,7 @@
 const zh = {
   request: {
     at: '请求时间（UTC）', ray: 'CF-Ray', phase: '错误阶段', body: '响应正文',
-    message: '上游错误消息', present: '有（已隐藏）', absent: '无', rawKind: '服务商错误正文',
+    unverified: '上游消息（未经验证）', message: '上游错误消息', present: '有（已隐藏）', absent: '无', rawKind: '服务商错误正文',
     providerStatus: '服务商状态', blockReason: '拦截原因', guardrail: 'OpenRouter 安全规则', blocked: '已拦截',
     phases: { http: '上游 HTTP 错误', response: '响应内错误', stream: '流内错误' },
     kinds: { json: 'JSON', invalid: 'JSON 不完整或无效', empty: '空', html: 'HTML 页面', text: '纯文本',
@@ -24,7 +24,7 @@ const zh = {
 const en: typeof zh = {
   request: {
     at: 'Request time (UTC)', ray: 'CF-Ray', phase: 'Failure stage', body: 'Response body',
-    message: 'Upstream message', present: 'Present (hidden)', absent: 'Absent', rawKind: 'Provider error body',
+    unverified: 'Upstream message (unverified)', message: 'Upstream message', present: 'Present (hidden)', absent: 'Absent', rawKind: 'Provider error body',
     providerStatus: 'Provider status', blockReason: 'Block reason', guardrail: 'OpenRouter guardrail', blocked: 'Blocked',
     phases: { http: 'Upstream HTTP error', response: 'Response error', stream: 'Stream error' },
     kinds: { json: 'JSON', invalid: 'Invalid or incomplete JSON', empty: 'Empty', html: 'HTML page', text: 'Plain text',

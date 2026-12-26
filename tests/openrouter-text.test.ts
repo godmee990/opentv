@@ -21,7 +21,7 @@ test('ordinary compatible providers keep their headers and error handling', asyn
 const provider = { getAgentProviderApiKey: async () => 'fixture' };
 const prompt = 'Lake';
 test('only opted-in shot details show a safe upstream HTTP 403 message', async t => {
-  const app = draftRoutes(provider, '');
+  const app = draftRoutes({ getAgentProviderApiKey: async () => 'trial' }, '');
   const denial = 'Access requires  additional approval from your organization.';
   let message = denial;
   let status = 403;
@@ -35,7 +35,7 @@ test('only opted-in shot details show a safe upstream HTTP 403 message', async t
   });
   async function send(showDenial?: true) {
     const response = await app.request('/suggest', { method: 'POST',
-      body: JSON.stringify({ prompt: 'Lake sunset, amber lanterns', showDenial }) });
+      body: JSON.stringify({ prompt: 'Lake sunset, amber lanterns, preview', showDenial }) });
     assert.equal(response.headers.get('cache-control'), 'no-store');
     const result = await response.json();
     assert.doesNotMatch(JSON.stringify(result), /Hidden note/);
@@ -49,15 +49,19 @@ test('only opted-in shot details show a safe upstream HTTP 403 message', async t
   assert.equal(result.diagnostics.provider, 'Google');
   assert.equal(result.upstreamMessage, 'Access requires additional approval from your organization.');
   for (const text of [
-    'Bearer abcd', 'Basic Zm9v', 'api key fixture', 'fixture', 'FIxTuRe', 'sk-or-v1-secret', 'Token is secret',
+    'Bearer abcd', 'Basic Zm9v', 'api key fixture', 'fixture', 'FIxTuRe', 'trial', 'TRIAL', 'sk-or-v1-secret', 'Token is secret',
     'password hidden', 'Cookie session', 'secret access', 'access_token=private', 'john@example.org', 'John Smith',
     'https://example.org', 'example.com', '127.0.0.1', 'req-123abc', '123 Main Street', 'project id abc',
-    'amber', 'LANTERNS', 'La ke', 'camera movement', 'prompt text', '"unknown"', '<a>', '[open](link)',
+    'amber', 'LANTERNS', 'preview', 'PREVIEW', 'pre view', 'La ke', 'camera movement', 'prompt text', '"unknown"', '<a>', '[open](link)',
     '{"error":"bad"}', 'error\nAuthorization', '\u202ehidden', 'A'.repeat(300),
   ]) {
     message = 'Access denied for ' + text;
     assert.equal((await send(true)).upstreamMessage, undefined, text);
   }
+  message = 'This request was blocked by a safety filter.';
+  const blocked = await send(true);
+  assert.equal(blocked.diagnostics.reason, 'moderation');
+  assert.equal(blocked.upstreamMessage, message);
   message = 'Provider returned error';
   assert.equal((await send(true)).upstreamMessage, message);
   status = 401;

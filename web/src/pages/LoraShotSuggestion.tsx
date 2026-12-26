@@ -96,7 +96,7 @@ export function LoraShotSuggestion({ prompt, edit }: { prompt: string; edit: (te
     show(undefined);
     setWaiting(true);
     try {
-      const result = await suggestShot({ prompt, model }, controller.signal);
+      const result = await suggestShot({ prompt, model, showDenial: true }, controller.signal);
       if (!controller.signal.aborted) show(result);
     } catch {
       if (!controller.signal.aborted) show({ error: 'network' });
@@ -156,6 +156,7 @@ export function LoraShotSuggestion({ prompt, edit }: { prompt: string; edit: (te
           ? <Button variant="plain" data-testid="undo-shot" onClick={() => edit(source)}>{q.undo}</Button>
           : <Button variant="plain" data-testid="apply-shot" disabled={prompt !== source} onClick={() => edit(answer.suggestion)}>{q.apply}</Button>}
       </section>)}
-    {answer?.diagnostics && <RequestDetails data={answer.diagnostics} system={shotSystem} user={source.trim()} />}
+    {answer?.diagnostics && <RequestDetails data={answer.diagnostics} system={shotSystem} user={source.trim()}
+      upstreamMessage={'error' in answer ? answer.upstreamMessage : undefined} />}
   </>;
 }
