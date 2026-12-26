@@ -1,4 +1,4 @@
-import { activeStack, type LoraSlot } from '../../shared/lora.ts';
+import { activeStack, flFrameCount, type LoraSlot } from '../../shared/lora.ts';
 import { usesRef2vaCompanion, localReferenceRequest } from './local-ref2va.ts';
 import { isIP } from 'node:net';
 import { Agent, buildConnector, Dispatcher1Wrapper, EnvHttpProxyAgent } from 'undici';
@@ -63,7 +63,7 @@ export async function preflightReferences(model: ModelDescriptor, provider: Prov
   context: ResolveModelContext, workflow: boolean, signal?: AbortSignal, config?: string) {
   if (context.referenceReview?.protocol === 'h3-fl2va') {
     const { flReview } = await import('./fl-lora.ts');
-    if (!config || context.mode !== data.mode || context.referenceReview.binding !== (await flReview(config, model, provider, data)).binding) invalid();
+    if (!config || flFrameCount(context.mode) !== flFrameCount(data.mode) || context.referenceReview.binding !== (await flReview(config, model, provider, data)).binding) invalid();
     return;
   }
   const { referenceImages = [], references } = context.videoInputs ?? {};

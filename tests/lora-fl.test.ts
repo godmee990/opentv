@@ -48,6 +48,8 @@ test('reviewed FL2VA applies ordered weights to text and frames and rejects chan
     const referenceReview = await flReview(configPath, descriptor, provider, { loras: stack, mode, seed });
     if (!i) {
       for (const mode of [undefined, '', ' ']) {
+        assert.equal(renderReceiptKey('same', { model, mode, loras: stack, seed }, undefined, referenceReview.binding),
+          renderReceiptKey('same', { model, mode: 'text-to-video', loras: stack, seed }, undefined, referenceReview.binding));
         assert.deepEqual(await flReview(configPath, descriptor, provider, { loras: stack, mode, seed }), referenceReview);
       }
     }

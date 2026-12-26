@@ -2,7 +2,7 @@ import { readFileSync, renameSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { activeStack } from '../../shared/lora.ts';
+import { activeStack, flFrameCount } from '../../shared/lora.ts';
 import type { CanvasDocument, CanvasNodeData } from '../../shared/types.ts';
 import { CanvasRevisionConflictError } from '../projects/store.ts';
 
@@ -96,7 +96,7 @@ export function renderReceiptKey(key: string | undefined, data: Pick<CanvasNodeD
   compare?: number, binding?: string) {
   const stack = activeStack(data.loras);
   if (!key || !stack.length) return key;
-  const destination = data.model === 'local/minimax-h3-fl2va' ? [data.mode, binding] : [];
+  const destination = data.model === 'local/minimax-h3-fl2va' ? [flFrameCount(data.mode), binding] : [];
   return fingerprint(key, JSON.stringify([stack, data.seed, ...destination, ...(compare ? [compare] : [])]));
 }
 
