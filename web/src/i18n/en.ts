@@ -12,9 +12,11 @@ import { enExportTask } from './export-task.ts';
 import { enStageActors, enStageRecording } from './stage3d.ts';
 import { openskydiveEn, voiceCompanionEn, voiceLauncherEn } from './openskydive.ts';
 import { BRAND } from '../../../shared/brand.ts';
+import { routerEn } from './openrouter.ts';
 import { loraEn } from './lora.ts';
 import { labEn } from './model-lab.ts';
 export const en = {
+  openRouter: routerEn,
   lora: loraEn,
   modelLab: labEn,
   videoUpscale: {

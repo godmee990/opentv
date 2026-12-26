@@ -11,6 +11,7 @@ async function fixture(context: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'opentv-provider-draft-'));
   const configPath = join(root, 'config.json');
   const config = JSON.stringify({ providers: [
+    { id: 'openrouter', kind: 'openai-compatible', enabled: true, apiKey: 'saved', baseUrl: 'https://openrouter.ai/api/v1' },
     { id: 'fal', kind: 'fal', name: 'fal.ai', enabled: true, baseUrl: 'https://queue.fal.run' },
     { id: 'relay', kind: 'openai-compatible', enabled: true, apiKey: 'saved', baseUrl: 'https://saved.invalid' },
   ] });
@@ -44,6 +45,27 @@ async function fixture(context: TestContext) {
     projectStore: server.store, executor: server.executor,
   };
 }
+
+test('OpenRouter checks authentication separately from the public catalog', async context => {
+  const { probe } = await fixture(context);
+  const base = 'https://openrouter.ai/api/v1';
+  const calls: string[] = [];
+  context.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    calls.push(url);
+    if (url.endsWith('/models')) return Response.json({ data: [{ id: 'demo/text' }] });
+    assert.equal(init.redirect, 'error');
+    const auth = new Headers(init.headers).get('authorization');
+    if (auth === 'Bearer draft:secret') return Response.json({ data: { label: 'private' } });
+    return Response.json({ error: { message: 'User not found.' } }, { status: 401 });
+  });
+  const failed = await probe('openrouter');
+  assert.equal(failed.ok, false);
+  assert.equal(failed.openRouterStatus, 'rejected');
+  assert.equal((await probe('openrouter', { apiKey: 'draft:secret' })).openRouterStatus, 'connected');
+  assert.equal((await probe('openrouter', { catalogOnly: true })).ok, true);
+  assert.equal((await probe('openrouter', { baseUrl: 'https://example.invalid', apiKey: 'draft:secret' })).ok, false);
+  assert.deepEqual(calls, [base + '/key', base + '/key', base + '/models', base + '/videos/models']);
+});
 
 test('OPEND-7289 tests and syncs the current fal key without saving or sharing the draft catalog', async context => {
   const { probe } = await fixture(context);

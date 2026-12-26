@@ -5,7 +5,8 @@ import { digest, draftModel, suggestionModel, suggestionModelId, type LoraDraftR
 import { currentSource } from './lora-library.ts';
 import { cardDescription } from './lora-source.ts';
 import { openRouterTextModels, openRouterUrl } from './model-lab.ts';
-import { compatibleFetch } from './providers/compatible.ts';
+import { checkOpenRouter, openRouterFailure } from './providers/openrouter.ts';
+import { compatibleFetch, compatHeaders } from './providers/compatible.ts';
 import type { ProviderService } from './providers/store.ts';
 import { readBoundedResponse } from './projects/prism-templates.ts';
 
@@ -102,18 +103,6 @@ async function generate(root: string, input: z.infer<typeof request>, key: strin
   return { draft: { ...result, tags: tags.join(', '), example: [...triggers, example].join(', ') } };
 }
 
-function shotFailure(status: number) {
-  switch (status) {
-    case 401: return 'unauthorized';
-    case 402: return 'credits';
-    case 403: return 'forbidden';
-    case 429: return 'rate';
-    case 408:
-    case 504: return 'timeout';
-    default: return 'network';
-  }
-}
-
 export function draftRoutes(providers: Pick<ProviderService, 'getAgentProviderApiKey'>, root: string) {
   const app = new Hono();
   const active = new Set<string>();
@@ -137,22 +126,7 @@ export function draftRoutes(providers: Pick<ProviderService, 'getAgentProviderAp
     }
     const credential = await shotKey();
     if (!credential.key) return c.json({ error: credential.error }, 409);
-    const { key } = credential;
-    const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(8000)]);
-    try {
-      const response = await compatibleFetch(openRouterUrl + '/key', {
-        method: 'GET', redirect: 'error', signal, headers: { Authorization: 'Bearer ' + key },
-      });
-      if (!response.ok) {
-        await response.body?.cancel();
-        return c.json({ status: shotFailure(response.status) });
-      }
-      const bytes = await readBoundedResponse(response, 16 * 1024);
-      z.object({ data: z.object({}) }).parse(JSON.parse(bytes.toString()));
-      return c.json({ status: 'connected' });
-    } catch {
-      return c.json({ status: signal.aborted ? 'timeout' : 'network' });
-    }
+    return c.json({ status: await checkOpenRouter(credential.key, c.req.raw.signal) });
   });
   app.post('/suggest', bodyLimit({ maxSize: 64 * 1024 }), async c => {
     c.header('Cache-Control', 'no-store');
@@ -179,7 +153,7 @@ export function draftRoutes(providers: Pick<ProviderService, 'getAgentProviderAp
       signal.throwIfAborted();
       const response = await compatibleFetch(openRouterUrl + '/chat/completions', {
         method: 'POST', redirect: 'error', signal,
-        headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+        headers: compatHeaders(key, { 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           model: selected.id, max_tokens: 1400, provider: { allow_fallbacks: false },
           messages: [
@@ -195,7 +169,7 @@ export function draftRoutes(providers: Pick<ProviderService, 'getAgentProviderAp
       });
       if (!response.ok) {
         await response.body?.cancel();
-        const error = shotFailure(response.status);
+        const error = openRouterFailure(response.status);
         const status = error === 'rate' ? 429 : error === 'timeout' ? 504 : error === 'network' ? 502 : 409;
         return c.json({ error }, status);
       }

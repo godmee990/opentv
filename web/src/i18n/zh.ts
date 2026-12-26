@@ -12,9 +12,11 @@ import { zhExportTask } from './export-task.ts';
 import { zhStageActors, zhStageRecording } from './stage3d.ts';
 import { openskydiveZh, voiceCompanionZh, voiceLauncherZh } from './openskydive.ts';
 import { BRAND } from '../../../shared/brand.ts';
+import { routerZh } from './openrouter.ts';
 import { loraZh } from './lora.ts';
 import { labZh } from './model-lab.ts';
 export const zh = {
+  openRouter: routerZh,
   lora: loraZh,
   modelLab: labZh,
   videoUpscale: {

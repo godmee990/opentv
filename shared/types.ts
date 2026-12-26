@@ -623,14 +623,13 @@ export interface ProviderTestInput extends Pick<ProviderConfig, 'apiKey' | 'base
 }
 
 export type ProviderConnectionErrorCode =
-  | 'connection_refused'
-  | 'dns_not_found'
-  | 'timeout'
-  | 'tls_error'
-  | 'invalid_url'
-  | 'network_unreachable';
+  | 'connection_refused' | 'dns_not_found' | 'timeout' | 'tls_error' | 'invalid_url' | 'network_unreachable';
+
+export type OpenRouterStatus = 'connected' | 'unauthorized' | 'credits' | 'forbidden' | 'rate' | 'timeout' | 'network'
+  | 'missingCredential' | 'wrongProvider' | 'malformed' | 'rejected' | 'expired' | 'bearerPrefix' | 'quoted' | 'placeholder';
 
 export interface ProviderTestResult {
+  openRouterStatus?: OpenRouterStatus;
   ok: boolean;
   message: string;
   errorCode?: ProviderConnectionErrorCode;

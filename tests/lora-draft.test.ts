@@ -92,6 +92,31 @@ test('explicit connection check sends only a fixed authenticated GET and returns
   }
 });
 
+test('connection checks report only recognized reasons for a 401', async t => {
+  let message = '';
+  const { app } = await setup(t, () => Response.json({ error: { message } }, { status: 401 }));
+  for (const [text, status] of [
+    ['No API key in the Authorization header', 'missingCredential'],
+    ['Missing Authentication header', 'malformed'],
+    ['Invalid API key: this is not an OpenRouter API key', 'wrongProvider'],
+    ['API key expired', 'expired'], ['User not found.', 'rejected'], ['Invalid API key', 'rejected'],
+    ['Invalid API key: private', 'unauthorized'], ['private'.repeat(3000), 'unauthorized'],
+  ]) {
+    message = text;
+    const res = await app.request('/draft/suggest/check', { method: 'POST', body: '{}' });
+    assert.deepEqual(await res.json(), { status });
+  }
+});
+
+for (const [key, status] of [['Bearer fixture', 'bearerPrefix'], ['"fixture"', 'quoted'], ['undefined', 'placeholder']]) {
+  test('connection checks keep ' + status + ' local', async t => {
+    const { app, calls } = await setup(t, answer, key);
+    const res = await app.request('/draft/suggest/check', { method: 'POST', body: '{}' });
+    assert.deepEqual(await res.json(), { status });
+    assert.equal(calls.length, 0);
+  });
+}
+
 test('connection checks discard malformed and oversized key responses', async t => {
   const replies = [new Response('<html>private'), Response.json({ data: null }), Response.json({ data: { label: 'x'.repeat(17000) } })];
   const { app } = await setup(t, () => replies.shift()!);

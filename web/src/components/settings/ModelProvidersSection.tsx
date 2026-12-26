@@ -330,16 +330,15 @@ export function ModelProvidersSection() {
         formatProviderTestFailureMessage(response, { providerKind: kind, baseUrl: endpoint, isZh });
       setFeedback({
         id, ok: response.ok, models: kind === 'atlascloud' && !preview ? undefined : response.models, preview,
-        message: response.ok ? (action === 'sync' ? synced : connected) + count + previewHint : failureMessage,
+        message: response.openRouterStatus ? t.openRouter[response.openRouterStatus]
+          : response.ok ? (action === 'sync' ? synced : connected) + count + previewHint : failureMessage,
       });
     } catch (error) {
       if (requestId.current === current) {
         setFeedback({
-          id,
-          ok: false,
+          id, ok: false,
           message: formatLocalApiError(
-            error,
-            isZh,
+            error, isZh,
             isZh ? `连接测试失败，请确认本地 ${BRAND.displayName} 服务正在运行后重试。` : 'Connection test failed.',
           ),
         });

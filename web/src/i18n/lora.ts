@@ -1,11 +1,9 @@
+import { routerZh, routerEn } from './openrouter.ts';
 declare const __OPENTV_MOUNTED__: boolean;
 const mounted = typeof __OPENTV_MOUNTED__ !== 'undefined' && __OPENTV_MOUNTED__;
 const zh = {
   test: {
-    check: '检查连接', checking: '正在检查连接…', connected: 'OpenRouter 密钥验证通过。尚未验证所选模型的访问权限。',
-    unauthorized: 'OpenRouter 认证失败（401）。请在设置中更新 OpenRouter 密钥。',
-    forbidden: 'OpenRouter 拒绝访问（403）。请核对账户权限和访问限制。',
-    credits: 'OpenRouter 额度不足（402）。请核对余额和密钥限额。',
+    check: '检查连接', checking: '正在检查连接…', ...routerZh,
     model: '选择分镜模型', unsupported: '指定模型不可用，提示词未发送。请重新选择分镜模型。', suggest: '生成分镜建议', suggesting: '正在生成建议…', apply: '采用建议', undo: '还原原文',
     suggestionCost: '仅点击时发送当前提示词，可能计费。不会发送图片。', invalid: '建议不完整或引用有变化，请重试。', pending: '正在处理上一次建议，请稍后再试。',
     shared: '男主和女主图片分别自动保存在本机，所有 LoRA 试片共用。替换或移除不影响历史试片。',
@@ -57,10 +55,7 @@ const zh = {
 };
 const en: typeof zh = {
   test: {
-    check: 'Check connection', checking: 'Checking connection…', connected: 'OpenRouter accepted the key. Access to the selected model remains unverified.',
-    unauthorized: 'OpenRouter authentication failed (401). Update your OpenRouter key in Settings.',
-    forbidden: 'OpenRouter denied access (403). Check account permissions and access restrictions.',
-    credits: 'Insufficient OpenRouter credits (402). Check your balance and key limit.',
+    check: 'Check connection', checking: 'Checking connection…', ...routerEn,
     model: 'Choose shot model', unsupported: 'Requested model unavailable. Your prompt was not sent. Choose another shot model.', suggest: 'Suggest shot', suggesting: 'Generating suggestion…', apply: 'Use suggestion', undo: 'Restore original',
     suggestionCost: 'Only your prompt is sent on click. Charges may apply. Images stay local.', invalid: 'Incomplete suggestion or changed references. Try again.', pending: 'Another suggestion is pending. Try again shortly.',
     shared: 'Each lead is saved locally for all LoRA tests. Replacing or removing an image leaves previous tests unchanged.',

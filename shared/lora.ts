@@ -136,7 +136,7 @@ export function suggestionModelId(id: string) {
   return fixedTextModel(id) && id !== 'google/gemini-3.5-flash-preview';
 }
 type RouterError = 'unauthorized' | 'forbidden' | 'credits';
-export type ShotConnection = 'connected' | RouterError | 'configure' | 'rate' | 'timeout' | 'network';
+export type ShotConnection = import('./types.ts').OpenRouterStatus | 'configure';
 export type LoraSuggestion = { suggestion: string; model: string; cost?: number } | { error: LoraDraftError | RouterError };
 
 export const leadRoles = ['male', 'female'] as const;

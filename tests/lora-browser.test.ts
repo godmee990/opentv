@@ -477,7 +477,7 @@ test('quick tests review lead order, submit once, play back and remove history w
     }
     if (String(target) === 'https://openrouter.ai/api/v1/key') {
       checks++;
-      return checks === 1 ? new Response(null, { status: 401 }) : Response.json({ data: { label: 'private' } });
+      return checks === 1 ? Response.json({ error: { message: 'User not found.' } }, { status: 401 }) : Response.json({ data: { label: 'private' } });
     }
     if (String(target) !== 'https://openrouter.ai/api/v1/chat/completions') return original(target, init);
     sent.push(JSON.parse(String(init.body)));
@@ -553,7 +553,7 @@ test('quick tests review lead order, submit once, play back and remove history w
     await page.waitForFunction(value => document.querySelector('.lr-test [role=alert]')?.textContent?.includes(value), {}, code);
     assert.equal(checks, i);
     await page.click('[data-testid=check-shot]');
-    await page.waitForFunction(value => document.querySelector('.lr-test [role=status]')?.textContent?.includes(value), {}, i ? '尚未验证' : '401');
+    await page.waitForFunction(value => document.querySelector('.lr-test [role=status]')?.textContent?.includes(value), {}, i ? '尚未验证' : '未识别');
     assert.equal(checks, i + 1);
     assert.equal(sent.length, i + 1);
     assert.equal(await page.$eval('.lr-test textarea', el => el.value), initial);

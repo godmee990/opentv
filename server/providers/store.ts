@@ -112,6 +112,7 @@ import {
   listCompatibleModels,
   testCompatibleConnection,
 } from './compatible.ts';
+import { testOpenRouter, openRouterUrl } from './openrouter.ts';
 import { MissingProviderCredentialsError, ModelUnavailableError } from './errors.ts';
 import type { FrameReviewRequest } from '../remake/keyframe-review.ts';
 import { READER } from '../remake/episode-video.ts';
@@ -603,11 +604,9 @@ function buildDefaultProviders(): ProviderConfig[] {
       updatedAt: now,
     },
     {
-      id: 'openrouter',
-      kind: 'openai-compatible',
-      name: 'OpenRouter',
+      id: 'openrouter', kind: 'openai-compatible', name: 'OpenRouter',
       enabled: Boolean(openRouterKey),
-      baseUrl: 'https://openrouter.ai/api/v1',
+      baseUrl: openRouterUrl,
       ...(openRouterKey ? { apiKey: openRouterKey } : {}),
       notes: 'Unified OpenAI-compatible gateway for Claude, GPT, Gemini, and DeepSeek.',
       updatedAt: environmentProviderRevision,
@@ -1309,6 +1308,7 @@ export class ProviderService {
       } else if (provider.kind === 'openai-compatible') {
         if (!baseUrl) return { ok: false, message: 'Base URL is required.' };
         const customModels = !changed || sameCompatibleGateway(provider.baseUrl, baseUrl) ? provider.customModels : undefined;
+        if (id === 'openrouter' && !input.catalogOnly) return testOpenRouter(baseUrl, apiKey);
         if (!input.catalogOnly) return testCompatibleConnection({ providerId: id, baseUrl, apiKey, customModels });
         let failed = false;
         models = await listCompatibleModels({
