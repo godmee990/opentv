@@ -45,6 +45,27 @@ async function fixture(t: TestContext) {
   return { store, service, ids, node, current, models, project, adapter, executor };
 }
 
+test('H3 confirmation expires when the reviewed roles or image order change', async t => {
+  const { store, service, ids, models, node, current, project } = await fixture(t);
+  const image = await store.saveAssetBuffer(ids[0], { filename: 'second.png', kind: 'image', buffer: makeValidPng(1, 2, 3) });
+  const connected = 'node:' + current.nodes[0].id;
+  const uploaded = 'asset:' + image.id;
+  const review = async () => reviewRun(store, ...ids, { nodeIds: [node.id] }, (await store.getCanvas(...ids)).revision!,
+    models, () => true, service);
+  await store.updateNode(...ids, node.id, { data: { inputAssets: [{ ...image, role: 'reference' }],
+    h3ImageOrder: [uploaded, connected], prompt: '@[hero.png] and @[second.png]' } });
+  const first = await review();
+  assert.equal(first.rows[0].h3?.prompt, '<Picture 2> and <Picture 1>');
+  await store.updateNode(...ids, node.id, { data: { h3ImageOrder: [connected, uploaded],
+    h3ReferenceRoles: { [connected]: 'character', [uploaded]: 'character' } } });
+  const second = await review();
+  assert.ok(second.rows[0].h3?.prompt.endsWith('<Picture 1> and <Picture 2>'));
+  const latest = await store.getCanvas(...ids);
+  assert.throws(() => confirmRun(second, { signature: first.signature, selections: {} }, latest, models, project));
+  await store.updateNode(...ids, node.id, { data: { videoTreatment: 'auto' } });
+  assert.equal((await review()).rows[0].h3?.pending, true);
+});
+
 test('H3 review binds linked images and the configured companion destination', async t => {
   const { store, service, ids, node, current, models, project, adapter, executor } = await fixture(t);
   const review = await reviewRun(store, ...ids, { nodeIds: [node.id] }, current.revision!, models, () => true, service);
@@ -224,6 +245,9 @@ test('storyboard inherits all three media kinds and invalidates approval on an e
   const canvas = await store.getCanvas(...ids);
   const review = () => reviewRun(store, ...ids, { nodeIds: [node.id] }, canvas.revision!, models, () => true, service);
   const first = await review();
+  assert.deepEqual(first.rows[0].h3?.inputs.map(i => [i.tag, i.soundtrack]), [
+    ['<Picture 1>', undefined], ['<Video 1>', '<Audio 1>'], ['<Audio 2>', undefined],
+  ]);
   const ref = first.rows[0].references!;
   assert.deepEqual([ref.images, ref.videos, ref.audio], [1, 1, 1]);
   await service.upsertProvider({ ...provider, baseUrl: 'https://changed.test' });

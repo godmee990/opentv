@@ -7,13 +7,19 @@ interface OpeningInput {
   role: 'scene' | 'character';
 }
 
-function imageRole(asset: AssetRef, source: CanvasNode) {
+export type H3Role = 'reference' | 'scene' | 'character' | 'motion';
+
+export function h3Role(node: CanvasNode, asset: AssetRef, source?: CanvasNode): H3Role {
+  const key = source ? 'node:' + source.id : 'asset:' + asset.id;
+  const role = node.data.h3ReferenceRoles?.[key];
+  if (role === 'character' || role === 'scene' || role === 'motion' || role === 'reference') return role;
   for (const role of [asset.role, asset.category]) {
     if (role === 'scene' || role === 'character') return role;
   }
-  const label = source.data.label?.trim() ?? '';
+  const label = source?.data.label?.trim() ?? '';
   if (/^(?:\u5206\u955c|shot|storyboard)\s*#?\d+/i.test(label)) return 'scene';
   if (/^(?:\u89d2\u8272\u53c2\u8003|character reference\b)/i.test(label)) return 'character';
+  return 'reference';
 }
 
 type Graph = Pick<CanvasDocument, 'nodes' | 'edges' | 'consistencyLock'>;
@@ -22,6 +28,7 @@ export function h3Opening(canvas: Graph | undefined | null, node: CanvasNode) {
   const data = node.data;
   if (!canvas || node.type !== 'video' || data.providerId !== 'local-minimax-h3' ||
       (data.model !== 'local/minimax-h3-ref2va' && !(data.h3ShotOnly === true && data.model === 'local/minimax-h3-fl2va')) ||
+      (!data.h3ShotOnly && canvas.edges.some(e => e.target === node.id && data.h3ReferenceRoles?.['node:' + e.source])) ||
       data.inputAssets?.length || data.referenceLinks?.length || canvas.consistencyLock?.locked ||
       canvas.nodes.some(n => n.data.scriptShots?.some(s => s.videoNodeId === node.id)) ||
       /(?:picture|image|ref(?:erence)?|\u56fe)\s*#?\d+/i.test(data.prompt ?? '')) return;
@@ -34,8 +41,8 @@ export function h3Opening(canvas: Graph | undefined | null, node: CanvasNode) {
     const assets = source.data.outputAssets?.length ? source.data.outputAssets : source.data.inputAssets;
     if (assets?.length !== 1 || assets[0].kind !== 'image') return;
     const asset = assets[0];
-    const role = imageRole(asset, source);
-    if (!role || !asset.relativePath || paths.has(asset.relativePath)) return;
+    const role = h3Role(node, asset, source);
+    if ((role !== 'scene' && role !== 'character') || !asset.relativePath || paths.has(asset.relativePath)) return;
     paths.add(asset.relativePath);
     inputs.push({ edge, source, asset, role });
   }
@@ -55,6 +62,7 @@ export function h3Opening(canvas: Graph | undefined | null, node: CanvasNode) {
 
 declare module './types.ts' {
   interface CanvasNodeData {
+    h3ReferenceRoles?: Record<string, H3Role>;
     h3ImageOrder?: string[];
   }
 }

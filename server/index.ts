@@ -28,7 +28,7 @@ import { rendererPolicy } from './renderer-policy.ts';
 import { getRequestListener } from '@hono/node-server';
 import { createServer as createHttpServer, type Server } from 'node:http';
 import { httpShutdown } from './http-shutdown.ts';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
 import { readFile, rm, stat } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
@@ -85,7 +85,7 @@ import {
   inspectLocalAgent,
   saveCustomAgent,
 } from './agents/discovery.ts';
-import { confirmRun, reviewRun } from './workflows/run-review.ts';
+import { confirmRun, reviewRun, comparisonReview } from './workflows/run-review.ts';
 import type { RunConfirmation } from '../shared/run-review.ts';
 import { type ExpectedVideoSpecs, parseWorkflowScope } from '../shared/workflow-scope.ts';
 import { validFirstTurn, type CreateSessionInput, type UpdateAgentSessionPatch } from '../shared/agent-session-utils.ts';
@@ -1565,7 +1565,7 @@ export async function createServer(
       throw new NodeValidationError('模型列表加载失败，请重新检查。 Refresh the model list and try again.');
     }
     const review = await reviewRun(store, projectId, canvasId, scope, revision, models, id => canReadProject(c, id), providers);
-    return { review: compare === undefined ? review : { ...review, signature: createHash('sha256').update(JSON.stringify([review.signature, 'A/B', compare])).digest('hex') }, models };
+    return { review: comparisonReview(review, compare), models };
   }
 
   async function checkedSelection(c: Context, projectId: string, canvasId: string, scope: ReturnType<typeof parseWorkflowScope>,

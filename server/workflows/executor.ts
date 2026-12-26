@@ -1,5 +1,7 @@
+import { submissionPrompt } from './submission-prompt.ts';
+import { h3Submission, type InputMeta } from './h3-submission.ts';
 import { getOrderedIncomingEntries } from '../../shared/media-refs.ts';
-import { h3Opening, referenceImagesInOrder } from '../../shared/h3-opening.ts';
+import { referenceImagesInOrder } from '../../shared/h3-opening.ts';
 import { h3Video, routeVideos } from '../../shared/h3-routing.ts';
 import { sameLayoutContent } from '../projects/layout.ts';
 import { activeCharge, withChargeNode } from '../agents/charge.ts';
@@ -51,7 +53,6 @@ export type { GeneratedMediaOutput, NodeModelValidationContext } from './executi
 import { atlasUpscalerId } from '../../shared/atlas-upscaler.ts';
 import { getDefaultNodeDimensions, markDownstreamStale } from '../../shared/canvas-graph.ts';
 import { canonicalizeVideoMode } from '../../shared/model-capabilities.ts';
-import { getAllSelectedPresetIds, hasDelimitedPresetSnippet } from '../../shared/node-presets.ts';
 import { computeEstimatedCostUsd } from '../../shared/model-presets.ts';
 import { applyImageScenarioToPrompt } from '../../shared/image-scenarios.ts';
 import {
@@ -1029,16 +1030,6 @@ export class WorkflowExecutor {
     return { canvas: updatedCanvas, staleIds };
   }
 
-  private async resolvePresetSnippets(node: CanvasNode): Promise<string[]> {
-    const ids = getAllSelectedPresetIds(node.data.presets);
-    if (ids.length === 0) return [];
-    const materials = await this.store.listMaterials();
-    const byId = new Map<string, MaterialPreset>(materials.map((m) => [m.id, m]));
-    return ids
-      .map((id) => byId.get(id)?.promptSnippet)
-      .filter((s): s is string => Boolean(s));
-  }
-
   private async resolveConsistencyContext(
     project: ProjectMetadata,
     canvas: CanvasDocument,
@@ -1048,12 +1039,12 @@ export class WorkflowExecutor {
   ): Promise<{
     promptSnippets: string[];
     refImagePaths: string[];
-    pathMeta: Map<string, { label: string; relativePath: string }>;
+    pathMeta: Map<string, InputMeta>;
     missingRef?: boolean;
     missingMediaItems: MediaInputCheckItem[];
   }> {
     const lock = canvas.consistencyLock;
-    const pathMeta = new Map<string, { label: string; relativePath: string }>();
+    const pathMeta = new Map<string, InputMeta>();
     if (!lock?.locked || (node.type !== 'image' && node.type !== 'video')) {
       return { promptSnippets: [], refImagePaths: [], pathMeta, missingMediaItems: [] };
     }
@@ -1176,7 +1167,7 @@ export class WorkflowExecutor {
       startSec?: number;
       volume?: number;
     }>;
-    pathMeta: Map<string, { label: string; relativePath: string }>;
+    pathMeta: Map<string, InputMeta>;
     missingDirectImages: MediaInputCheckItem[];
     missingConsistencyImages: MediaInputCheckItem[];
     missingVideos: MediaInputCheckItem[];
@@ -1342,10 +1333,11 @@ export class WorkflowExecutor {
       if (ownRef.kind === 'audio') audioAssets.push({ ref: ownRef, node });
     }
 
-    const pathMeta = new Map<string, { label: string; relativePath: string }>();
-    const rememberMeta = (abs: string, ref: AssetRef) => {
+    const pathMeta = new Map<string, InputMeta>();
+    const rememberMeta = (abs: string, ref: AssetRef, source?: CanvasNode) => {
       if (!pathMeta.has(abs)) {
         pathMeta.set(abs, {
+          asset: ref, source: source === node ? undefined : source,
           label: ref.name?.trim() || path.basename(ref.relativePath || abs),
           relativePath: ref.relativePath || path.basename(abs),
         });
@@ -1370,7 +1362,7 @@ export class WorkflowExecutor {
           });
           continue;
         }
-        rememberMeta(abs, entry.ref);
+        rememberMeta(abs, entry.ref, incomingEntries[entry.orderIdx]?.source);
         resolvedImages.push({
           path: abs,
           ref: entry.ref,
@@ -1417,7 +1409,7 @@ export class WorkflowExecutor {
           });
           continue;
         }
-        rememberMeta(abs, entry.ref);
+        rememberMeta(abs, entry.ref, entry.node);
         const clipDuration = storyboardPlan(canvas, entry.node)?.durationSec ?? refDuration(canvas.nodes, entry.node) ?? entry.ref.durationSec ?? entry.node.data.durationSec;
         videoClipPaths.push({
           nodeId: entry.node.id,
@@ -1518,7 +1510,7 @@ export class WorkflowExecutor {
           });
           continue;
         }
-        rememberMeta(abs, entry.ref);
+        rememberMeta(abs, entry.ref, entry.node);
         const audioMode = normalizeAudioMode(
           entry.node.data.mode,
           entry.node.data.audioTrackKind,
@@ -1803,9 +1795,7 @@ export class WorkflowExecutor {
       project, canvas, effectiveNode, plannedUpstreamNodeIds, canAccessProject, signal, implicit,
     );
     const plan = storyboardPlan(canvas, effectiveNode);
-    const extra = await this.composePrompt(effectiveNode, upstream.promptParts);
-    const combinedPrompt = plan ? storyboardDirections(plan.segments[0], plan.manifest,
-      !effectiveNode.data.generateAudio, plan.mode === 'bound' && effectiveNode.data.storyboardMode !== 'independent' ? '' : extra) : (h3Opening(canvas, effectiveNode)?.prefix ?? '') + extra;
+    const { prompt: combinedPrompt } = await submissionPrompt(this.store, canvas, effectiveNode, upstream);
     const hasDirectOrMissingImage = upstream.directImagePaths.length > 0 || upstream.missingDirectImages.length > 0;
     const hasDirectOrMissingVideo = upstream.videoClipPaths.length > 0 || upstream.missingVideos.length > 0;
     const videoMode = effectiveNode.type === 'video'
@@ -1857,26 +1847,21 @@ export class WorkflowExecutor {
     return { upstream, combinedPrompt, videoMode, firstFramePath, lastFramePath, context };
   }
 
-  private async composePrompt(
-    node: CanvasNode,
-    upstreamPromptParts: string[],
-  ): Promise<string> {
-    // Visual style/palette/composition/camera presets must never pollute audio dialogue/SFX prompts.
-    const presetSnippets =
-      node.type === 'audio' ? [] : await this.resolvePresetSnippets(node);
-    const existingBlocks = [node.data.prompt?.trim(), ...upstreamPromptParts].filter(
-      (p): p is string => Boolean(p && p.length > 0),
-    );
-    const missingPresetSnippets = presetSnippets.filter((snippet, index) => {
-      const trimmed = snippet.trim();
-      if (!trimmed) return false;
-      const protectedSnippets = presetSnippets
-        .filter((_, otherIndex) => otherIndex !== index)
-        .map((other) => other.trim())
-        .filter(Boolean);
-      return !existingBlocks.some((block) => hasDelimitedPresetSnippet(block, trimmed, protectedSnippets));
-    });
-    return [...existingBlocks, ...missingPresetSnippets].join('\n\n');
+  async previewH3(project: ProjectMetadata, canvas: CanvasDocument, node: CanvasNode, planned: Set<string>, access: ProjectAccess) {
+    const stack = activeStack(node.data.loras);
+    const loras = stack.map(({ name, strength }) => ({ name, strength }));
+    if (canvas.edges.some(e => e.target === node.id && planned.has(e.source))) {
+      return { inputs: [], prompt: '', pending: true, loras };
+    }
+    const upstream = await this.collectUpstreamInputs(project, canvas, node, planned, access);
+    const submission = await submissionPrompt(this.store, canvas, node, upstream);
+    const plan = storyboardPlan(canvas, node);
+    const treatment = shotTreatment(canvas, node, plan, resolveTreatment(canvas, node).treatment);
+    const base = loraPrompt(submission.prompt, stack);
+    const prompt = treatment === 'auto' ? base : await videoGenerationPrompt(this.providers, base, 'reference-to-video',
+      { ...node, data: { ...node.data, videoTreatment: treatment } }, canvas.nodes, upstream.referenceImagePaths.length);
+    return { inputs: submission.inputs.map(({ aliases: _aliases, ...input }) => input), prompt, loras,
+      pending: treatment === 'auto' || !submission.inputs.length || (plan?.segments.length ?? 1) > 1 };
   }
 
   private async saveVideoOutputs(
@@ -2729,8 +2714,13 @@ export class WorkflowExecutor {
           const armStart = Date.now();
           const orderId = batchIdx === batchCount - 1 ? jobId : `${jobId}-b${batchIdx}`;
           const part = parts?.[batchIdx];
-          const partPrompt = part && batchIdx ? storyboardDirections(part, plan!.manifest,
-            !effectiveNode.data.generateAudio, effectiveNode.data.prompt) + videoPrompt.slice(combinedPrompt.length) : videoPrompt;
+          let partPrompt = videoPrompt;
+          if (part && batchIdx) {
+            const text = storyboardDirections(part, plan!.manifest, !effectiveNode.data.generateAudio, effectiveNode.data.prompt);
+            const compiled = plan!.local && requestedModel === 'local/minimax-h3-ref2va'
+              ? h3Submission(canvas, effectiveNode, text, upstream, true, plan!.soundtracks).prompt : text;
+            partPrompt = compiled + videoPrompt.slice(combinedPrompt.length);
+          }
           const res = await this.providers.generateVideo({
             beforeDispatch: async (submission, spec) => {
               if (lora && reviewInputs) {

@@ -46,6 +46,8 @@ export async function captureRunInputs(store: ProjectStore, project: ProjectMeta
   if (opening) inputs.h3Opening = [opening.prefix, ...opening.entries.map(i => [i.source.id, i.asset.id, i.role])];
   const incoming = canvas.edges.filter(edge => edge.target === node.id).map(edge => {
     const source = canvas.nodes.find(n => n.id === edge.source);
+    if (node.data.model === 'local/minimax-h3-ref2va') return [edge, source?.data.label, source?.position,
+      source?.data.activeTakeIndex, source?.data.outputText, source?.data.outputAssets, source?.data.inputAssets, source?.data.prompt];
     return [edge, source?.data.activeTakeIndex, source?.data.outputText, source?.data.outputAssets, source?.data.prompt];
   });
   canvas = await localizeTemplateInputs(store, project, canvas, node, plannedUpstreamNodeIds, canAccessProject, undefined, model);
@@ -232,6 +234,11 @@ export async function reviewRun(store: ProjectStore, projectId: string, canvasId
       rows[i].references = referenceReview(model, { ...provider, apiKey: key }, images, {
         videos, audio, links: node.data.referenceLinks ?? [],
       }, node.data);
+      if (h3) {
+        const { WorkflowExecutor } = await import('./executor.ts');
+        const { createWorkflowProviderAdapter } = await import('../providers/store.ts');
+        rows[i].h3 = await new WorkflowExecutor(store, createWorkflowProviderAdapter(providers)).previewH3(project, local, node, planned, canAccessProject);
+      }
     } else if (rows[i].state === 'confirm' && node.type === 'video') {
       const local = await localizeTemplateInputs(store, project, canvas, node, planned, canAccessProject);
       const refs = collectConsumedNodeMediaRefs(local, node, { entities: project.entities, plannedUpstreamNodeIds: planned });
@@ -268,6 +275,12 @@ export async function reviewRun(store: ProjectStore, projectId: string, canvasId
       model && models.includes(model), alternatives]);
   }
   return { rows, signature: digest([canvas.id, agent ? computeStructuralCanvasRevision(canvas) : revision, scope, rows, inputs]) };
+}
+
+export function comparisonReview(review: RunReview, compare: unknown): RunReview {
+  if (compare === undefined) return review;
+  const rows = review.rows.map(row => row.h3 ? { ...row, h3: { ...row.h3, comparison: true } } : row);
+  return { rows, signature: digest([review.signature, 'A/B', compare]) };
 }
 
 export function confirmRun(review: RunReview, confirmation: RunConfirmation, canvas: CanvasDocument,

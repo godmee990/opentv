@@ -40,7 +40,7 @@ export function h3Video(canvas: CanvasDocument, node: CanvasNode): CanvasNode {
   const port = (key: string) => incoming.some(({ edge }) => edge.targetHandle === key);
   const first = port('first_frame') || assets.some(a => a.role === 'first_frame');
   const last = port('last_frame') || assets.some(a => a.role === 'end_frame');
-  const refs = assets.some(a => a.role === 'reference' || a.kind === 'video' || a.kind === 'audio') ||
+  const refs = assets.some(a => a.role === 'reference' || a.role === 'character' || a.role === 'scene' || a.kind === 'video' || a.kind === 'audio') ||
     incoming.some(({ edge, source }) => edge.targetHandle?.startsWith('ref_') ||
       ['video', 'audio', 'editor'].includes(source?.type ?? '')) || !!data.referenceLinks?.length;
   const images = incoming.filter(({ source, edge }) => ['image', 'stage3d'].includes(source?.type ?? '') &&

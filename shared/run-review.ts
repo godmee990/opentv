@@ -21,6 +21,14 @@ export interface RunRow {
   upscale?: UpscaleReview;
   videoUpscale?: VideoUpscaleReview;
   references?: ReferenceReview;
+  h3?: {
+    inputs: { tag: string; soundtrack?: string; name: string; role: import('./h3-opening.ts').H3Role | 'audio';
+      assetId?: string; sourceId?: string }[];
+    prompt: string;
+    pending: boolean;
+    comparison?: boolean;
+    loras: { name: string; strength: number }[];
+  };
   reusedUpscale?: true;
   reason?: 'spec' | 'reference';
   current?: string;
