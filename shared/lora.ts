@@ -1,0 +1,101 @@
+import type { AssetRef } from './types.ts';
+
+export type Grade = 'fair' | 'good' | 'excellent';
+export interface LoraNotes {
+  name: string;
+  description: string;
+  tags: string;
+  example: string;
+  notes: string;
+  strength?: number;
+  favorite: boolean;
+  grade?: Grade;
+}
+
+export interface LoraFile {
+  id: string;
+  model: string;
+  version: string;
+  revision: string;
+  path: string;
+  size: number;
+  sha256: string;
+  title: string;
+  tags: string[];
+  triggers: string[];
+  license: string;
+  original: string;
+  gallery: { type: 'video' | 'img'; url: string }[];
+  compatible: boolean;
+}
+
+export type LoraSlot = Pick<LoraFile, 'id' | 'revision' | 'sha256' | 'triggers'> & {
+  name: string;
+  strength: number;
+  enabled: boolean;
+  insert: boolean;
+};
+
+export interface LoraRender {
+  stack: LoraSlot[];
+  seed: number;
+  prompt: string;
+  comparison?: { id: string; arm: 'A' | 'B' };
+}
+
+export interface LoraResult {
+  project: string;
+  node: string;
+  take: string;
+  asset: AssetRef;
+  render: LoraRender;
+  elapsed: number;
+  chosen?: boolean;
+}
+
+export interface LoraEntry extends LoraFile {
+  personal?: LoraNotes;
+  installed?: string;
+  available: boolean;
+  results: LoraResult[];
+}
+
+export interface LoraCatalog {
+  podReady?: boolean;
+  synced?: string;
+  files: LoraEntry[];
+  combos: { name: string; stack: LoraSlot[] }[];
+}
+
+export const turbo = 'pika_h3_flex_turbo_8step_hd_ref2va.safetensors';
+export const safeName = /^[a-zA-Z0-9][\w.-]{0,150}\.safetensors$/;
+export const digest = /^[a-f0-9]{64}$/;
+
+export function activeStack(slots: LoraSlot[] = []) {
+  if (!Array.isArray(slots) || slots.length > 8 || slots.some(s => !s || typeof s.id !== 'string' ||
+      !digest.test(s.id) || !digest.test(s.sha256) || !safeName.test(s.name) || s.name.toLowerCase() === turbo ||
+      !Number.isFinite(s.strength) || s.strength < -2 || s.strength > 2 ||
+      typeof s.enabled !== 'boolean' || typeof s.insert !== 'boolean' || typeof s.revision !== 'string' ||
+      !Array.isArray(s.triggers) || s.triggers.some((t: unknown) => typeof t !== 'string' || t.length > 512))) {
+    throw Error('Invalid LoRA stack');
+  }
+  const active = slots.filter(s => s.enabled);
+  if (new Set(active.map(s => s.sha256)).size !== active.length) throw Error('Duplicate LoRA');
+  return active;
+}
+
+export function loraPrompt(prompt: string, stack: LoraSlot[]) {
+  for (const slot of stack) {
+    if (!slot.enabled || !slot.insert) continue;
+    for (const word of slot.triggers) {
+      if (word && !prompt.toLowerCase().includes(word.toLowerCase())) prompt += (prompt ? ', ' : '') + word;
+    }
+  }
+  return prompt;
+}
+
+export function slotFor(file: LoraEntry): LoraSlot {
+  if (!file.installed || !file.available || !file.compatible) throw Error('LoRA unavailable');
+  const { id, revision, sha256, triggers } = file;
+  return { id, revision, sha256, triggers, name: file.installed, enabled: true, insert: false, strength: file.personal?.strength ?? 1 };
+}

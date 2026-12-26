@@ -1,0 +1,103 @@
+import { join } from 'node:path';
+import type { DatabaseSync } from 'node:sqlite';
+import { activeStack, slotFor, type LoraCatalog, type LoraFile, type LoraEntry, type LoraResult, type LoraSlot } from '../shared/lora.ts';
+
+function database<T>(root: string, run: (db: DatabaseSync) => T) {
+  const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
+  const db = new DatabaseSync(join(root, '.lora.sqlite'));
+  try {
+    db.exec(`PRAGMA busy_timeout = 2000;
+      CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, source TEXT, available INTEGER, personal TEXT);
+      CREATE TABLE IF NOT EXISTS installs (id TEXT, pod TEXT, name TEXT, PRIMARY KEY(id,pod));
+      CREATE TABLE IF NOT EXISTS combos (name TEXT PRIMARY KEY, stack TEXT);
+      CREATE TABLE IF NOT EXISTS results (id TEXT, take TEXT, result TEXT, PRIMARY KEY(id,take));
+      CREATE TABLE IF NOT EXISTS sync (source TEXT PRIMARY KEY, synced TEXT);
+      BEGIN IMMEDIATE`);
+    const value = run(db);
+    db.exec('COMMIT');
+    return value;
+  } finally {
+    db.close();
+  }
+}
+
+function save(db: DatabaseSync, file: LoraFile) {
+  db.prepare(`INSERT INTO files(id,source,available) VALUES (?,?,1)
+    ON CONFLICT(id) DO UPDATE SET source=excluded.source,available=1`).run(file.id, JSON.stringify(file));
+}
+
+export function syncFiles(root: string, files: LoraFile[]) {
+  database(root, db => {
+    db.exec("UPDATE files SET available=0 WHERE json_extract(source,'$.revision')!='local'");
+    for (const file of files) save(db, file);
+    db.prepare("INSERT OR REPLACE INTO sync VALUES('h3',?)").run(new Date().toISOString());
+  });
+}
+
+export function recordInstall(root: string, pod: string, file: LoraFile, name: string) {
+  database(root, db => {
+    if (file.revision === 'local') save(db, file);
+    else if (!db.prepare("SELECT 1 FROM files WHERE id=? AND available AND json_extract(source, '$.revision')=?").get(file.id, file.revision)) {
+      throw Error('Source changed');
+    }
+    db.prepare('DELETE FROM installs WHERE pod=? AND name=? AND id<>? AND id IN (SELECT id FROM files WHERE json_extract(source, \'$.sha256\')<>?)')
+      .run(pod, name, file.id, file.sha256);
+    db.prepare('INSERT OR REPLACE INTO installs VALUES(?,?,?)').run(file.id, pod, name);
+  });
+}
+
+export function catalog(root: string, pod = ''): LoraCatalog {
+  return database(root, db => {
+    const files = db.prepare(`SELECT source,personal,available,name FROM files LEFT JOIN installs
+      ON files.id=installs.id AND installs.pod=? ORDER BY available DESC, files.rowid`).all(pod);
+    const results = new Map<string, LoraResult[]>();
+    for (const row of db.prepare('SELECT * FROM results ORDER BY rowid DESC').all()) {
+      const key = String(row.id);
+      const list = results.get(key) ?? [];
+      list.push(JSON.parse(String(row.result)));
+      results.set(key, list);
+    }
+    return {
+      synced: db.prepare('SELECT synced FROM sync').get()?.synced as string | undefined,
+      files: files.map(row => {
+        const source: LoraFile = JSON.parse(String(row.source));
+        return { ...source, available: !!row.available, installed: row.name ? String(row.name) : undefined,
+          personal: row.personal ? JSON.parse(String(row.personal)) : undefined, results: results.get(source.id) ?? [] };
+      }),
+      combos: db.prepare('SELECT * FROM combos').all().map(row => ({ name: String(row.name), stack: JSON.parse(String(row.stack)) })),
+    };
+  });
+}
+
+export function saveNotes(root: string, id: string, input: Record<string, unknown>) {
+  const { name, description, tags, example, notes, strength, favorite, grade } = input;
+  if (![name, description, tags, example, notes].every(v => typeof v === 'string' && v.length <= 10000) ||
+      typeof favorite !== 'boolean' || (grade !== undefined && (typeof grade !== 'string' || !['fair', 'good', 'excellent'].includes(grade))) ||
+      (strength !== undefined && (typeof strength !== 'number' || !Number.isFinite(strength) || Math.abs(strength) > 2))) {
+    throw Error('Invalid notes');
+  }
+  const json = JSON.stringify({ name, description, tags, example, notes, strength, favorite, grade });
+  if (!database(root, db => db.prepare('UPDATE files SET personal=? WHERE id=?').run(json, id).changes)) throw Error('Unknown file');
+}
+
+export function saveCombo(root: string, name: string, stack: LoraSlot[]) {
+  if (typeof name !== 'string' || !name.trim() || name.length > 100 || !activeStack(stack).length) throw Error('Invalid combo');
+  database(root, db => db.prepare('INSERT OR REPLACE INTO combos VALUES(?,?)').run(name.trim(), JSON.stringify(stack)));
+}
+
+export function checkStack(files: LoraEntry[], stack: LoraSlot[]) {
+  for (const slot of activeStack(stack)) {
+    const file = files.find(f => f.id === slot.id);
+    const saved = file && slotFor(file);
+    if (!saved || saved.name !== slot.name || saved.revision !== slot.revision || saved.sha256 !== slot.sha256 ||
+        JSON.stringify(saved.triggers) !== JSON.stringify(slot.triggers)) throw Error('Refresh LoRA selection');
+  }
+}
+
+export function recordResult(root: string, result: LoraResult) {
+  database(root, db => {
+    for (const slot of result.render.stack) {
+      db.prepare('INSERT OR REPLACE INTO results VALUES(?,?,?)').run(slot.id, result.take, JSON.stringify(result));
+    }
+  });
+}

@@ -152,6 +152,7 @@ import {
   createWorkflowProviderAdapter, getProviderService, loadLocalEnvOnce, MissingProviderCredentialsError, ProviderService,
 } from './providers/store.ts';
 import { isModelAvailable } from '../shared/model-capabilities.ts';
+import { loraRoutes } from './lora-routes.ts';
 import { modelLabRoutes } from './model-lab.ts';
 import { currentTextTarget } from './agents/text-target.ts';
 import { VideoRecoveryAccessError } from './providers/errors.ts';
@@ -2394,6 +2395,7 @@ export async function createServer(
   });
 
   api.route('/file-transcription', fileTranscriptionRoutes(providers));
+  if (!options.canAccessProject) api.route('/loras', loraRoutes(providers, store.projectsRoot, !!apiToken));
   if (!options.canAccessProject) api.route('/model-lab', modelLabRoutes(providers, store.projectsRoot));
   api.get('/providers/:id/text-target', async (c) => {
     const target = await currentTextTarget(providers, c.req.param('id')).catch(() => null);
