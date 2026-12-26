@@ -1,10 +1,10 @@
 import { Button } from 'open-design-ui/button';
 import { useEffect, useRef, useState } from 'react';
-import { suggestionModel, suggestionModelId, type LoraSuggestion } from '@shared/lora';
+import { suggestionModel, suggestionModelId, type LoraSuggestion, type ShotConnection } from '@shared/lora';
 import type { LabModel } from '@shared/model-lab';
 import { modelLab } from '../api/model-lab';
 import { localPreferences } from '../store/preferences';
-import { suggestShot } from '../api/lora';
+import { checkShotConnection, suggestShot } from '../api/lora';
 import { useI18n } from '../store/useI18n';
 
 const modelKey = 'lora.suggestionModel';
@@ -27,6 +27,9 @@ export function LoraShotSuggestion({ prompt, edit }: { prompt: string; edit: (te
   const [selected, setSelected] = useState<LabModel>();
   const q = t.test;
   const [answer, show] = useState<LoraSuggestion>();
+  const [connection, setConnection] = useState<ShotConnection | 'checking'>();
+  const checking = connection === 'checking';
+  const messages = { ...q, ...t.draft, invalid: q.invalid, pending: q.pending, unsupported: q.unsupported };
   const [source, save] = useState('');
   const [waiting, setWaiting] = useState(false);
   const active = useRef<AbortController | null>(null);
@@ -64,6 +67,22 @@ export function LoraShotSuggestion({ prompt, edit }: { prompt: string; edit: (te
     setSelected(choice);
     setMenu({ phase: 'idle' });
     show(undefined);
+    setConnection(undefined);
+  }
+
+  async function checkConnection() {
+    if (active.current) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setConnection('checking');
+    try {
+      const status = await checkShotConnection(controller.signal);
+      if (!controller.signal.aborted) setConnection(status);
+    } catch {
+      if (!controller.signal.aborted) setConnection('network');
+    } finally {
+      active.current = null;
+    }
   }
 
   async function generate() {
@@ -71,6 +90,7 @@ export function LoraShotSuggestion({ prompt, edit }: { prompt: string; edit: (te
     const controller = new AbortController();
     active.current = controller;
     save(prompt);
+    setConnection(undefined);
     show(undefined);
     setWaiting(true);
     try {
@@ -89,10 +109,10 @@ export function LoraShotSuggestion({ prompt, edit }: { prompt: string; edit: (te
   return <>
     <div className="lr-row">
       <label htmlFor="lr-quick-prompt">{t.example}</label>
-      <Button variant="plain" data-testid="suggest-shot" disabled={waiting || menu.phase === 'loading' || menu.phase === 'choosing' || !prompt.trim() || prompt.length > 10000} onClick={generate}>
+      <Button variant="plain" data-testid="suggest-shot" disabled={checking || waiting || menu.phase === 'loading' || menu.phase === 'choosing' || !prompt.trim() || prompt.length > 10000} onClick={generate}>
         {waiting ? q.suggesting : q.suggest}
       </Button>
-      <Button variant="plain" data-testid="shot-model" aria-expanded={menu.phase === 'choosing'} aria-label={q.model} disabled={waiting || menu.phase === 'loading'}
+      <Button variant="plain" data-testid="shot-model" aria-expanded={menu.phase === 'choosing'} aria-label={q.model} disabled={checking || waiting || menu.phase === 'loading'}
         onClick={() => menu.phase === 'choosing' ? setMenu({ phase: 'idle' }) : openMenu()}>
         {menu.phase === 'loading' ? t.draft.loading : 'OpenRouter · ' + model}
       </Button>
@@ -117,7 +137,13 @@ export function LoraShotSuggestion({ prompt, edit }: { prompt: string; edit: (te
     {menu.phase === 'error' && <p role="alert">{t.draft[menu.error]}</p>}
     <small>{q.suggestionCost}</small>
     {answer && ('error' in answer
-      ? <p role="alert">{answer.error === 'unsupported' || answer.error === 'invalid' || answer.error === 'pending' ? q[answer.error] : t.draft[answer.error]}</p>
+      ? <div>
+        <p role="alert">{messages[answer.error]}</p>
+        <Button variant="plain" data-testid="check-shot" disabled={checking || menu.phase === 'loading' || menu.phase === 'choosing'} onClick={checkConnection}>
+          {checking ? q.checking : q.check}
+        </Button>
+        {connection && !checking && <p role="status">{messages[connection]}</p>}
+      </div>
       : <section className="lr-suggestion" aria-live="polite">
         <pre>{answer.suggestion}</pre>
         {prompt === answer.suggestion

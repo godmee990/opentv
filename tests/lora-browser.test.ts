@@ -462,6 +462,7 @@ test('quick tests review lead order, submit once, play back and remove history w
     return request.continue({ headers: { ...request.headers(), 'X-OpenTV-Token': server.apiToken! } });
   });
   const model = 'demo/text';
+  let checks = 0;
   const sent: { model: string; messages: { content: string }[] }[] = [];
   const original = globalThis.fetch;
   t.mock.method(server.providers, 'getAgentProviderApiKey', async () => 'fixture');
@@ -474,9 +475,14 @@ test('quick tests review lead order, submit once, play back and remove history w
         architecture: { input_modalities: ['text'], output_modalities: ['text'] },
       }] });
     }
+    if (String(target) === 'https://openrouter.ai/api/v1/key') {
+      checks++;
+      return checks === 1 ? new Response(null, { status: 401 }) : Response.json({ data: { label: 'private' } });
+    }
     if (String(target) !== 'https://openrouter.ai/api/v1/chat/completions') return original(target, init);
     sent.push(JSON.parse(String(init.body)));
-    if (sent.length === 1) return new Response(null, { status: 429 });
+    if (sent.length <= 3) return new Response(null, { status: [401, 403, 402][sent.length - 1] });
+    if (sent.length === 4) return new Response(null, { status: 429 });
     return Response.json({ model, choices: [
       { finish_reason: 'stop', message: { content: 'Lake @[male] meets @[female] by the shore.' } },
     ] });
@@ -542,14 +548,25 @@ test('quick tests review lead order, submit once, play back and remove history w
   await page.select('.lr-test select', model);
   assert.equal(sent.length, 0);
   assert.ok((await page.$eval(picker, el => el.textContent)).includes(model));
+  for (const [i, code] of ['401', '403', '402'].entries()) {
+    await page.click('[data-testid=suggest-shot]');
+    await page.waitForFunction(value => document.querySelector('.lr-test [role=alert]')?.textContent?.includes(value), {}, code);
+    assert.equal(checks, i);
+    await page.click('[data-testid=check-shot]');
+    await page.waitForFunction(value => document.querySelector('.lr-test [role=status]')?.textContent?.includes(value), {}, i ? '尚未验证' : '401');
+    assert.equal(checks, i + 1);
+    assert.equal(sent.length, i + 1);
+    assert.equal(await page.$eval('.lr-test textarea', el => el.value), initial);
+    if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, code + '.png') });
+  }
   await page.click('[data-testid=suggest-shot]');
   await page.waitForFunction(() => document.querySelector('.lr-test [role=alert]')?.textContent?.includes('请求上限'));
   assert.equal(await page.$eval('.lr-test textarea', el => el.value), initial);
   await page.click('[data-testid=suggest-shot]');
   await page.waitForSelector('[data-testid=apply-shot]');
-  assert.equal(sent.length, 2);
-  assert.equal(sent[1].model, model);
-  assert.equal(sent[1].messages[1].content, initial.trim());
+  assert.equal(sent.length, 5);
+  assert.equal(sent[4].model, model);
+  assert.equal(sent[4].messages[1].content, initial.trim());
   assert.equal(await page.$eval('.lr-test textarea', el => el.value), initial);
   if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, 'suggestion.png') });
   await page.type('.lr-test textarea', 'x');
@@ -640,7 +657,7 @@ test('quick tests review lead order, submit once, play back and remove history w
   assert.equal(await page.$(remove), null);
   assert.equal(catalog(root).files[0].personal?.cover, undefined);
   assert.equal(catalog(root).files[0].personal?.grade, 'good');
-  assert.equal(sent.length, 2);
+  assert.equal(sent.length, 5);
   assert.ok(existsSync(await server.store.resolveAssetAbsolutePath(result.project, result.asset.relativePath)));
   assert.deepEqual(errors, []);
 });

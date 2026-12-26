@@ -135,7 +135,9 @@ export type LoraSuggestionRequest = { prompt: string; model: string };
 export function suggestionModelId(id: string) {
   return fixedTextModel(id) && id !== 'google/gemini-3.5-flash-preview';
 }
-export type LoraSuggestion = { suggestion: string; model: string; cost?: number } | { error: LoraDraftError };
+type RouterError = 'unauthorized' | 'forbidden' | 'credits';
+export type ShotConnection = 'connected' | RouterError | 'configure' | 'rate' | 'timeout' | 'network';
+export type LoraSuggestion = { suggestion: string; model: string; cost?: number } | { error: LoraDraftError | RouterError };
 
 export const leadRoles = ['male', 'female'] as const;
 export type LeadRole = typeof leadRoles[number];

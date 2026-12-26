@@ -18,7 +18,7 @@ const notes = { favorite: true, notes: 'private', cover: 'take', strength: 0, gr
 const fields = { name: '晨光', description: '适合表现清晨柔和的光线。', tags: ['晨光', '薄雾', '晨光'], example: '薄雾笼罩湖面，晨光透过云层。' };
 const answer = (value: unknown = fields) => Response.json({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(value) } }] });
 
-async function setup(t: TestContext, respond: () => Response | Promise<Response>, key = 'fixture', desktop = true) {
+async function setup(t: TestContext, respond: () => Response | Promise<Response>, key: string | Error = 'fixture', desktop = true) {
   const root = await mkdtemp(join(tmpdir(), 'draft-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   syncFiles(root, [file, { ...file, id: 'f'.repeat(64), revision: 'local' }]);
@@ -36,12 +36,70 @@ async function setup(t: TestContext, respond: () => Response | Promise<Response>
   const app = loraRoutes({ configPath: join(root, 'config.json'), listProviders: async () => [],
     getAgentProviderApiKey: async provider => {
       assert.deepEqual(provider, { id: 'openrouter', kind: 'openai-compatible', baseUrl: base });
+      if (key instanceof Error) throw key;
       return key;
     },
   }, root, desktop);
   const post = (change = {}) => app.request('/draft', { method: 'POST', body: JSON.stringify({ ...input, ...change }) });
   return { root, post, calls, app, available };
 }
+
+for (const key of ['', new Error('private')]) {
+  test('missing or unreadable shot credentials stay local: ' + typeof key, async t => {
+    const { app, calls } = await setup(t, answer, key);
+    for (const path of ['/draft/suggest', '/draft/suggest/check']) {
+      const res = await app.request(path, { method: 'POST', body: path.endsWith('check') ? '{}' : JSON.stringify({ prompt: 'Lake' }) });
+      assert.equal(res.status, 409);
+      assert.deepEqual(await res.json(), { error: 'configure' });
+    }
+    assert.equal(calls.length, 0);
+  });
+}
+
+test('shot errors distinguish OpenRouter responses without leaking details or retrying', async t => {
+  let status = 200;
+  const { app, calls } = await setup(t, () => Response.json({ data: { label: 'private' } }, { status }));
+  for (const [code, error] of [[401, 'unauthorized'], [402, 'credits'], [403, 'forbidden']] as const) {
+    status = code;
+    const res = await app.request('/draft/suggest', { method: 'POST', body: JSON.stringify({ prompt: 'Lake' }) });
+    assert.equal(res.status, 409);
+    assert.deepEqual(await res.json(), { error });
+  }
+  assert.equal(calls.length, 3);
+  assert.ok(calls.every(call => call.url === base + '/chat/completions'));
+});
+
+test('explicit connection check sends only a fixed authenticated GET and returns a category', async t => {
+  let status = 200;
+  const { app, calls } = await setup(t, () => Response.json({ data: { label: 'private' } }, { status }));
+  const check = (body = '{}') => app.request('/draft/suggest/check', { method: 'POST', body });
+  for (const [code, result] of [[200, 'connected'], [401, 'unauthorized'], [403, 'forbidden'], [402, 'credits'], [429, 'rate'], [504, 'timeout'], [500, 'network']] as const) {
+    status = code;
+    const res = await check();
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { status: result });
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+  }
+  assert.equal((await check(JSON.stringify({ prompt: 'Lake', url: 'https://example.com' }))).status, 400);
+  assert.equal(calls.length, 7);
+  for (const { url, init } of calls) {
+    assert.equal(url, base + '/key');
+    assert.equal(init.method, 'GET');
+    assert.equal(init.body, undefined);
+    assert.equal(init.redirect, 'error');
+    assert.equal(new Headers(init.headers).get('authorization'), 'Bearer fixture');
+    assert.ok(init.signal);
+  }
+});
+
+test('connection checks discard malformed and oversized key responses', async t => {
+  const replies = [new Response('<html>private'), Response.json({ data: null }), Response.json({ data: { label: 'x'.repeat(17000) } })];
+  const { app } = await setup(t, () => replies.shift()!);
+  for (let i = 0; i < 3; i++) {
+    const res = await app.request('/draft/suggest/check', { method: 'POST', body: '{}' });
+    assert.deepEqual(await res.json(), { status: 'network' });
+  }
+});
 
 test('shot suggestions default to Flash, preserve role tokens and reject invalid results without fallback', async t => {
   const prompt = 'Walking in rain @[female]';

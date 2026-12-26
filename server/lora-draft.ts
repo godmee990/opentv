@@ -102,9 +102,58 @@ async function generate(root: string, input: z.infer<typeof request>, key: strin
   return { draft: { ...result, tags: tags.join(', '), example: [...triggers, example].join(', ') } };
 }
 
+function shotFailure(status: number) {
+  switch (status) {
+    case 401: return 'unauthorized';
+    case 402: return 'credits';
+    case 403: return 'forbidden';
+    case 429: return 'rate';
+    case 408:
+    case 504: return 'timeout';
+    default: return 'network';
+  }
+}
+
 export function draftRoutes(providers: Pick<ProviderService, 'getAgentProviderApiKey'>, root: string) {
   const app = new Hono();
   const active = new Set<string>();
+  async function shotKey() {
+    try {
+      const key = await providers.getAgentProviderApiKey({
+        id: 'openrouter', kind: 'openai-compatible', baseUrl: openRouterUrl,
+      });
+      return key ? { key } : { error: 'configure' };
+    } catch {
+      return { error: 'configure' };
+    }
+  }
+
+  app.post('/suggest/check', bodyLimit({ maxSize: 128 }), async c => {
+    c.header('Cache-Control', 'no-store');
+    try {
+      z.strictObject({}).parse(await c.req.json());
+    } catch {
+      return c.json({ error: 'invalid' }, 400);
+    }
+    const credential = await shotKey();
+    if (!credential.key) return c.json({ error: credential.error }, 409);
+    const { key } = credential;
+    const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(8000)]);
+    try {
+      const response = await compatibleFetch(openRouterUrl + '/key', {
+        method: 'GET', redirect: 'error', signal, headers: { Authorization: 'Bearer ' + key },
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        return c.json({ status: shotFailure(response.status) });
+      }
+      const bytes = await readBoundedResponse(response, 16 * 1024);
+      z.object({ data: z.object({}) }).parse(JSON.parse(bytes.toString()));
+      return c.json({ status: 'connected' });
+    } catch {
+      return c.json({ status: signal.aborted ? 'timeout' : 'network' });
+    }
+  });
   app.post('/suggest', bodyLimit({ maxSize: 64 * 1024 }), async c => {
     c.header('Cache-Control', 'no-store');
     let body: unknown;
@@ -124,15 +173,9 @@ export function draftRoutes(providers: Pick<ProviderService, 'getAgentProviderAp
       const catalog = await openRouterTextModels(signal, true);
       const selected = catalog.find(row => row.id === input.model);
       if (!selected || !suggestionModelId(input.model)) return c.json({ error: 'unsupported' }, 409);
-      let key: string | undefined;
-      try {
-        key = await providers.getAgentProviderApiKey({
-          id: 'openrouter', kind: 'openai-compatible', baseUrl: openRouterUrl,
-        });
-      } catch {
-        return c.json({ error: 'configure' }, 409);
-      }
-      if (!key) return c.json({ error: 'configure' }, 409);
+      const credential = await shotKey();
+      if (!credential.key) return c.json({ error: credential.error }, 409);
+      const { key } = credential;
       signal.throwIfAborted();
       const response = await compatibleFetch(openRouterUrl + '/chat/completions', {
         method: 'POST', redirect: 'error', signal,
@@ -152,10 +195,9 @@ export function draftRoutes(providers: Pick<ProviderService, 'getAgentProviderAp
       });
       if (!response.ok) {
         await response.body?.cancel();
-        if (response.status === 429) return c.json({ error: 'rate' }, 429);
-        if ([401, 403].includes(response.status)) return c.json({ error: 'configure' }, 409);
-        if ([408, 504].includes(response.status)) return c.json({ error: 'timeout' }, 504);
-        return c.json({ error: 'network' }, 502);
+        const error = shotFailure(response.status);
+        const status = error === 'rate' ? 429 : error === 'timeout' ? 504 : error === 'network' ? 502 : 409;
+        return c.json({ error }, status);
       }
       const bytes = await readBoundedResponse(response, 64 * 1024);
       const data = completion.extend({
