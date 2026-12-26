@@ -97,6 +97,8 @@ export function checkStack(files: LoraEntry[], stack: LoraSlot[]) {
 
 export function recordResult(root: string, result: LoraResult) {
   database(root, db => {
+    if (result.chosen) db.prepare(`UPDATE results SET result=json_remove(result,'$.chosen')
+      WHERE json_extract(result,'$.project')=? AND json_extract(result,'$.node')=?`).run(result.project, result.node);
     for (const slot of result.render.stack) {
       db.prepare('INSERT OR REPLACE INTO results VALUES(?,?,?)').run(slot.id, result.take, JSON.stringify(result));
     }

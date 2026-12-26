@@ -40,7 +40,8 @@ export function decisionKey(canvas: CanvasDocument, node: CanvasNode, incoming =
     id, data.prompt, data.outputText, assets(data.outputAssets), assets(data.inputAssets),
     data.scriptShots,
   ]);
-  const input = JSON.stringify([prompt, negativePrompt, mode, assets(inputAssets), presets, sources]);
+  const input = JSON.stringify([prompt, negativePrompt, mode, assets(inputAssets), presets, sources,
+    ...(node.data.loras?.length ? [node.data.loras, node.data.seed] : [])]);
   let hash = 2166136261;
   for (let i = 0; i < input.length; i++) hash = Math.imul(hash ^ input.charCodeAt(i), 16777619);
   return hash.toString(36);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { tmpdir } from 'node:os';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { WorkflowExecutor } from '../server/workflows/executor.ts';
 import { ProjectStore } from '../server/projects/store.ts';
@@ -21,7 +21,7 @@ test('multipart binds digest, strength and arm while keeping the same prompt and
   const ids: string[] = [];
   const bodies: FormData[] = [];
   const request: typeof fetch = async (url, init) => {
-    if (String(url).endsWith('/ref2va')) return Response.json({ origin: 'https://mock.invalid' });
+    if (String(url).endsWith('/ref2va')) return Response.json({ digestReview: true, origin: 'https://mock.invalid' });
     if (String(url).endsWith('.mp4')) return new Response('clip', { headers: { 'Content-Type': 'video/mp4' } });
     ids.push(String(url));
     bodies.push(init!.body as FormData);
@@ -30,6 +30,9 @@ test('multipart binds digest, strength and arm while keeping the same prompt and
   const run = (arm: 'A' | 'B', strength = 0.75) => generateRef2va({ baseUrl: 'https://mock.invalid', prompt, seed,
     model: 'local/minimax-h3-ref2va', referenceImages: [VALID_PNG_BUFFER],
     lora: { prompt, seed, stack: [{ ...slot, strength }], comparison: { id: 'test', arm } } }, request);
+  await assert.rejects(generateRef2va({ baseUrl: 'https://mock.invalid', prompt, seed,
+    model: 'local/minimax-h3-ref2va', referenceImages: [VALID_PNG_BUFFER], lora: { prompt, seed, stack: [slot] } },
+    async () => Response.json({ origin: 'https://mock.invalid' })), /digest review/);
   await run('A');
   await run('B');
   await run('B');
@@ -80,6 +83,12 @@ test('A/B saves an unfinished pair, retries B only and selects a result without 
   const takes = node.data.takeHistory!;
   assert.equal(takes.length, 2);
   assert.equal(takes[0].lora?.comparison?.id, takes[1].lora?.comparison?.id);
+  const a = await store.resolveAssetAbsolutePath(project.id, takes[0].outputAssets![0].relativePath);
+  await writeFile(a, 'changed');
+  await assert.rejects(run(), /missing or changed/);
+  assert.equal(calls.length, 3);
+  await assert.rejects(executor.selectNodeTake(...ids, 0), /missing or changed/);
+  await writeFile(a, VALID_MP4_BUFFER);
   const selected = await executor.selectNodeTake(...ids, 1);
   assert.equal(selected.node.data.outputAssets?.[0].id, takes[1].outputAssets?.[0].id);
 });

@@ -31,7 +31,7 @@ import { localizeTemplateInputs } from './template-inputs.ts';
 import { isOpenDesignVideoTake } from '../../shared/video-take.ts';
 import { BRAND } from '../../shared/brand.ts';
 import { resolveInputAsset, unresolvedInputReason, type ProjectAccess } from '../projects/source-access.ts';
-import { captureRunInputs, fingerprint as reviewFingerprint, prepareTakeHistory } from './run-review.ts';
+import { captureRunInputs, verifyLoraTake, takeFingerprints, fingerprint as reviewFingerprint, prepareTakeHistory } from './run-review.ts';
 import type { RunChoice } from '../../shared/run-review.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -2185,7 +2185,7 @@ export class WorkflowExecutor {
     const jobId = options.jobId ?? `job-${randomUUID()}`;
     const nodeExecKey = this.nodeExecutionKey(project.id, canvas.id, nodeId);
     const receipt = new ExecutionReceipt(project.rootDir, canvas.id, nodeId,
-      renderReceiptKey(options.idempotencyKey?.trim(), effectiveNode.data));
+      renderReceiptKey(options.idempotencyKey?.trim(), effectiveNode.data, options.loraCompare));
     const priorPending = guarded ? undefined : await receipt.pendingJob();
     const preRegisteredOwned = Boolean(options.preRegistered && this.activeNodeJobs.get(nodeExecKey) === jobId);
     if (!preRegisteredOwned && this.cancelledJobs.has(jobId)) throw new Error('Job cancelled');
@@ -2397,6 +2397,8 @@ export class WorkflowExecutor {
           ...(resolvedTakeResolution !== undefined ? { resolution: resolvedTakeResolution } : {}),
           ...fields,
         };
+        if (compare && take.outputAssets) Object.assign(take, await takeFingerprints(
+          this.store, project.id, undefined, take.outputAssets, options.canAccessProject));
         const total = (job.totalCostUsd ?? 0) + (take.costUsd ?? 0);
         canvas = await this.setNodeStatus(project.id, canvas.id, nodeId, 'running', existing => {
           const history = existing.data.takeHistory ?? [];
@@ -2701,7 +2703,7 @@ export class WorkflowExecutor {
           : executionIdempotencyKey;
         if (compare && !reviewInputs) throw new NodeValidationError('Verify comparison references before running.');
         const comparisonId = compare ? createHash('sha256').update(JSON.stringify([
-          project.id, canvas.id, nodeId, videoPrompt, stack, effectiveNode.data.seed, durationSec,
+          project.id, canvas.id, nodeId, reviewInputs && reviewFingerprint(reviewInputs), videoPrompt, stack, effectiveNode.data.seed, durationSec,
           aspectRatio, resolvedTakeResolution, effectiveNode.data.generateAudio, reviewInputs?.files, validationContext.videoInputs?.references?.soundtracks, validationContext.referenceReview,
         ])).digest('hex') : undefined;
         const batchCount = compare ? 2 : parts?.length ?? (supersededOrder ? 1 : Math.max(1, Math.min(4, Math.round(effectiveNode.data.batchCount ?? 1))));
@@ -2719,8 +2721,10 @@ export class WorkflowExecutor {
           const arm = batchIdx ? 'B' : 'A';
           const comparison = comparisonId ? { id: comparisonId, arm } as const : undefined;
           lora = stack.length ? { stack, seed: batchSeed!, prompt: videoPrompt, comparison } : undefined;
-          if (comparison && !batchIdx && reviewInputs && currentNode.data.takeHistory?.some(t =>
-              t.lora?.comparison?.id === comparison.id && t.lora.comparison.arm === 'A' && t.outputAssets?.length)) continue;
+          if (comparison && !batchIdx) {
+            const prior = currentNode.data.takeHistory?.findLast(t => t.lora?.comparison?.id === comparison.id && t.lora.comparison.arm === 'A');
+            if (prior && await verifyLoraTake(this.store, project.id, prior, options.canAccessProject)) continue;
+          }
           const armStart = Date.now();
           const orderId = batchIdx === batchCount - 1 ? jobId : `${jobId}-b${batchIdx}`;
           const part = parts?.[batchIdx];
@@ -2728,6 +2732,10 @@ export class WorkflowExecutor {
             !effectiveNode.data.generateAudio, effectiveNode.data.prompt) + videoPrompt.slice(combinedPrompt.length) : videoPrompt;
           const res = await this.providers.generateVideo({
             beforeDispatch: async (submission, spec) => {
+              if (comparison && reviewInputs) {
+                const latest = await captureRunInputs(this.store, project, canvas, effectiveNode, options.canAccessProject, undefined, editModel);
+                if (reviewFingerprint(latest) !== reviewFingerprint(reviewInputs)) throw new NodeValidationError('Review changed LoRA inputs.');
+              }
               if (!spec) {
                 return beforeDispatch(submission);
               }
@@ -3418,6 +3426,7 @@ export class WorkflowExecutor {
         if (!chosen) {
           throw new Error(`Invalid take index: ${takeIndex}`);
         }
+        if (chosen.lora?.comparison) await verifyLoraTake(this.store, projectId, chosen, canAccessProject);
         const enrichedOutputs = await enrichAssetRefsWithDimensions(
           {
             resolveAssetAbsolutePath: (pid, rel) => resolveInputAsset(this.store, pid, rel, canAccessProject),

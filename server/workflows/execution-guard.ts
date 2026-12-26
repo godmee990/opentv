@@ -92,9 +92,9 @@ export class ExecutionRevision {
   }
 }
 
-export function renderReceiptKey(key: string | undefined, data: CanvasNodeData) {
+export function renderReceiptKey(key: string | undefined, data: CanvasNodeData, compare?: number) {
   const stack = activeStack(data.loras);
-  return key && stack.length ? fingerprint(key, JSON.stringify([stack, data.seed])) : key;
+  return key && stack.length ? fingerprint(key, JSON.stringify([stack, data.seed, ...(compare ? [compare] : [])])) : key;
 }
 
 function fingerprint(...parts: string[]) {

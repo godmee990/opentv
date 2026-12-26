@@ -90,6 +90,15 @@ export async function takeFingerprints(store: ProjectStore, projectId: string, i
   };
 }
 
+export async function verifyLoraTake(store: ProjectStore, projectId: string, take: NodeTake, access?: ProjectAccess) {
+  const assets = take.outputAssets ?? [];
+  if (assets.length !== 1 || !take.outputDigest ||
+      (await takeFingerprints(store, projectId, undefined, assets, access)).outputDigest !== take.outputDigest) {
+    throw new NodeValidationError('LoRA output missing or changed. Restore the original file.');
+  }
+  return true;
+}
+
 export async function prepareTakeHistory(store: ProjectStore, projectId: string, take: NodeTake, comparison: CanvasNode,
   inputs: string | undefined, canAccessProject: ProjectAccess | undefined) {
   // Compare against the selection before the batch, not its intermediate takes.

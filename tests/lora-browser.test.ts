@@ -23,7 +23,8 @@ test('desktop library persists ratings and the video picker dispatches only afte
   fixture.trackStudio(server);
   const file = { ...readCard('# Sky\n**Model Type**: LORA\n**Base Model**: MiniMax H3\n**Trigger Words**: Cloud'),
     model: '1', version: '2', id: 'a'.repeat(64), sha256: 'b'.repeat(64), revision: 'c'.repeat(40), path: '1/2/sky.safetensors', size: 42 };
-  syncFiles(root, [file]);
+  const variant = { ...file, id: 'd'.repeat(64), path: '1/2/sky2.safetensors' };
+  syncFiles(root, [file, variant]);
   recordInstall(root, 'test/disk', file, 'sky.safetensors');
   const providerId = 'local-minimax-h3';
   await server.providers.upsertProvider({ id: 'opendesign-account', enabled: false });
@@ -66,6 +67,21 @@ test('desktop library persists ratings and the video picker dispatches only afte
     await t.waitFor(() => assert.equal(catalog(root).files[0].personal?.grade, 'excellent'));
     await page.reload({ waitUntil: 'networkidle2' });
     assert.equal(await page.$eval('textarea[name=notes]', el => (el as HTMLTextAreaElement).value), 'Clear sky');
+    await page.select('article select', variant.id);
+    assert.equal(await page.$eval('textarea[name=notes]', el => (el as HTMLTextAreaElement).value), '');
+    await page.select('article select', file.id);
+    await page.click('article form .lr-row button:nth-of-type(4)');
+    await page.focus('textarea[name=notes]');
+    await page.keyboard.down('Control');
+    await page.keyboard.press('a');
+    await page.keyboard.up('Control');
+    await page.keyboard.press('Backspace');
+    await page.click('article button[type=submit]');
+    await t.waitFor(() => {
+      const notes = catalog(root).files[0].personal;
+      assert.equal(notes?.grade, undefined);
+      assert.equal(notes?.notes, '');
+    });
     picker = true;
     await page.goto(url + '/projects/' + project.id + '/canvas/' + canvas.id + '?lang=zh-CN', { waitUntil: 'networkidle2' });
     await page.$eval('.react-flow__node[data-id="sky"]', el => (el as HTMLElement).click());

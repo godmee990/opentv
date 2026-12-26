@@ -28,7 +28,7 @@ import { rendererPolicy } from './renderer-policy.ts';
 import { getRequestListener } from '@hono/node-server';
 import { createServer as createHttpServer, type Server } from 'node:http';
 import { httpShutdown } from './http-shutdown.ts';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, existsSync } from 'node:fs';
 import { readFile, rm, stat } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
@@ -1555,7 +1555,7 @@ export async function createServer(
     return assetResponse(c, result);
   });
 
-  async function checkRun(c: Context, projectId: string, canvasId: string, scope: ReturnType<typeof parseWorkflowScope>, revision: unknown) {
+  async function checkRun(c: Context, projectId: string, canvasId: string, scope: ReturnType<typeof parseWorkflowScope>, revision: unknown, compare?: unknown) {
     if (!revision || typeof revision !== 'string') throw new NodeValidationError('Check the canvas revision again.');
     const { models, warnings } = await providers.listModelsWithWarnings({ refresh: true });
     const canvas = await store.getCanvas(projectId, canvasId);
@@ -1565,12 +1565,12 @@ export async function createServer(
       throw new NodeValidationError('模型列表加载失败，请重新检查。 Refresh the model list and try again.');
     }
     const review = await reviewRun(store, projectId, canvasId, scope, revision, models, id => canReadProject(c, id), providers);
-    return { review, models };
+    return { review: compare === undefined ? review : { ...review, signature: createHash('sha256').update(JSON.stringify([review.signature, 'A/B', compare])).digest('hex') }, models };
   }
 
   async function checkedSelection(c: Context, projectId: string, canvasId: string, scope: ReturnType<typeof parseWorkflowScope>,
-    revision: unknown, confirmation: RunConfirmation) {
-    const { review, models } = await checkRun(c, projectId, canvasId, scope, revision);
+    revision: unknown, confirmation: RunConfirmation, compare?: unknown) {
+    const { review, models } = await checkRun(c, projectId, canvasId, scope, revision, compare);
     const canvas = await store.getCanvas(projectId, canvasId);
     if (canvas.revision !== revision) throw new NodeValidationError('The canvas changed. Review it again.');
     const selection = confirmRun(review, confirmation, canvas, models, await store.getProject(projectId));
@@ -1581,11 +1581,11 @@ export async function createServer(
   }
 
   api.post('/projects/:id/canvases/:cid/run-review', async c => {
-    const body = await c.req.json<{ expectedRevision?: string; nodeIds?: string[]; all?: true }>();
+    const body = await c.req.json<{ expectedRevision?: string; nodeIds?: string[]; all?: true; loraCompare?: number }>();
     let scope;
     try { scope = parseWorkflowScope(body); }
     catch { return c.json({ error: 'Invalid run scope' }, 400); }
-    const { review } = await checkRun(c, c.req.param('id'), c.req.param('cid'), scope, body.expectedRevision);
+    const { review } = await checkRun(c, c.req.param('id'), c.req.param('cid'), scope, body.expectedRevision, body.loraCompare);
     return c.json(review);
   });
 
@@ -1602,7 +1602,7 @@ export async function createServer(
     let checked: ReturnType<typeof confirmRun> | undefined;
     if (confirmation !== undefined) {
       if (Object.keys(overrides).length) throw new NodeValidationError('Review overrides separately.');
-      checked = await checkedSelection(c, projectId, canvasId, { nodeIds: [nodeId] }, expectedRevision, confirmation as RunConfirmation);
+      checked = await checkedSelection(c, projectId, canvasId, { nodeIds: [nodeId] }, expectedRevision, confirmation as RunConfirmation, loraCompare);
       Object.assign(overrides, checked.overrides.get(nodeId));
     }
     if (expectedRevision !== undefined && typeof expectedRevision !== 'string') {

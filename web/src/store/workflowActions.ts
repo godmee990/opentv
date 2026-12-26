@@ -222,7 +222,7 @@ export async function runNode(
   const confirmation = needsReview && currentCanvas
     ? await reviewBeforeRun(
         { reviewRun: api.reviewRun, store, signal, stillOnCanvas, regenerationWarning },
-        expectedVideoSpecs, currentCanvas, { nodeIds: [nodeId] }, revision) : undefined;
+        expectedVideoSpecs, currentCanvas, { nodeIds: [nodeId], ...(overrides?.loraCompare ? { loraCompare: overrides.loraCompare } : {}) }, revision) : undefined;
   if (needsReview && !confirmation) return;
   if (!checkOnly && requestedNode && !await confirmLipSync(get(), [requestedNode], expectedVideoSpecs)) return;
   if (requestedNode?.data.imageMask && !await confirmImageMasks(get(), currentCanvas, [requestedNode])) return;
