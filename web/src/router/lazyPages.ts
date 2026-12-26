@@ -36,6 +36,7 @@ export const NotFoundPage = lazyWithRetry(() => import('../pages/NotFoundPage'),
 
 declare const __OPENTV_MOUNTED__: boolean;
 const mounted = typeof __OPENTV_MOUNTED__ !== 'undefined' && __OPENTV_MOUNTED__;
+export const LoraPage = mounted ? null : lazyWithRetry(() => import('../pages/LoraPage'), { name: 'LoraPage' });
 export const ModelLabPage = mounted ? null : lazyWithRetry(() => import('../pages/ModelLabPage'), {
   name: 'ModelLabPage',
 });
@@ -57,7 +58,7 @@ export const InteractiveWorkspacePage = lazyWithRetry(
   { name: 'InteractiveWorkspacePage' },
 );
 
-const HOME_TAB_PRELOADERS: Record<HomeTab, () => Promise<void>> = {
+const HOME_TAB_PRELOADERS: Partial<Record<HomeTab, () => Promise<void>>> = {
   home: HomePage.preload,
   remake: RemakePage.preload,
   interactive: InteractiveHubPage.preload,
@@ -66,7 +67,7 @@ const HOME_TAB_PRELOADERS: Record<HomeTab, () => Promise<void>> = {
   mcp: McpPage.preload,
   plugins: PluginsPage.preload,
   pricing: PricingPage.preload,
-  'model-lab': ModelLabPage?.preload ?? NotFoundPage.preload,
+  ...(LoraPage && ModelLabPage && { loras: LoraPage.preload, 'model-lab': ModelLabPage.preload }),
   usage: UsagePage.preload,
   academy: CommunityPage.preload,
   featured: CommunityPage.preload,

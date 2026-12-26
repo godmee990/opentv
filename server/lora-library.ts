@@ -70,13 +70,13 @@ export function catalog(root: string, pod = ''): LoraCatalog {
 }
 
 export function saveNotes(root: string, id: string, input: Record<string, unknown>) {
-  const { name, description, tags, example, notes, strength, favorite, grade } = input;
+  const { name, description, tags, example, notes, strength, favorite, grade, cover } = input;
   if (![name, description, tags, example, notes].every(v => typeof v === 'string' && v.length <= 10000) ||
-      typeof favorite !== 'boolean' || (grade !== undefined && (typeof grade !== 'string' || !['fair', 'good', 'excellent'].includes(grade))) ||
+      (cover !== undefined && typeof cover !== 'string') || typeof favorite !== 'boolean' || (grade !== undefined && (typeof grade !== 'string' || !['fair', 'good', 'excellent'].includes(grade))) ||
       (strength !== undefined && (typeof strength !== 'number' || !Number.isFinite(strength) || Math.abs(strength) > 2))) {
     throw Error('Invalid notes');
   }
-  const json = JSON.stringify({ name, description, tags, example, notes, strength, favorite, grade });
+  const json = JSON.stringify({ name, description, tags, example, notes, strength, favorite, grade, cover });
   if (!database(root, db => db.prepare('UPDATE files SET personal=? WHERE id=?').run(json, id).changes)) throw Error('Unknown file');
 }
 

@@ -10,6 +10,7 @@ export interface LoraNotes {
   strength?: number;
   favorite: boolean;
   grade?: Grade;
+  cover?: string;
 }
 
 export interface LoraFile {

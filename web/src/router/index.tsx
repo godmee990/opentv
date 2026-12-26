@@ -26,7 +26,7 @@ import {
   SettingsPage,
   SkillsPage,
   StoryboardPage,
-  ModelLabPage,
+  LoraPage, ModelLabPage,
   UsagePage,
   WorkspaceLayout,
 } from './lazyPages';
@@ -96,6 +96,7 @@ export const appRoutes: RouteObject[] = [
           { path: 'mcp-hub', element: <McpPage /> },
           { path: 'plugins', element: <PluginsPage /> },
           { path: 'pricing', element: <PricingRoute /> },
+          ...(LoraPage ? [{ path: 'loras', element: <LoraPage /> }] : []),
           ...(ModelLabPage ? [{ path: 'model-lab', element: <ModelLabPage /> }] : []),
           { path: 'usage', element: <UsagePage /> },
           { path: 'academy', element: <CommunityPage mode="academy" /> },

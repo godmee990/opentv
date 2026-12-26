@@ -9,6 +9,7 @@ export type HomeTab =
   | 'assets'
   | 'mcp'
   | 'plugins'
+  | 'loras'
   | 'model-lab'
   | 'usage'
   | 'pricing'
@@ -19,7 +20,9 @@ export type HomeTab =
 
 export type ViewMode = 'canvas' | 'storyboard' | 'interactive';
 
-export const HOME_TAB_PATHS: Record<HomeTab, string> = {
+declare const __OPENTV_MOUNTED__: boolean;
+const mounted = typeof __OPENTV_MOUNTED__ !== 'undefined' && __OPENTV_MOUNTED__;
+export const HOME_TAB_PATHS = {
   home: '/',
   remake: '/remake',
   interactive: '/interactive',
@@ -27,7 +30,7 @@ export const HOME_TAB_PATHS: Record<HomeTab, string> = {
   assets: '/assets',
   mcp: '/mcp-hub',
   plugins: '/plugins',
-  'model-lab': '/model-lab',
+  ...(!mounted && { loras: '/loras', 'model-lab': '/model-lab' }),
   usage: '/usage',
   pricing: '/pricing',
   academy: '/academy',

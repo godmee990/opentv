@@ -3,7 +3,7 @@ import { agentProviderModelId } from '../../../shared/agent-model-id.ts';
 import { DEFAULT_MODEL_BY_MODALITY } from '../../../shared/model-presets.ts';
 import { canonicalizeImageMode, canonicalizeVideoMode, isModelAvailable, selectMediaModel } from '../../../shared/model-capabilities.ts';
 import type { ModelCatalog } from '@opendesignai/contracts';
-import type { ModelDescriptor, ModelModality, ProviderConfig, UserSettingsConfig } from '../../../shared/types.ts';
+import type { CanvasNode, ModelDescriptor, ModelModality, ProviderConfig, UserSettingsConfig } from '../../../shared/types.ts';
 
 type ModelRef = Pick<ModelDescriptor, 'id' | 'providerId'>;
 type Defaults = UserSettingsConfig['defaultModels'];
@@ -191,4 +191,8 @@ export function textModelOptions(models: ModelDescriptor[], surface: 'home' | 'a
     const provider = duplicates.has(m.id) || duplicates.has(m.displayName) ? ` (${m.providerId})` : '';
     return { value: modelKey(m), label: m.displayName + provider + (detail ? ` (${detail})` : '') };
   });
+}
+
+export function getModalityForNode(type: CanvasNode['type']) {
+  return type === 'image' || type === 'video' || type === 'audio' ? type : 'text';
 }

@@ -12,8 +12,10 @@ import { zhExportTask } from './export-task.ts';
 import { zhStageActors, zhStageRecording } from './stage3d.ts';
 import { openskydiveZh, voiceCompanionZh, voiceLauncherZh } from './openskydive.ts';
 import { BRAND } from '../../../shared/brand.ts';
+import { loraZh } from './lora.ts';
 import { labZh } from './model-lab.ts';
 export const zh = {
+  lora: loraZh,
   modelLab: labZh,
   videoUpscale: {
     checkOutput: '高清放大后的视频已保存。尺寸或时长与预期不符，请检查成片。',

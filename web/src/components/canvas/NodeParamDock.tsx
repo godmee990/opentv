@@ -119,7 +119,7 @@ import type {
 } from '@shared/types';
 import { buildLocalCodingAgentModels } from '@shared/local-agent-models';
 import { api } from '@/api/client';
-import { modelKey, nodeModelId } from '../../platform/models';
+import { getModalityForNode, modelKey, nodeModelId } from '../../platform/models';
 import { useAgentTextModels } from '../../store/useAgentTextModels';
 import { canvasKey, planLabel, selectAudioNodeModel, showPricing, useAppStore } from '@/store/useAppStore';
 import {
@@ -467,13 +467,6 @@ function SpeechVoicePicker({ state, data, isZh, apply, cancel }: {
       )}
     </div>
   );
-}
-
-function getModalityForNode(type: CanvasNode['type']): ModelModality {
-  if (type === 'image') return 'image';
-  if (type === 'video') return 'video';
-  if (type === 'audio') return 'audio';
-  return 'text';
 }
 
 const STAGE3D_LIGHTING_ORDER = ['studio', 'cyber', 'golden'] as const;
@@ -855,6 +848,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   const canvas = useAppStore((s) => s.getActiveCanvas());
   const renderPlan = storyboardPlan(canvas, node);
+  const standalone = useAppStore(s => s.standalone);
   const treatment = dockTreatment(node, canvas);
   const models = useAppStore((s) => s.models);
   const defaultModels = useAppStore((s) => s.userSettings.defaultModels);
@@ -2771,6 +2765,8 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
               <span>{isZh ? '上传' : 'Upload'}</span>
             </Button>
 
+            {LoraPicker && standalone && node.type === 'video' && (node.data.model === 'local/minimax-h3-ref2va' || !!node.data.loras?.length) &&
+              renderPlan?.mode !== 'independent' && <React.Suspense fallback={null}><LoraPicker key={node.id} node={node} /></React.Suspense>}
             {activeVideoMode === 'reference-to-video' && (
               <VideoReferenceLinks model={currentModel ?? compatibleVideoModel(models, node.data.model, node.data.providerId)}
                 links={node.data.referenceLinks} media={videoMediaInputs}
@@ -4194,3 +4190,6 @@ function ExpandedPrompt({ children, onDismiss }: { children: React.ReactNode; on
     use(PortalContainer) ?? document.body,
   );
 }
+
+declare const __OPENTV_MOUNTED__: boolean;
+const LoraPicker = typeof __OPENTV_MOUNTED__ !== 'undefined' && __OPENTV_MOUNTED__ ? null : React.lazy(() => import('./LoraPicker'));

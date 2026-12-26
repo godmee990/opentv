@@ -291,23 +291,13 @@ function readAgentInput(raw: unknown, projectId: string): SendAgentMessageInput 
   };
 }
 
-function dimensionsForAspectRatio(aspectRatio: AspectRatio | undefined): {
-  width: number;
-  height: number;
-} {
+function dimensionsForAspectRatio(aspectRatio?: AspectRatio) {
   switch (aspectRatio) {
-    case '16:9':
-      return { width: 1280, height: 720 };
-    case '1:1':
-      return { width: 1080, height: 1080 };
-    case '4:3':
-      return { width: 1440, height: 1080 };
-    case '3:4':
-      return { width: 1080, height: 1440 };
-    case '9:16':
-    case 'auto':
-    default:
-      return { width: 1080, height: 1920 };
+    case '16:9': return { width: 1280, height: 720 };
+    case '1:1': return { width: 1080, height: 1080 };
+    case '4:3': return { width: 1440, height: 1080 };
+    case '3:4': return { width: 1080, height: 1440 };
+    default: return { width: 1080, height: 1920 };
   }
 }
 

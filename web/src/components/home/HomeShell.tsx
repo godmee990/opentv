@@ -133,7 +133,8 @@ export function HomeShell({ hostChrome: hostChromeProp }: { hostChrome?: boolean
     { id: 'plugins', label: t.app.plugins, icon: RiPuzzleLine },
   ];
 
-  if (standalone) mainNav.push({ id: 'model-lab', label: t.modelLab.title, icon: RiChat3Line });
+  if (standalone) mainNav.push({ id: 'model-lab', label: t.modelLab.title, icon: RiChat3Line },
+    { id: 'loras', label: t.lora.title, icon: RiBookOpenLine });
 
   const communityNav = [
     { id: 'featured', label: t.app.featured, icon: RiSparkling2Line },
@@ -180,7 +181,7 @@ export function HomeShell({ hostChrome: hostChromeProp }: { hostChrome?: boolean
                 onMouseEnter={() => void preloadHomeTab(item.id)}
                 onFocus={() => void preloadHomeTab(item.id)}
                 onClick={() =>
-                  item.id !== 'model-lab' && trackUiClick('sidebar', 'nav_item', {
+                  item.id !== 'model-lab' && item.id !== 'loras' && trackUiClick('sidebar', 'nav_item', {
                     option_value: item.id,
                     nav_target: item.id,
                   })
