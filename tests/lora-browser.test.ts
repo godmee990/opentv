@@ -323,10 +323,10 @@ test('H3 switches a first frame to ordered references, reloads and reviews both 
       data: { label: id, outputAssets: [asset], status: 'completed' } });
   }
   await server.store.addNode(project.id, canvas.id, { type: 'video', id: 'sky', position: { x: 660, y: 0 },
-    data: { label: 'Sky', mode: 'image-to-video', model: 'local/minimax-h3-fl2va', providerId, prompt: 'Lake',
+    data: { label: 'Sky', mode: 'image-to-video', model: 'local/minimax-h3-fl2va', providerId, prompt: 'Lake @[sky.png]',
       seed: 2364, durationSec: 8, aspectRatio: '9:16', resolution: '480p', videoTreatment: 'sensitive',
       loras: [{ id: file.id, revision: file.revision, sha256: file.sha256, triggers: file.triggers,
-        name: 'sky.safetensors', strength: 0.8, enabled: true, insert: false }] } });
+        name: 'sky.safetensors', strength: 0.8, enabled: true, insert: true }] } });
   await server.store.connectNodes(project.id, canvas.id, { source: 'Lake', target: 'sky',
     sourceHandle: 'out_image', targetHandle: 'first_frame' });
   const calls: VideoGenerationRequest[] = [];
@@ -371,12 +371,30 @@ test('H3 switches a first frame to ordered references, reloads and reviews both 
   }, { timeout: 8000 });
   await open();
   assert.match(await page.$eval(mode, el => el.textContent), /全能参考/);
+  await page.waitForSelector('[data-testid=h3-roles]');
+  await page.click('[data-testid=h3-roles]');
+  await page.select('[data-testid="h3-role-node:Lake"]', 'character');
+  await page.select('[data-testid="h3-role-node:Forest"]', 'character');
+  await page.keyboard.press('Escape');
+  await t.waitFor(async () => {
+    const saved = await server.store.getCanvas(project.id, canvas.id);
+    assert.deepEqual(saved.nodes.find(n => n.id === 'sky')!.data.h3ReferenceRoles,
+      { 'node:Lake': 'character', 'node:Forest': 'character' });
+  }, { timeout: 8000 });
+  await open();
   await page.click('[data-testid=dock-run-btn]');
   await page.waitForSelector('[data-testid=review-run]');
+  await page.click('[data-testid=h3-preview] summary');
+  const preview = await page.$eval('[data-testid=h3-prompt]', el => el.textContent);
+  assert.match(preview, /Lake <Picture 1>.*<Picture 2>/);
+  assert.match(preview, /same scene/);
+  assert.equal(preview.match(/Cloud/g)?.length, 1);
+  assert.match(await page.$eval('[data-testid=h3-preview]', el => el.textContent), /sky.safetensors × 0.8.*Turbo × 1.0/s);
   assert.equal(calls.length, 0);
   await page.click('[data-testid=review-run]');
   await t.waitFor(() => assert.equal(calls.length, 1), { timeout: 9000 });
   const [request] = calls;
+  assert.equal(request.prompt, preview);
   assert.equal(request.model, 'local/minimax-h3-ref2va');
   assert.equal(request.referenceReview?.protocol, 'h3-companion');
   assert.equal(request.lora?.stack[0].id, file.id);

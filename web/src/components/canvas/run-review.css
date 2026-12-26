@@ -51,3 +51,20 @@
   color: var(--otv-warning);
   cursor: pointer;
 }
+
+.otv-h3-preview {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  user-select: text;
+}
+
+.otv-h3-preview summary {
+  cursor: pointer;
+  color: var(--otv-text-1);
+}
+
+.otv-h3-preview div {
+  margin-block: var(--od-space-8);
+  white-space: pre-wrap;
+}

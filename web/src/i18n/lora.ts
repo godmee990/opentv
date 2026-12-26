@@ -1,6 +1,9 @@
 declare const __OPENTV_MOUNTED__: boolean;
 const mounted = typeof __OPENTV_MOUNTED__ !== 'undefined' && __OPENTV_MOUNTED__;
 const zh = {
+  h3: { comparison: 'A 仅用 Turbo，B 另加以下 LoRA', roles: '参考用途', reference: '通用参考', character: '人物身份', scene: '场景构图', motion: '动作参考', audio: '声音参考',
+    preview: '展开提交预览', final: '提交提示词', pending: '待上游生成、自动判定或分段处理后确定。', draft: '草稿，最终内容请看运行前检查',
+    hint: '同场人物请分别选择人物身份。参考图不会作为首尾帧。', reset: '恢复默认' },
   title: 'LoRA 知识库', sync: '同步目录', subtitle: '仅同步公开说明，权重按需下载。', search: '搜索名称、说明、标签、示例、备注或触发词',
   draft: {
     refused: '模型拒绝生成，未写入资料。', pricing: '价格未知', stop: '取消等待仍可能计费。',
@@ -35,6 +38,9 @@ const zh = {
   stale: '请重新选择已校验的版本', readonly: '仅支持单个 RunPod H3 视频，请检查模型、模式与批次数。',
 };
 const en: typeof zh = {
+  h3: { comparison: 'A uses Turbo only. B adds the LoRAs below.', roles: 'Reference roles', reference: 'General', character: 'Character identity', scene: 'Setting', motion: 'Motion', audio: 'Audio',
+    preview: 'Preview submission', final: 'Submitted prompt', pending: 'Pending upstream inputs, automatic treatment or segment processing.', draft: 'Draft · check the submission before running',
+    hint: 'Choose character identity for each person in the scene. References are not frame anchors.', reset: 'Reset' },
   title: 'LoRA library', sync: 'Sync catalog', subtitle: 'Sync public metadata. Download weights on demand.', search: 'Name, description, tag, example, notes or trigger',
   draft: {
     refused: 'Model refused the request. No changes saved.', pricing: 'Price unknown', stop: 'Cancelling may still incur charges.',

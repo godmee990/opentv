@@ -53,7 +53,7 @@ export function editH3(canvas: CanvasDocument, node: CanvasNode, patch: Partial<
         return { ...before, targetHandle: edge.targetHandle };
       });
       if (data.inputAssets) data.inputAssets = data.inputAssets.map(asset => ({
-        ...asset, role: asset.kind === 'video' ? 'ref_video' : asset.kind === 'audio' ? 'ref_audio' : 'reference',
+        ...asset, role: asset.role === 'character' || asset.role === 'scene' ? asset.role : asset.kind === 'video' ? 'ref_video' : asset.kind === 'audio' ? 'ref_audio' : 'reference',
       }));
     } else {
       if (videos || audio || images.length > (pair ? 2 : 1) || (images.length && patch.mode === 'text-to-video')) return reject();

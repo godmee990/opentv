@@ -1,7 +1,7 @@
 import { Button } from 'open-design-ui/button';
 import { useEffect, useRef, useState } from 'react';
 import { activeStack, flFrameCount, loraPrompt, slotFor, type LoraCatalog, type LoraSlot } from '@shared/lora';
-import { h3Opening } from '@shared/h3-opening';
+import { h3Opening, h3Role } from '@shared/h3-opening';
 import { storyboardPlan, storyboardPreview, sensitiveFraming } from '@shared/storyboard-plan';
 import type { CanvasNode } from '@shared/types';
 import { api } from '../../api/client';
@@ -12,6 +12,7 @@ import '../../pages/lora.css';
 
 export default function LoraPicker({ node }: { node: CanvasNode }) {
   const t = useI18n().lora;
+  const [editingRoles, setEditingRoles] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const [open, setOpen] = useState(false);
   const [library, setLibrary] = useState<LoraCatalog>();
@@ -66,12 +67,44 @@ export default function LoraPicker({ node }: { node: CanvasNode }) {
   const stale = active.some(s => !files.some(f => f.id === s.id && f.revision === s.revision && f.sha256 === s.sha256 && f.installed === s.name));
   const base = plan ? storyboardPreview(plan, false) : (h3Opening(canvas, node)?.prefix ?? '') + (data.prompt?.trim() ?? '');
   const preview = loraPrompt(base, active) + (data.videoTreatment === 'sensitive' ? '\n' + sensitiveFraming : '');
+  const images = reference && !plan && canvas ? [
+    ...canvas.nodes.flatMap(source => {
+      if (!canvas.edges.some(e => e.source === source.id && e.target === node.id)) return [];
+      const asset = source.data.outputAssets?.[0] ?? source.data.inputAssets?.[0];
+      return asset?.kind === 'image' ? [{ key: 'node:' + source.id, name: source.data.label || asset.name,
+        role: h3Role(node, asset, source) }] : [];
+    }),
+    ...(data.inputAssets ?? []).filter(a => a.kind === 'image').map(a => ({
+      key: 'asset:' + a.id, name: a.name, role: h3Role(node, a),
+    })),
+  ] : [];
   const compared = history[takes[0]]?.lora;
   const close = () => { dialog.current?.close(); setOpen(false); confirm(false); };
   return <>
     <Button variant="plain" type="button" className="otv-dock-add-ref-btn" data-testid="lora-picker" onClick={() => setOpen(true)}>
       LoRA · {active.length}
     </Button>
+    {!!images.length && <>
+      <Button variant="plain" type="button" className="otv-dock-add-ref-btn" data-testid="h3-roles"
+        onClick={() => setEditingRoles(true)}>{t.h3.roles}</Button>
+      {editingRoles && <dialog ref={el => { el?.showModal(); }} onClose={() => setEditingRoles(false)} className="lora lr-modal nowheel nodrag" aria-label={t.h3.roles} onKeyDown={e => e.stopPropagation()}>
+        <header className="lr-row"><h2>{t.h3.roles}</h2>
+          <Button variant="plain" onClick={() => setEditingRoles(false)}>{t.close}</Button></header>
+        <p>{t.h3.hint}</p>
+        {images.map(({ key, name, role }) => <label key={key} className="lr-row">
+          <span style={{ overflowWrap: 'anywhere' }}>{name}</span>
+          <select data-testid={'h3-role-' + key} value={role} onChange={event => {
+            const value = event.target.value;
+            if (value === 'character' || value === 'scene' || value === 'motion' || value === 'reference') {
+              update(node.id, { h3ReferenceRoles: { ...data.h3ReferenceRoles, [key]: value } });
+            }
+          }}>
+            {(['reference', 'character', 'scene', 'motion'] as const).map(r => <option key={r} value={r}>{t.h3[r]}</option>)}
+          </select>
+        </label>)}
+        <Button variant="plain" onClick={() => update(node.id, { h3ReferenceRoles: {} })}>{t.h3.reset}</Button>
+      </dialog>}
+    </>}
     {open && <dialog ref={dialog} className="lora lr-modal" onClose={close} onKeyDown={e => e.stopPropagation()}>
       <header className="lr-row"><h2>{t.title}</h2><Button variant="plain" onClick={close}>{t.close}</Button></header>
       <p>Turbo · 1.0 · {t.locked}</p>
@@ -122,6 +155,7 @@ export default function LoraPicker({ node }: { node: CanvasNode }) {
       </div>
       <p role="status">{error || (library && !library.podReady ? t.config : stale ? t.stale : !supported ? t.readonly : '')}</p>
       <h3>{t.preview} · {t.seed} {data.seed}</h3>
+      {reference && <p>{t.h3.draft}</p>}
       <pre>{preview}{'\n'}{active.map(s => s.name + ' × ' + s.strength + ' → ')}Turbo × 1</pre>
       {reference ? <>
         <p>{t.arms}</p>

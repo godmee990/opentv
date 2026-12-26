@@ -16,6 +16,7 @@ export function RunReviewDialog() {
 
 function Review({ review, notices, finish }: NonNullable<AppState['runReview']>) {
   const { app, upscale: copy, videoUpscale, videoReferences } = useI18n();
+  const { h3, locked } = useI18n().lora;
   const zh = useAppStore(s => s.locale === 'zh-CN');
   const [selections, setSelections] = useState<Record<string, number>>({});
   const [retries, setRetries] = useState<Record<string, string>>({});
@@ -63,6 +64,17 @@ function Review({ review, notices, finish }: NonNullable<AppState['runReview']>)
                         <div className="otv-run-row-hint">{videoReferences.confirm}</div>
                       </>
                     )}
+                    {row.h3 && <details className="otv-h3-preview" data-testid="h3-preview">
+                      <summary>{h3.preview}</summary>
+                      {row.h3.inputs.map(input => <div key={input.tag}>
+                        <strong>{input.tag} {input.soundtrack}</strong> · {h3[input.role]} · {input.name}
+                      </div>)}
+                      {row.h3.comparison && <div>{h3.comparison}</div>}
+                      {row.h3.loras.map(slot => <div key={slot.name}>{slot.name} × {slot.strength}</div>)}
+                      <div>Turbo × 1.0 · {locked}</div>
+                      <strong>{row.h3.pending ? h3.pending : h3.final}</strong>
+                      <div data-testid="h3-prompt">{row.h3.prompt}</div>
+                    </details>}
                     {row.upscale && (
                       <>
                         {!lookupOnly && row.upscale.resume && !retries[row.id] && <div>{copy.resume}</div>}

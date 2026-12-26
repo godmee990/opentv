@@ -102,7 +102,7 @@ import {
 import {
   computeVisiblePromptLength,
   formatFallbackMentionLabel,
-  formatSlotLabel,
+  formatSlotLabel, mentionLabels,
   type PromptMentionKind,
   type PromptMentionRef,
 } from '@shared/prompt-mentions';
@@ -1741,62 +1741,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
     const slots = rawItems.map((item, i) => ({ ...item, slotIndex: i + 1,
       slotLabel: formatSlotLabel(item.kind, i + 1, isZh), altSlotLabel: formatSlotLabel(item.kind, i + 1, !isZh) }));
 
-    // Count raw labels across ALL canvas nodes + attached inputAssets so duplicates never collide
-    const rawLabelCounts = new Map<string, number>();
-    for (const n of otherNodes) {
-      const key = n.data.label.trim().toLowerCase();
-      rawLabelCounts.set(key, (rawLabelCounts.get(key) ?? 0) + 1);
-    }
-    for (const a of node.data.inputAssets ?? []) {
-      const key = a.name.trim().toLowerCase();
-      rawLabelCounts.set(key, (rawLabelCounts.get(key) ?? 0) + 1);
-    }
-
-    const reservedSlotLabels = new Set<string>();
-    for (const item of slots) {
-      reservedSlotLabels.add(item.slotLabel.trim().toLowerCase());
-      reservedSlotLabels.add(item.altSlotLabel.trim().toLowerCase());
-    }
-
-    // Reserve all slot labels and non-colliding raw labels before allocating disambiguated tokens
-    const usedTokensLower = new Set<string>(reservedSlotLabels);
-    for (const [labelKey, count] of rawLabelCounts.entries()) {
-      if (count === 1 && !reservedSlotLabels.has(labelKey)) {
-        usedTokensLower.add(labelKey);
-      }
-    }
-
-    const metaMap = new Map<
-      string,
-      { token: string; displayLabel: string; hasDuplicateLabel: boolean }
-    >();
-    const dupSeq = new Map<string, number>();
-    for (const n of otherNodes) {
-      const norm = n.data.label.trim().toLowerCase();
-      const isDup = (rawLabelCounts.get(norm) ?? 0) > 1 || reservedSlotLabels.has(norm);
-      if (!isDup) {
-        metaMap.set(n.id, {
-          token: n.data.label,
-          displayLabel: n.data.label,
-          hasDuplicateLabel: false,
-        });
-      } else {
-        let seq = (dupSeq.get(norm) ?? 0) + 1;
-        let candidate = `${n.data.label} #${seq}`;
-        while (usedTokensLower.has(candidate.trim().toLowerCase())) {
-          seq += 1;
-          candidate = `${n.data.label} #${seq}`;
-        }
-        dupSeq.set(norm, seq);
-        usedTokensLower.add(candidate.trim().toLowerCase());
-        metaMap.set(n.id, {
-          token: candidate,
-          displayLabel: candidate,
-          hasDuplicateLabel: true,
-        });
-      }
-    }
-
+    const { rawLabelCounts, reservedSlotLabels, metaMap } = mentionLabels(otherNodes, node.data.inputAssets ?? [], slots);
     const thumbs = slots.map((item) => {
       const norm = item.label.trim().toLowerCase();
       const nodeMeta = item.nodeId ? metaMap.get(item.nodeId) : undefined;
