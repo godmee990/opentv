@@ -263,7 +263,10 @@ describe('Local MiniMax H3 BYO Tela Server Suite', () => {
     assert.equal(savedLocal?.apiKey, API_KEY);
     assert.equal(savedLocal?.notes, 'engine=tela');
 
-    const srv = await createServer();
+    const srv = await createServer({
+      projectsDir: path.join(regDir, 'projects'), configPath: path.join(regDir, 'server.json'),
+      templatesPath: path.join(regDir, 'templates.json'), enableWatcher: false, writeRuntimeState: false,
+    });
     try {
       const badUrlRes = await srv.app.request('/api/local-h3/connect', {
         method: 'POST',
@@ -288,6 +291,8 @@ describe('Local MiniMax H3 BYO Tela Server Suite', () => {
       const okBody = (await okRes.json()) as { provider: ProviderConfig };
       assert.equal(okBody.provider.baseUrl, baseUrl);
       assert.equal(okBody.provider.notes, 'engine=tela');
+      const saved = JSON.parse(await readFile(path.join(regDir, 'server.json'), 'utf8')) as { providers: ProviderConfig[] };
+      assert.equal(saved.providers.find(p => p.id === 'local-minimax-h3')?.baseUrl, baseUrl);
     } finally {
       await srv.close();
     }
