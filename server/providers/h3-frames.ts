@@ -1,3 +1,6 @@
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+
 type ComfyNode = { class_type: string; inputs: Record<string, unknown> };
 
 export function bindH3Frames(workflow: Record<string, unknown>, first: string, last: string) {
@@ -19,4 +22,22 @@ export function bindH3Frames(workflow: Record<string, unknown>, first: string, l
     graph[id] = { class_type: 'LoadImage', inputs: { image } };
     inputs[key] = [String(id), 0];
   }
+}
+
+export async function loadCustomWorkflowTemplate(source: string | undefined, vars: Record<string, string | number>): Promise<Record<string, unknown> | null> {
+  const spec = source?.trim();
+  if (!spec) return null;
+
+  const rawText = !spec.startsWith('{') && existsSync(spec) ? await readFile(spec, 'utf8') : spec;
+
+  let substituted = rawText;
+  for (const [key, val] of Object.entries(vars)) {
+    const token = `{{${key}}}`;
+    const replacement = typeof val === 'number' ? String(val) : JSON.stringify(val).slice(1, -1);
+    substituted = substituted.split(token).join(replacement);
+  }
+  const graph = JSON.parse(substituted) as Record<string, unknown>;
+  bindH3Frames(graph, rawText.includes('{{FIRST_FRAME}}') ? '' : String(vars.FIRST_FRAME),
+    rawText.includes('{{LAST_FRAME}}') ? '' : String(vars.LAST_FRAME));
+  return graph;
 }

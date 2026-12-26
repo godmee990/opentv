@@ -5,7 +5,7 @@ import { sameLayoutContent } from '../projects/layout.ts';
 import { activeCharge, withChargeNode } from '../agents/charge.ts';
 import { diagnoseStoryboard, storyboardDirectory, storyboardRequest } from '../storyboard-diagnostic.ts';
 import { resolveEditorShots, type EditorShot } from './editor-shots.ts';
-import { activeStack, loraPrompt, type LoraRender } from '../../shared/lora.ts';
+import { activeStack, flFrameCount, loraPrompt, type LoraRender } from '../../shared/lora.ts';
 import { recordResult } from '../lora-library.ts';
 import { incompleteEdit, independentStoryboard, shotTreatment } from '../../shared/independent-storyboard.ts';
 import { storyboardPlan, storyboardNode, storyboardDirections } from '../../shared/storyboard-plan.ts';
@@ -2092,14 +2092,15 @@ export class WorkflowExecutor {
     const stack = activeStack(effectiveNode.data.loras);
     const compare = options.loraCompare !== undefined;
     if (stack.length || compare) {
-      const data = effectiveNode.data;
-      if (!stack.length || effectiveNode.type !== 'video' || data.model !== 'local/minimax-h3-ref2va' ||
-          data.providerId !== 'local-minimax-h3' || data.mode !== 'reference-to-video' ||
-          options.referenceReviews?.get(nodeId)?.protocol !== 'h3-companion' || outstanding ||
-          !Number.isSafeInteger(data.seed) || data.seed! < 0 || (data.batchCount ?? 1) !== 1 ||
-          (plan && plan.segments.length !== 1) || (compare && (guarded || !['normal', 'sensitive'].includes(data.videoTreatment ?? '') ||
+      const { data } = effectiveNode, protocol = options.referenceReviews?.get(nodeId)?.protocol;
+      const supported = protocol === 'h3-fl2va'
+        ? !compare && data.model === 'local/minimax-h3-fl2va' && flFrameCount(data.mode) >= 0
+        : protocol === 'h3-companion' && data.model === 'local/minimax-h3-ref2va' && data.mode === 'reference-to-video';
+      if (!stack.length || effectiveNode.type !== 'video' || !supported || data.providerId !== 'local-minimax-h3' || outstanding ||
+          !Number.isSafeInteger(data.seed) || data.seed! < 0 || (data.batchCount ?? 1) !== 1 || (plan && plan.segments.length !== 1) ||
+          (compare && (guarded || !['normal', 'sensitive'].includes(data.videoTreatment ?? '') ||
             options.loraCompare !== (plan?.durationSec ?? data.durationSec ?? 5)))) {
-        throw new NodeValidationError('Review a single Ref2VA video with a fixed seed and approved LoRA settings.');
+        throw new NodeValidationError('Review a single H3 video with a fixed seed and approved LoRA settings.');
       }
     }
     if (!accepted) requireUpscaleReview(effectiveNode, options);
@@ -2185,7 +2186,7 @@ export class WorkflowExecutor {
     const jobId = options.jobId ?? `job-${randomUUID()}`;
     const nodeExecKey = this.nodeExecutionKey(project.id, canvas.id, nodeId);
     const receipt = new ExecutionReceipt(project.rootDir, canvas.id, nodeId,
-      renderReceiptKey(options.idempotencyKey?.trim(), effectiveNode.data, options.loraCompare));
+      renderReceiptKey(options.idempotencyKey?.trim(), effectiveNode.data, options.loraCompare, validationContext.referenceReview?.binding));
     const priorPending = guarded ? undefined : await receipt.pendingJob();
     const preRegisteredOwned = Boolean(options.preRegistered && this.activeNodeJobs.get(nodeExecKey) === jobId);
     if (!preRegisteredOwned && this.cancelledJobs.has(jobId)) throw new Error('Job cancelled');
@@ -2701,7 +2702,7 @@ export class WorkflowExecutor {
         const segmentKey = parts && !options.idempotencyKey
           ? [project.id, canvas.id, nodeId, targetNode.data.takeHistory?.at(-1)?.id ?? 'first'].join(':')
           : executionIdempotencyKey;
-        if (compare && !reviewInputs) throw new NodeValidationError('Verify comparison references before running.');
+        if (stack.length && !reviewInputs) throw new NodeValidationError('Verify LoRA inputs before running.');
         const comparisonId = compare ? createHash('sha256').update(JSON.stringify([
           project.id, canvas.id, nodeId, reviewInputs && reviewFingerprint(reviewInputs), videoPrompt, stack, effectiveNode.data.seed, durationSec,
           aspectRatio, resolvedTakeResolution, effectiveNode.data.generateAudio, reviewInputs?.files, validationContext.videoInputs?.references?.soundtracks, validationContext.referenceReview,
@@ -2732,7 +2733,7 @@ export class WorkflowExecutor {
             !effectiveNode.data.generateAudio, effectiveNode.data.prompt) + videoPrompt.slice(combinedPrompt.length) : videoPrompt;
           const res = await this.providers.generateVideo({
             beforeDispatch: async (submission, spec) => {
-              if (comparison && reviewInputs) {
+              if (lora && reviewInputs) {
                 const latest = await captureRunInputs(this.store, project, canvas, effectiveNode, options.canAccessProject, undefined, editModel);
                 if (reviewFingerprint(latest) !== reviewFingerprint(reviewInputs)) throw new NodeValidationError('Review changed LoRA inputs.');
               }
@@ -3851,7 +3852,7 @@ export class WorkflowExecutor {
         const key = options.idempotencyKey?.trim();
         const order = outstandingVideoOrder(project, initialCanvas.id, id);
         const data = initialCanvas.nodes.find(n => n.id === id)!.data;
-        await new ExecutionReceipt(project.rootDir, initialCanvas.id, id, renderReceiptKey(key ? `${key}:${id}` : undefined, data))
+        await new ExecutionReceipt(project.rootDir, initialCanvas.id, id, renderReceiptKey(key ? `${key}:${id}` : undefined, data, undefined, options.referenceReviews?.get(id)?.binding))
           .check(recoveringJobId(order));
       }
     }

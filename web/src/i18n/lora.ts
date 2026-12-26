@@ -23,9 +23,10 @@ const zh = {
   choose: '添加已安装的 LoRA', insert: '加入触发词', enabled: '启用', up: '上移', down: '下移', remove: '移除',
   combo: '组合名称', saveCombo: '保存组合', reuse: '载入组合', preview: '提示词与强度预览', close: '关闭',
   seed: '固定种子', weight: '强度', compare: '对比 A/B', jobs: '最多生成 2 个视频，共 {seconds} 秒，使用相同提示词、参考和种子。RunPod 运行时间可能产生费用。',
+  single: '关闭后用节点生成单个视频。仅 Ref2VA 支持 A/B 对比。',
   arms: 'A 仅用 Turbo，B 加入已选组合。选定前保留原片。', manual: '请先选择正常或敏感模式，避免自动分类请求。',
   play: '同步播放', pause: '暂停', select: '选用', locked: '固定', pending: '尚未完成，使用相同设置重试。', chosen: '已选用',
-  stale: '请重新选择已校验的版本', readonly: '仅支持单个 Ref2VA 视频，请检查模型、模式与批次数。',
+  stale: '请重新选择已校验的版本', readonly: '仅支持单个 RunPod H3 视频，请检查模型、模式与批次数。',
 };
 const en: typeof zh = {
   title: 'LoRA library', sync: 'Sync catalog', subtitle: 'Sync public metadata. Download weights on demand.', search: 'Name, description, tag, example, notes or trigger',
@@ -50,9 +51,10 @@ const en: typeof zh = {
   choose: 'Add an installed LoRA', insert: 'Include triggers', enabled: 'Enabled', up: 'Move up', down: 'Move down', remove: 'Remove',
   combo: 'Combination name', saveCombo: 'Save combination', reuse: 'Load combination', preview: 'Prompt and weights preview', close: 'Close',
   seed: 'Fixed seed', weight: 'Weight', compare: 'Compare A/B', jobs: 'Up to 2 videos, {seconds} seconds total, with identical prompt, references and seed. RunPod runtime may incur charges.',
+  single: 'Close and run this node to generate one video. A/B requires Ref2VA.',
   arms: 'A uses Turbo alone. B adds your stack. The current output stays until you choose.', manual: 'Choose normal or sensitive mode first to avoid automatic classification.',
   play: 'Play together', pause: 'Pause', select: 'Use take', locked: 'Locked', pending: 'Incomplete. Retry with the same settings.', chosen: 'Selected',
-  stale: 'Reselect a verified version', readonly: 'Use one Ref2VA video. Check model, mode and batch count.',
+  stale: 'Reselect a verified version', readonly: 'Use one RunPod H3 video. Check model, mode and batch count.',
 };
 export const loraZh = mounted ? {} as typeof zh : zh;
 export const loraEn = mounted ? {} as typeof zh : en;

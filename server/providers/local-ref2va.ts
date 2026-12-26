@@ -25,7 +25,7 @@ export function localReferenceRequest(provider: ProviderConfig, model: string, m
   return true;
 }
 
-export async function generateRef2va(opts: LocalVideoGenerationOptions & { idempotencyKey?: string; generateAudio?: boolean; lora?: import('../../shared/lora.ts').LoraRender }, request = fetch): Promise<LocalGenerationResult> {
+export async function generateRef2va(opts: LocalVideoGenerationOptions & { idempotencyKey?: string; generateAudio?: boolean }, request = fetch): Promise<LocalGenerationResult> {
   const endpoint = 'http://127.0.0.1:8199/api/ref2va';
   const probe = await request(endpoint, { redirect: 'error', signal: withTimeout(opts.signal, 10000) })
     .catch(error => { throw new Error('Ref2VA companion unavailable at 127.0.0.1:8199', { cause: error }); });

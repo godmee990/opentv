@@ -2926,7 +2926,7 @@ export class ProviderService {
     if (req.audio && videoMode === 'lipsync') assertLipsyncAudioSupport(model, provider);
     const confirmed = confirmedSyncRequest(req, model, provider, () => this.listProviders());
     const beforeDispatch = await validateVideoRequest(model, provider, { ...req, beforeDispatch: confirmed }, !!edit,
-      () => this.getAgentProviderApiKey(provider), () => this.listProviders());
+      () => this.getAgentProviderApiKey(provider), () => this.listProviders(), this.configPath);
     const referenceOnly = videoMode === 'reference-to-video';
     const engine = provider.kind === 'local-video' ? detectLocalVideoEngine(provider) : undefined;
     if (engine && model.id === 'local/minimax-h3-ref2va' && !req.image && !req.referenceImages?.length && !hasReferenceMedia(req.references)) {
@@ -3451,7 +3451,7 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
           if (context.referenceReview || referenceProtocol(model.compatible?.protocol) ||
               (mixed && !localReferenceRequest(provider, model.id, context.mode, inputs?.references, inputs?.referenceImages.length))) {
             const { preflightReferences } = await import('./reference-inputs.ts');
-            await preflightReferences(model, provider, data, context, workflowPreflight, signal);
+            await preflightReferences(model, provider, data, context, workflowPreflight, signal, service.configPath);
           }
           if (provider.kind === 'openai-compatible') {
             const { assertCompatibleFrameMode, compatibleEditRequest, validateCompatibleEdit } = await import('./compatible-video.ts');

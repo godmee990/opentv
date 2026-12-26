@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp } from 'node:fs/promises';
+import { mockPod, workflow } from './fixtures/fl-lora.ts';
+import { mkdtemp, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -16,7 +17,7 @@ test('desktop library persists ratings and the video picker dispatches only afte
   if (!executablePath || !existsSync('web/dist/index.html')) return t.skip('Requires Chrome and web build');
   const root = await mkdtemp(join(tmpdir(), 'lora-ui-'));
   const fixture = manageOpenDesignFixture(t, root);
-  fixture.setEnvironment({ HOME: root, USERPROFILE: root, TMP: root, TEMP: root, OPENTV_HOME: root,
+  fixture.setEnvironment({ HOME: root, USERPROFILE: root, TMP: root, TEMP: root, OPENTV_HOME: root, OPENTV_LOCAL_H3_WORKFLOW: workflow,
     OPENTV_PROJECTS_DIR: root, OPENTV_TELEMETRY: '0', OPENTV_DESKTOP_APP: '1', OPENTV_PI_AGENT: '0', CLAUDE_CONFIG_DIR: root });
   const server = await createServer({ webDistDir: 'web/dist', projectsDir: root, configPath: join(root, 'config.json'),
     enableWatcher: false, writeRuntimeState: false, templatesPath: join(root, 'templates.json') });
@@ -38,7 +39,7 @@ test('desktop library persists ratings and the video picker dispatches only afte
     data: { label: 'Sky', model: 'local/minimax-h3-ref2va', providerId, mode: 'reference-to-video', durationSec: 3,
       resolution: '480p', videoTreatment: 'normal', prompt: 'Lake', inputAssets: [{ ...image, role: 'reference' }] } });
   const seeds: number[] = [];
-  t.mock.method(server.providers, 'generateVideo', async (input: { model: string; extraParams: { seed: number } }) => {
+  const mockVideo = t.mock.method(server.providers, 'generateVideo', async (input: { model: string; extraParams: { seed: number } }) => {
     seeds.push(input.extraParams.seed);
     return { modelId: input.model, providerId, outputs: [{ buffer: VALID_MP4_BUFFER, mimeType: 'video/mp4' }] };
   });
@@ -204,6 +205,41 @@ test('desktop library persists ratings and the video picker dispatches only afte
     await page.click('[data-testid=review-run]');
     await t.waitFor(() => assert.equal(seeds.length, 2), { timeout: 9000 });
     assert.equal(seeds[0], seeds[1]);
+    mockVideo.mock.restore();
+    await page.goto('about:blank');
+    const graphs = mockPod(t, ['sky.safetensors']);
+    await writeFile(join(root, 'lora-runpod.json'), JSON.stringify({
+      pod: 'test', volume: 'disk', login: 'test-user', identity: join(root, 'key'), projectsRoot: root,
+    }));
+    await server.providers.upsertProvider({ id: providerId, baseUrl: 'https://test-8188.proxy.runpod.net' });
+    const next = await server.store.createProject({ name: 'Blank' });
+    await server.agentRuntime.createSession(next.project.id, { agentId: 'opentv-native', modelId: 'test', mode: 'auto' });
+    await server.store.addNode(next.project.id, next.canvas.id, { type: 'video', id: 'blank', position: { x: 0, y: 0 },
+      data: { model: 'local/minimax-h3-fl2va', providerId, mode: 'text-to-video', durationSec: 5,
+        resolution: '720p', videoTreatment: 'sensitive', prompt: 'Lake' } });
+    await page.setViewport({ width: 720, height: 900 });
+    await page.goto(url + '/projects/' + next.project.id + '/canvas/' + next.canvas.id + '?lang=zh-CN', { waitUntil: 'networkidle2' });
+    await page.$eval('.react-flow__node[data-id="blank"]', el => (el as HTMLElement).click());
+    await page.waitForSelector('[data-testid=lora-picker]', { visible: true });
+    assert.ok(await page.$eval('[data-testid=lora-picker]', el => {
+      const r = el.getBoundingClientRect();
+      return r.left >= 0 && r.right <= innerWidth && el.contains(document.elementFromPoint(r.right - 4, r.top + r.height / 2));
+    }));
+    await page.click('[data-testid=lora-picker]');
+    await page.waitForSelector('dialog.lora select option[value="' + file.id + '"]');
+    await page.select('dialog.lora select', file.id);
+    await page.click('dialog.lora .lr-card label:last-of-type input');
+    assert.equal(await page.$('dialog.lora button.primary'), null);
+    await page.click('dialog.lora header button');
+    await page.click('[data-testid=dock-run-btn]');
+    await page.waitForSelector('[data-testid=review-run]');
+    assert.equal(graphs.length, 0);
+    await page.click('[data-testid=review-run]');
+    await t.waitFor(() => assert.equal(graphs.length, 1), { timeout: 8000 });
+    assert.match(String(graphs[0].video.inputs.prompt), /Lake, Cloud/);
+    assert.equal(graphs[0].video.inputs.first_frame, undefined);
+    assert.equal(graphs[0][1].inputs.lora_name, 'sky.safetensors');
+    assert.deepEqual(graphs[0].turbo.inputs.model, ['1', 0]);
   } catch (error) {
     console.error(await page.evaluate(() => document.body.innerText.slice(-800)));
     throw error;

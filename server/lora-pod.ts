@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { dirname, join, isAbsolute, resolve } from 'node:path';
 import { spawnManaged } from './child-processes.ts';
-import { digest, safeName, turbo, type LoraFile, type LoraSlot } from '../shared/lora.ts';
+import { digest, safeName, isTurbo, type LoraFile, type LoraSlot } from '../shared/lora.ts';
 import { catalog, checkStack } from './lora-library.ts';
 import { encodedPath } from './lora-source.ts';
 import { usesRef2vaCompanion } from './providers/local-ref2va.ts';
@@ -55,11 +55,12 @@ async function ssh(args: string[], input: string, signal?: AbortSignal) {
 export async function verifyWeight(pod: Pod, file: LoraFile, command = ssh, request = fetch, installed?: string, signal?: AbortSignal) {
   const local = file.revision === 'local';
   const name = installed ?? (local ? file.path : 'h3-' + file.sha256 + '.safetensors');
-  if (!safeName.test(name) || name.toLowerCase() === turbo || !file.compatible || !digest.test(file.sha256) ||
+  if (!safeName.test(name) || isTurbo(name) || !file.compatible || !digest.test(file.sha256) ||
       !Number.isSafeInteger(file.size) || file.size < 1 ||
       (!local && !/^[a-f0-9]{40}$/.test(file.revision))) throw Error('Invalid weight');
   const basename = file.path.split('/').at(-1)!;
-  const existing = !local && !installed && safeName.test(basename) && basename.toLowerCase() !== turbo ? basename : name;
+  if (isTurbo(basename)) throw Error('Turbo is already applied');
+  const existing = !local && !installed && safeName.test(basename) ? basename : name;
   const url = 'https://huggingface.co/Sentinel7/h3/resolve/' + file.revision + '/' + encodedPath(file.path);
   const marker = randomUUID();
   const script = [

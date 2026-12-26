@@ -31,7 +31,7 @@ export async function agentReview(store: ProjectStore, service: ProviderService,
   if (!production && !selected.some(n => {
     if (n.type !== 'video') return false;
     const bound = bindExecutionProvider(storyboardNode(canvas, n), { requiredProviderIds }).node;
-    return bound.data.model === 'local/minimax-h3-ref2va' || referenceProtocol(reviewModel(bound, models)?.compatible?.protocol);
+    return bound.data.loras?.some(s => s.enabled) || bound.data.model === 'local/minimax-h3-ref2va' || referenceProtocol(reviewModel(bound, models)?.compatible?.protocol);
   })) return;
   const fingerprints = new Map<string, string>();
   const review = await reviewRun(store, projectId, canvas.id, scope, canvas.revision!, models, singleProjectInputs(projectId), service,

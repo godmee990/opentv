@@ -1,6 +1,6 @@
 import { Button } from 'open-design-ui/button';
 import { useEffect, useRef, useState } from 'react';
-import { activeStack, loraPrompt, slotFor, type LoraCatalog, type LoraSlot } from '@shared/lora';
+import { activeStack, flFrameCount, loraPrompt, slotFor, type LoraCatalog, type LoraSlot } from '@shared/lora';
 import { h3Opening } from '@shared/h3-opening';
 import { storyboardPlan, storyboardPreview, sensitiveFraming } from '@shared/storyboard-plan';
 import type { CanvasNode } from '@shared/types';
@@ -28,7 +28,9 @@ export default function LoraPicker({ node }: { node: CanvasNode }) {
   const slots = data.loras ?? [];
   const plan = storyboardPlan(canvas, node);
   const seconds = plan?.durationSec ?? data.durationSec ?? 5;
-  const supported = data.model === 'local/minimax-h3-ref2va' && data.mode === 'reference-to-video' &&
+  const reference = data.model === 'local/minimax-h3-ref2va' && data.mode === 'reference-to-video';
+  const frames = data.model === 'local/minimax-h3-fl2va' && flFrameCount(data.mode) >= 0;
+  const supported = (reference || frames) &&
     (data.batchCount ?? 1) === 1 && (!plan || plan.segments.length === 1);
   const manual = data.videoTreatment === 'normal' || data.videoTreatment === 'sensitive';
   const files = library?.files.filter(f => f.available && f.compatible && f.installed) ?? [];
@@ -61,7 +63,7 @@ export default function LoraPicker({ node }: { node: CanvasNode }) {
     save(next);
   }
   const active = slots.filter(s => s.enabled);
-  const stale = active.some(s => !files.some(f => f.id === s.id && f.revision === s.revision && f.installed === s.name));
+  const stale = active.some(s => !files.some(f => f.id === s.id && f.revision === s.revision && f.sha256 === s.sha256 && f.installed === s.name));
   const base = plan ? storyboardPreview(plan, false) : (h3Opening(canvas, node)?.prefix ?? '') + (data.prompt?.trim() ?? '');
   const preview = loraPrompt(base, active) + (data.videoTreatment === 'sensitive' ? '\n' + sensitiveFraming : '');
   const compared = history[takes[0]]?.lora;
@@ -120,12 +122,14 @@ export default function LoraPicker({ node }: { node: CanvasNode }) {
       </div>
       <p role="status">{error || (library && !library.podReady ? t.config : stale ? t.stale : !supported ? t.readonly : '')}</p>
       <h3>{t.preview} · {t.seed} {data.seed}</h3>
-      <pre>{preview}{'\n'}Turbo × 1 {active.map(s => ' + ' + s.name + ' × ' + s.strength)}</pre>
-      <p>{t.arms}</p>
-      {!manual && <p>{t.manual}</p>}
-      <label><input type="checkbox" checked={approve} onChange={() => confirm(!approve)} /> {t.jobs.replace('{seconds}', String(2 * seconds))}</label>
-      <Button variant="plain" className="primary" disabled={!approve || !manual || !supported || !active.length || stale || data.seed === undefined ||
-        data.status === 'running' || data.status === 'queued'} onClick={() => { close(); void run(node.id, { loraCompare: seconds }); }}>{t.compare}</Button>
+      <pre>{preview}{'\n'}{active.map(s => s.name + ' × ' + s.strength + ' → ')}Turbo × 1</pre>
+      {reference ? <>
+        <p>{t.arms}</p>
+        {!manual && <p>{t.manual}</p>}
+        <label><input type="checkbox" checked={approve} onChange={() => confirm(!approve)} /> {t.jobs.replace('{seconds}', String(2 * seconds))}</label>
+        <Button variant="plain" className="primary" disabled={!approve || !manual || !supported || !active.length || stale || data.seed === undefined ||
+          data.status === 'running' || data.status === 'queued'} onClick={() => { close(); void run(node.id, { loraCompare: seconds }); }}>{t.compare}</Button>
+      </> : frames && <p>{t.single}</p>}
       {pair && <>
         <h3>{t.history}</h3>
         <div className="lr-pair">{takes.map((idx, i) => {

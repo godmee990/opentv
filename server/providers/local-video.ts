@@ -1,4 +1,4 @@
-import { bindH3Frames } from './h3-frames.ts';
+import { loadCustomWorkflowTemplate } from './h3-frames.ts';
 import { detectLocalVideoEngine, parseLocalVideoNotes, type LocalVideoEngine } from '../../shared/local-video-engine.ts';
 import { probeH3cWeights, readH3Output, resolveH3cExecutable } from './h3-cli.ts';
 import { checkLocalImageEndpoint, LocalImageError, localImageFetch } from './local-image.ts';
@@ -47,6 +47,7 @@ export interface LocalMediaOutput {
 }
 
 export interface LocalVideoGenerationOptions {
+  lora?: import('../../shared/lora.ts').LoraRender;
   references?: import('../../shared/video-references.ts').VideoReferences;
   beforeDispatch?: () => Promise<void>;
   baseUrl?: string;
@@ -358,24 +359,6 @@ async function uploadComfyImage(
   return json.subfolder ? `${json.subfolder}/${json.name}` : json.name;
 }
 
-async function loadCustomWorkflowTemplate(vars: Record<string, string | number>): Promise<Record<string, unknown> | null> {
-  const spec = process.env.OPENTV_LOCAL_H3_WORKFLOW?.trim();
-  if (!spec) return null;
-
-  const rawText = !spec.startsWith('{') && existsSync(spec) ? await readFile(spec, 'utf8') : spec;
-
-  let substituted = rawText;
-  for (const [key, val] of Object.entries(vars)) {
-    const token = `{{${key}}}`;
-    const replacement = typeof val === 'number' ? String(val) : JSON.stringify(val).slice(1, -1);
-    substituted = substituted.split(token).join(replacement);
-  }
-  const graph = JSON.parse(substituted) as Record<string, unknown>;
-  bindH3Frames(graph, rawText.includes('{{FIRST_FRAME}}') ? '' : String(vars.FIRST_FRAME),
-    rawText.includes('{{LAST_FRAME}}') ? '' : String(vars.LAST_FRAME));
-  return graph;
-}
-
 async function buildComfyVideoWorkflow(opts: {
   baseUrl: string;
   apiKey?: string;
@@ -388,10 +371,11 @@ async function buildComfyVideoWorkflow(opts: {
   seed: number;
   firstFrameName?: string;
   lastFrameName?: string;
+  lora?: LocalVideoGenerationOptions['lora'];
   refImageNames: string[];
   signal?: AbortSignal;
 }): Promise<Record<string, unknown>> {
-  const custom = await loadCustomWorkflowTemplate({
+  const custom = await loadCustomWorkflowTemplate(process.env.OPENTV_LOCAL_H3_WORKFLOW, {
     PROMPT: opts.prompt,
     MODEL: opts.model,
     WIDTH: opts.width,
@@ -403,6 +387,11 @@ async function buildComfyVideoWorkflow(opts: {
     LAST_FRAME: opts.lastFrameName || '',
     REF_IMAGE_1: opts.refImageNames[0] || '',
   });
+  if (opts.lora) {
+    if (!custom) throw Error('Missing RunPod FL2VA workflow');
+    const { bindFlLoras } = await import('./fl-lora.ts');
+    bindFlLoras(custom, opts.lora, opts.firstFrameName, opts.lastFrameName);
+  }
   if (custom) return custom;
 
   // Probe /object_info softly to adapt to FreeVideo custom nodes if registered
@@ -942,6 +931,8 @@ async function generateViaH3cCli(opts: LocalVideoGenerationOptions): Promise<Loc
 
 export async function generateLocalVideo(opts: LocalVideoGenerationOptions): Promise<LocalGenerationResult> {
   const engine = detectLocalVideoEngine({ baseUrl: opts.baseUrl, notes: opts.notes });
+  if (opts.lora && (engine !== 'comfyui' || opts.model !== 'local/minimax-h3-fl2va' || opts.lora.comparison ||
+      opts.seed !== opts.lora.seed || opts.prompt !== opts.lora.prompt)) throw Error('Invalid FL2VA LoRA request');
   if (engine === 'h3c') {
     const release = await reserveH3('use');
     return generateViaH3cCli(opts).finally(release);
@@ -950,7 +941,7 @@ export async function generateLocalVideo(opts: LocalVideoGenerationOptions): Pro
     const release = await reserveH3('use');
     return generateViaH3NcnnCli({ ...opts, resolveMedia: resolveInputMedia }).finally(release);
   }
-  await opts.beforeDispatch?.();
+  if (!opts.lora) await opts.beforeDispatch?.();
   if (engine === 'sglang') {
     return generateViaSglangVideo(opts);
   }
@@ -1001,10 +992,12 @@ export async function generateLocalVideo(opts: LocalVideoGenerationOptions): Pro
     seed,
     firstFrameName,
     lastFrameName,
+    lora: opts.lora,
     refImageNames,
     signal: opts.signal,
   });
 
+  if (opts.lora) await opts.beforeDispatch?.();
   return runComfyPromptAndDownload({
     baseUrl,
     apiKey: opts.apiKey,

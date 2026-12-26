@@ -60,7 +60,12 @@ export function checkReferenceReview(model: ModelDescriptor, provider: ProviderC
 }
 
 export async function preflightReferences(model: ModelDescriptor, provider: ProviderConfig, data: CanvasNodeData,
-  context: ResolveModelContext, workflow: boolean, signal?: AbortSignal) {
+  context: ResolveModelContext, workflow: boolean, signal?: AbortSignal, config?: string) {
+  if (context.referenceReview?.protocol === 'h3-fl2va') {
+    const { flReview } = await import('./fl-lora.ts');
+    if (!config || context.mode !== data.mode || context.referenceReview.binding !== (await flReview(config, model, provider, data)).binding) invalid();
+    return;
+  }
   const { referenceImages = [], references } = context.videoInputs ?? {};
   checkReferenceReview(model, provider, referenceImages.length, references, context.referenceReview, data);
   if (context.referenceReview?.protocol === 'h3-companion') {

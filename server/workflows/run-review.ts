@@ -208,7 +208,14 @@ export async function reviewRun(store: ProjectStore, projectId: string, canvasId
     if (reference && !h3 && unsupportedReferenceOptions(node.data)) {
       throw new NodeValidationError(validationMessage('video_ref_unsupported', 'en-US'), 'video_ref_unsupported');
     }
-    if (reference && rows[i].state !== 'reuse' && !rows[i].aspectRatios) {
+    if (model?.id === 'local/minimax-h3-fl2va' && node.data.loras?.some(slot => slot.enabled) && rows[i].state !== 'reuse') {
+      const provider = (await providers.listProviders()).find(p => p.id === model.providerId);
+      if (!provider || rows[i].state !== 'confirm' || node.data.referenceLinks?.length) {
+        throw new NodeValidationError('Review one RunPod H3 video and its settings.');
+      }
+      const { flReview } = await import('../providers/fl-lora.ts');
+      rows[i].references = await flReview(providers.configPath, model, provider, node.data, store.projectsRoot);
+    } else if (reference && rows[i].state !== 'reuse' && !rows[i].aspectRatios) {
       const local = await localizeTemplateInputs(store, project, canvas, node, planned, canAccessProject);
       const refs = collectConsumedNodeMediaRefs(local, node, { entities: project.entities, plannedUpstreamNodeIds: planned });
       const { images, videos, audio, batched } = referencePlan(local, node, planned, project.entities, refs);

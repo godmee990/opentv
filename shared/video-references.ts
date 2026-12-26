@@ -14,7 +14,7 @@ export interface VideoReferences {
   links: ReferenceLink[];
 }
 export interface ReferenceReview {
-  protocol: ReferenceProtocol | 'h3-companion';
+  protocol: ReferenceProtocol | 'h3-companion' | 'h3-fl2va';
   channel: string;
   host: string;
   binding: string;
