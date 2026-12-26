@@ -473,6 +473,7 @@ test('quick tests review lead order, submit once, play back and remove history w
   await page.type('textarea[name=example]', 'Lake ');
   await page.setViewport({ width: 500, height: 820 });
   await page.click(open);
+  await page.waitForSelector('.lr-test fieldset:enabled');
   assert.ok(await page.$eval('.lr-test', el => el.scrollWidth <= el.clientWidth));
   await page.click(action);
   await page.waitForSelector('.lr-test .lr-row > button:not(.primary) + button.primary');
@@ -537,6 +538,7 @@ test('quick tests review lead order, submit once, play back and remove history w
   await t.waitFor(() => assert.equal(catalog(root).files[0].personal?.cover, result.take));
   await page.reload({ waitUntil: 'networkidle2' });
   await page.click('.lr-history summary');
+  if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, 'history.png') });
   assert.equal(await page.$eval('.lr-history pre', el => el.textContent), reviewed);
   await page.click('[data-testid=reuse-prompt]');
   await page.waitForSelector('.lr-test img[alt="blue.png"]');
@@ -545,6 +547,15 @@ test('quick tests review lead order, submit once, play back and remove history w
   await page.click(action);
   await page.waitForFunction(text => document.querySelector('.lr-test pre')?.textContent === text, {}, reviewed);
   await page.click(back);
+  await page.keyboard.press('Escape');
+  const other = { ...file, id: 'd'.repeat(64), path: '1/2/sky2.safetensors' };
+  recordInstall(root, 'test/disk', other, 'sky2.safetensors');
+  await page.reload({ waitUntil: 'networkidle2' });
+  await page.select('article select', other.id);
+  await page.click(open);
+  await page.waitForSelector('.lr-test img[alt="blue.png"]');
+  assert.match(await page.$eval('.lr-test', el => el.textContent), /sky2.safetensors/);
+  assert.deepEqual(await page.$$eval('.lr-test img', imgs => imgs.map(img => img.alt)), ['sky.png', 'blue.png']);
   await page.click('.lr-test .lr-card:nth-child(2) button');
   await page.waitForSelector('.lr-test img[alt="blue.png"]', { hidden: true });
   await upload('male', 'blue.png');
@@ -556,7 +567,9 @@ test('quick tests review lead order, submit once, play back and remove history w
   assert.deepEqual(await Promise.all(call.referenceImages!.map(v => typeof v === 'string' ? readFile(v) : v)), [VALID_PNG_BUFFER, blue]);
   assert.equal(calls.length, 1);
   await page.keyboard.press('Escape');
-  await page.type('textarea[name=notes]', ' edited');
+  await page.focus('textarea[name=notes]');
+  await page.keyboard.press('End');
+  await page.keyboard.type(' edited');
   const remove = '[data-testid=remove-result]';
   page.once('dialog', dialog => dialog.dismiss());
   await page.click(remove);

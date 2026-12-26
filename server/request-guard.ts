@@ -86,6 +86,7 @@ const optionalBodies = new Set([
 export const multipartRoutes: ReadonlySet<string> = new Set([
   'POST /file-transcription',
   'POST /loras/prepare-test',
+  'POST /loras/lead/:role',
   'POST /remake/adapt/analyze',
   'POST /remake/adapt/:analysisId/upload-cast',
 ]);
