@@ -94,6 +94,7 @@ export function reviewRow(canvas: CanvasDocument, node: CanvasNode, models: read
     const current = [durationSec === undefined ? '' : durationSec + 's', resolution].filter(Boolean).join(' · ');
     return { ...row, state: 'blocked', reason: 'spec', current, choices };
   }
+  if (node.type === 'video' && node.data.loras?.some(s => s.enabled)) return { ...row, state: 'confirm' };
   if (referenceProtocol(model?.compatible?.protocol)) return { ...row, state: 'confirm' };
   if (node.type === 'image' && validateCanvasNodeInputs(canvas, node, {
     models, plannedUpstreamNodeIds: targets,

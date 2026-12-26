@@ -11,6 +11,7 @@ import type { BeforeVideoDispatch, VideoQueueStateEvent } from './opendesign.ts'
 import type { VideoReceipt } from './media-recovery.ts';
 
 export interface VideoGenerationRequest {
+  lora?: import('../../shared/lora.ts').LoraRender;
   videoReview?: import('../../shared/video-upscale.ts').VideoUpscaleReview;
   outscale?: number;
   syncBinding?: string;
@@ -57,6 +58,7 @@ export async function validateVideoRequest(model: ModelDescriptor, provider: Pro
   edit: boolean, currentKey: () => Promise<string | undefined>, currentProviders?: () => Promise<ProviderConfig[]>): Promise<BeforeVideoDispatch | undefined> {
   const selfContained = referenceProtocol(model.compatible?.protocol);
   const local = localReferenceRequest(provider, model.id, req.mode, req.references, req.referenceImages?.length);
+  if (req.lora && (!local || req.referenceReview?.protocol !== 'h3-companion')) throw new NodeValidationError('LoRA requires reviewed Ref2VA inputs.');
   if (req.referenceReview?.protocol === 'h3-companion' && !local) {
     throw new NodeValidationError('Review the Ref2VA mode and destination again.');
   }

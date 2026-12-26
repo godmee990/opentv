@@ -74,8 +74,10 @@ export function validate(form, allowed) {
       check(typeof ref.use_soundtrack === 'boolean', 'Invalid use_soundtrack');
     }
   }
-  check(Array.isArray(loras) && loras.every(l => l && allowed.includes(l.name) &&
-    l.name !== turbo && Number.isFinite(l.strength)), 'Invalid LoRA or strength');
+  check(Array.isArray(loras) && loras.length <= 8 && loras.every(l => l && typeof l.name === 'string' &&
+    l.name.toLowerCase() !== turbo && Number.isFinite(l.strength) && Math.abs(l.strength) <= 2 &&
+    (typeof allowed === 'function' ? allowed(l) : allowed.includes(l.name))) &&
+    new Set(loras.map(l => l.name)).size === loras.length, 'Invalid LoRA or strength');
   return { prompt, references, loras };
 }
 

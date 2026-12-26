@@ -4,6 +4,8 @@ import { h3Video, routeVideos } from '../../shared/h3-routing.ts';
 import { sameLayoutContent } from '../projects/layout.ts';
 import { activeCharge, withChargeNode } from '../agents/charge.ts';
 import { diagnoseStoryboard, storyboardDirectory, storyboardRequest } from '../storyboard-diagnostic.ts';
+import { activeStack, loraPrompt, type LoraRender } from '../../shared/lora.ts';
+import { recordResult } from '../lora-library.ts';
 import { incompleteEdit, independentStoryboard, shotTreatment } from '../../shared/independent-storyboard.ts';
 import { storyboardPlan, storyboardNode, storyboardDirections } from '../../shared/storyboard-plan.ts';
 import { decisionKey, resolveTreatment, resolveSensitiveWriter } from '../../shared/treatment.ts';
@@ -212,6 +214,7 @@ export interface ProviderGatewayLike extends AudioModelSource, CreativeWriter {
 }
 
 export interface RunNodeOptions extends ExecutionOptions {
+  loraCompare?: number;
   editSources?: Map<string, Blob>;
   externalMcp?: boolean;
   confirmedVideoOrderId?: string;
@@ -2148,9 +2151,22 @@ export class WorkflowExecutor {
     const accepted = switched && (!isVideoEditOrder(outstanding) || replace) ? undefined : outstanding;
     const { node: effectiveNode, requiredProviderId } = !guarded && isVideoEditOrder(accepted)
       ? { node: requestedNode, requiredProviderId: undefined } : bindExecutionProvider(requestedNode, options);
+    const stack = activeStack(effectiveNode.data.loras);
+    const compare = options.loraCompare !== undefined;
+    if (stack.length || compare) {
+      const data = effectiveNode.data;
+      if (!stack.length || effectiveNode.type !== 'video' || data.model !== 'local/minimax-h3-ref2va' ||
+          data.providerId !== 'local-minimax-h3' || data.mode !== 'reference-to-video' ||
+          options.referenceReviews?.get(nodeId)?.protocol !== 'h3-companion' || outstanding ||
+          !Number.isSafeInteger(data.seed) || data.seed! < 0 || (data.batchCount ?? 1) !== 1 ||
+          (plan && plan.segments.length !== 1) || (compare && (guarded || !['normal', 'sensitive'].includes(data.videoTreatment ?? '') ||
+            options.loraCompare !== (plan?.durationSec ?? data.durationSec ?? 5)))) {
+        throw new NodeValidationError('Review a single Ref2VA video with a fixed seed and approved LoRA settings.');
+      }
+    }
     if (!accepted) requireUpscaleReview(effectiveNode, options);
     await activeCharge.getStore()?.reviewed?.verifyInputs?.(canvas, effectiveNode);
-    const requestedCount = !(replace && switched) && (effectiveNode.type === 'image' || effectiveNode.type === 'video')
+    const requestedCount = compare ? 2 : !(replace && switched) && (effectiveNode.type === 'image' || effectiveNode.type === 'video')
       ? Math.max(1, Math.min(4, Math.round(effectiveNode.data.batchCount ?? 1))) : 1;
     let succeededCount = 0;
     const startGeneration = () => trace.start({
@@ -2230,7 +2246,9 @@ export class WorkflowExecutor {
     let rejectedImage = targetNode.data.rejectedImage;
     const jobId = options.jobId ?? `job-${randomUUID()}`;
     const nodeExecKey = this.nodeExecutionKey(project.id, canvas.id, nodeId);
-    const receipt = new ExecutionReceipt(project.rootDir, canvas.id, nodeId, options.idempotencyKey?.trim());
+    const receiptKey = options.idempotencyKey?.trim();
+    const receipt = new ExecutionReceipt(project.rootDir, canvas.id, nodeId, receiptKey && stack.length
+      ? receiptKey + ':' + createHash('sha256').update(JSON.stringify([stack, effectiveNode.data.seed, compare])).digest('hex') : receiptKey);
     const priorPending = guarded ? undefined : await receipt.pendingJob();
     const preRegisteredOwned = Boolean(options.preRegistered && this.activeNodeJobs.get(nodeExecKey) === jobId);
     if (!preRegisteredOwned && this.cancelledJobs.has(jobId)) throw new Error('Job cancelled');
@@ -2426,23 +2444,34 @@ export class WorkflowExecutor {
       const currentNode = canvas.nodes.find((n) => n.id === nodeId)!;
 
       const updatePatch: Partial<CanvasNode['data']> = {};
+      let lora: LoraRender | undefined;
+      let loraElapsed = 0;
+      const saveLora = (take: NodeTake) => {
+        if (take.lora && take.outputAssets?.[0]) recordResult(this.store.projectsRoot, {
+          project: project.id, node: nodeId, take: take.id, asset: take.outputAssets[0],
+          render: take.lora, elapsed: take.durationMs ?? 0,
+        });
+      };
       const saveBatchTake = async (fields: Pick<NodeTake, 'costUsd' | 'outputAssets' | 'aspectRatio' | 'durationSec' | 'mode' | 'outputMetadataSource'>) => {
         const take: NodeTake = videoOrder ? { ...videoOrder.take, ...fields } : {
           id: `take-${randomUUID().slice(0, 6)}`, createdAt: new Date().toISOString(),
           modelId: usedModel, providerId: usedProviderId, prompt: combinedPrompt,
+          ...(lora && { lora, durationMs: loraElapsed }),
           ...(resolvedTakeResolution !== undefined ? { resolution: resolvedTakeResolution } : {}),
           ...fields,
         };
         const total = (job.totalCostUsd ?? 0) + (take.costUsd ?? 0);
         canvas = await this.setNodeStatus(project.id, canvas.id, nodeId, 'running', existing => {
           const history = existing.data.takeHistory ?? [];
+          if (compare) return { takeHistory: [...history, take] };
           return {
             takeHistory: [...history, take], activeTakeIndex: history.length,
             outputAssets: take.outputAssets, lastCostUsd: total,
           };
         }, jobId, revision, runId);
         succeededCount++;
-        pendingStale = true;
+        saveLora(take);
+        pendingStale = !compare;
         // Video orders already contribute to the project total through their receipts.
         if (!videoOrder) {
           savedBatchTake = true;
@@ -2721,7 +2750,7 @@ export class WorkflowExecutor {
         if (!videoReview && !atlasUpscalerId('video', effectiveNode.data)) resolvedTakeResolution ??= '720p';
         const treatment = shotTreatment(canvas, effectiveNode, plan, resolveTreatment(canvas, effectiveNode).treatment);
         updatePatch.decisionKey = 'manual';
-        const videoPrompt = await videoGenerationPrompt(this.providers, combinedPrompt, videoMode,
+        const videoPrompt = await videoGenerationPrompt(this.providers, loraPrompt(combinedPrompt, stack), videoMode,
           { ...effectiveNode, data: { ...effectiveNode.data, videoTreatment: treatment } },
           canvas.nodes, upstream.referenceImagePaths.length, controller.signal, route => {
             updatePatch.videoDecision = route;
@@ -2733,7 +2762,11 @@ export class WorkflowExecutor {
         const segmentKey = parts && !options.idempotencyKey
           ? [project.id, canvas.id, nodeId, targetNode.data.takeHistory?.at(-1)?.id ?? 'first'].join(':')
           : executionIdempotencyKey;
-        const batchCount = parts?.length ?? (supersededOrder ? 1 : Math.max(1, Math.min(4, Math.round(effectiveNode.data.batchCount ?? 1))));
+        const comparisonId = compare ? createHash('sha256').update(JSON.stringify([
+          project.id, canvas.id, nodeId, videoPrompt, stack, effectiveNode.data.seed, durationSec,
+          aspectRatio, resolvedTakeResolution, effectiveNode.data.generateAudio, reviewInputs?.files, validationContext.referenceReview,
+        ])).digest('hex') : undefined;
+        const batchCount = compare ? 2 : parts?.length ?? (supersededOrder ? 1 : Math.max(1, Math.min(4, Math.round(effectiveNode.data.batchCount ?? 1))));
         const savedRefs: AssetRef[] = [];
         let totalVideoCost = 0;
         let hasVideoProviderCost = false;
@@ -2744,7 +2777,13 @@ export class WorkflowExecutor {
           trace.move('generate');
           priorVideoTake ||= savedBatchTake;
           dispatched = priorVideoTake || !this.providers.checksDispatch;
-          const batchSeed = effectiveNode.data.seed !== undefined ? effectiveNode.data.seed + batchIdx : undefined;
+          const batchSeed = effectiveNode.data.seed !== undefined ? effectiveNode.data.seed + (compare ? 0 : batchIdx) : undefined;
+          const arm = batchIdx ? 'B' : 'A';
+          const comparison = comparisonId ? { id: comparisonId, arm } as const : undefined;
+          lora = stack.length ? { stack, seed: batchSeed!, prompt: videoPrompt, comparison } : undefined;
+          if (comparison && !batchIdx && reviewInputs && currentNode.data.takeHistory?.some(t =>
+              t.lora?.comparison?.id === comparison.id && t.lora.comparison.arm === 'A' && t.outputAssets?.length)) continue;
+          const armStart = Date.now();
           const orderId = batchIdx === batchCount - 1 ? jobId : `${jobId}-b${batchIdx}`;
           const part = parts?.[batchIdx];
           const partPrompt = part && batchIdx ? storyboardDirections(part, plan!.manifest,
@@ -2867,7 +2906,7 @@ export class WorkflowExecutor {
             },
             model: requestedModel,
             ...mediaRoute,
-            prompt: partPrompt,
+            prompt: partPrompt, lora,
             negativePrompt: effectiveNode.data.negativePrompt,
             aspectRatio,
             resolution: resolvedTakeResolution,
@@ -2889,7 +2928,7 @@ export class WorkflowExecutor {
             mode: validationContext.mode,
             nodeMode: modeLower,
             seed: batchSeed,
-            idempotencyKey: batchCount > 1 ? segmentKey + '-b' + batchIdx : executionIdempotencyKey,
+            idempotencyKey: comparison ? comparison.id + comparison.arm : batchCount > 1 ? segmentKey + '-b' + batchIdx : executionIdempotencyKey,
             queueTicket: sharedQueueTicket,
             queueMaxConcurrency: options.queueMaxConcurrency,
             queueAbortSignal: options.queueAbortSignal,
@@ -2922,7 +2961,8 @@ export class WorkflowExecutor {
           );
           videoMetadataSource = savedVideo.outputMetadataSource;
           const batchRefs = savedVideo.outputAssets;
-          savedRefs.push(...batchRefs);
+          loraElapsed = Date.now() - armStart;
+          if (!compare || batchIdx) savedRefs.push(...batchRefs);
 
           if (batchIdx < batchCount - 1 && videoOrder) {
             // Commit paid items before starting the next one so a later timeout
@@ -3191,6 +3231,7 @@ export class WorkflowExecutor {
         effectiveNode.type === 'video' ||
         effectiveNode.type === 'editor';
       const take: NodeTake = {
+        ...(lora && { lora }),
         ...(videoOrder?.take.upscaleNeedsReview && { upscaleNeedsReview: true as const }),
         id: videoOrder?.take.id ?? `take-${randomUUID().slice(0, 6)}`,
         createdAt: new Date().toISOString(),
@@ -3219,7 +3260,7 @@ export class WorkflowExecutor {
             !effectiveNode.data.generateAudio, effectiveNode.data.prompt)).join('\n\n')
           : combinedPrompt,
         costUsd: videoOrder ? videoOrder.take.costUsd : savedBatchTake ? Math.max(0, costUsd - savedTakeCost) : costUsd,
-        durationMs,
+        durationMs: lora ? loraElapsed : durationMs,
         ...(updatePatch.outputText !== undefined
           ? { textContent: updatePatch.outputText }
           : {}),
@@ -3241,7 +3282,7 @@ export class WorkflowExecutor {
         canvas.id,
         nodeId,
         'completed',
-        existing => ({
+        existing => compare ? { takeHistory: appendTake(existing).takeHistory, errorMessage: undefined } : ({
           ...updatePatch,
           ...appendTake(existing),
           rejectedImage: undefined,
@@ -3258,7 +3299,8 @@ export class WorkflowExecutor {
       );
 
       succeededCount++;
-      canvas = await markOutputChanged(canvas);
+      saveLora(take);
+      if (!compare) canvas = await markOutputChanged(canvas);
 
       if (videoOrder) {
         await this.recordVideoOrder(project.id, { ...videoOrder, status: 'saved' });
@@ -3479,6 +3521,10 @@ export class WorkflowExecutor {
           if (chosen.providerId) dataPatch.providerId = chosen.providerId;
           reconcileAudioNodeModelUpdate(existing.data, dataPatch, models);
         }
+        if (chosen.lora?.comparison) {
+          dataPatch.loras = chosen.lora.comparison.arm === 'A' ? [] : chosen.lora.stack;
+          dataPatch.seed = chosen.lora.seed;
+        }
         const nextNode = { ...existing, data: { ...existing.data, ...dataPatch } };
         return {
           patch: { nodes: current.nodes.map(node => node.id === nodeId ? nextNode : node) },
@@ -3490,6 +3536,11 @@ export class WorkflowExecutor {
     if (ignoredStaleSeq) {
       return { node: updatedNode, canvas: updatedCanvas, ignored: true };
     }
+    const selected = updatedNode.data.takeHistory?.[takeIndex];
+    if (selected?.lora && selected.outputAssets?.[0]) recordResult(this.store.projectsRoot, {
+      project: projectId, node: nodeId, take: selected.id, asset: selected.outputAssets[0],
+      render: selected.lora, elapsed: selected.durationMs ?? 0, chosen: true,
+    });
     const nodeLabel = updatedNode.data.label || updatedNode.type;
     const stalePropagated = await this.propagateDownstreamStale(
       projectId,

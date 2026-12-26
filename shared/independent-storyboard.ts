@@ -1,3 +1,4 @@
+import { activeStack } from './lora.ts';
 import type { CanvasDocument, CanvasNode } from './types.ts';
 import { media, storyboardDirections, storyboardPlan } from './storyboard-plan.ts';
 import { getDefaultNodeDimensions, getDirectorBranches } from './canvas-graph.ts';
@@ -84,7 +85,7 @@ export function independentStoryboard(canvas: CanvasDocument, sourceId: string, 
         providerId: 'local-minimax-h3', model: inputAssets.length ? 'local/minimax-h3-ref2va' : 'local/minimax-h3-fl2va',
         mode: inputAssets.length ? 'reference-to-video' : 'text-to-video', inputAssets,
         prompt: settings?.prompt ?? '', negativePrompt: settings?.negativePrompt, presets: settings?.presets,
-        aspectRatio, resolution, seed: settings?.seed, fps: settings?.fps, generateAudio: settings?.generateAudio ?? false,
+        aspectRatio, resolution, loras: settings?.loras, seed: settings?.seed, fps: settings?.fps, generateAudio: settings?.generateAudio ?? false,
         videoTreatment: settings?.videoTreatment ?? 'auto', durationSec: shot.durationSec,
       },
     });
@@ -123,6 +124,11 @@ export function independentScope({ canvas, videoIds, editorId }: ReturnType<type
     const data = video.data;
     if (data.status !== 'completed' || data.stale || !data.outputAssets?.some(a => a.kind === 'video')) return true;
     const take = data.takeHistory?.[data.activeTakeIndex ?? -1];
+    const stack = activeStack(data.loras);
+    if (stack.length || take?.lora) {
+      const selected = take?.lora?.comparison?.arm === 'A' ? [] : take?.lora?.stack ?? [];
+      if (!take || take.lora?.seed !== data.seed || JSON.stringify(stack) !== JSON.stringify(selected)) return true;
+    }
     if (!take) return false;
     const directions = storyboardDirections(plan.segments[0], plan.manifest, !data.generateAudio, data.prompt?.trim());
     return take.durationSec !== plan.durationSec || (!data.presets && take.prompt !== directions);

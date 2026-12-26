@@ -1604,7 +1604,7 @@ export async function createServer(
       typeof rawBody.idempotencyKey === 'string' ? rawBody.idempotencyKey.trim() : undefined;
     const headerIdempotencyKey = c.req.header('idempotency-key')?.trim() || undefined;
     const idempotencyKey = headerIdempotencyKey || bodyIdempotencyKey || undefined;
-    const { idempotencyKey: _ignoredKey, expectedRevision, expectedVideoSpecs, confirmation, confirmedVideoOrderId, ...overrides } = rawBody;
+    const { idempotencyKey: _ignoredKey, expectedRevision, expectedVideoSpecs, confirmation, confirmedVideoOrderId, loraCompare, ...overrides } = rawBody;
     let checked: ReturnType<typeof confirmRun> | undefined;
     if (confirmation !== undefined) {
       if (Object.keys(overrides).length) throw new NodeValidationError('Review overrides separately.');
@@ -1614,6 +1614,10 @@ export async function createServer(
     if (expectedRevision !== undefined && typeof expectedRevision !== 'string') {
       return c.json({ error: 'Invalid expectedRevision' }, 400);
     }
+    if (loraCompare !== undefined && (!apiToken || checked?.referenceReviews.get(nodeId)?.protocol !== 'h3-companion' ||
+        typeof loraCompare !== 'number' || !Number.isInteger(loraCompare) || loraCompare < 1 || loraCompare > 15)) {
+      throw new NodeValidationError('Review the LoRA comparison again.');
+    }
     const ctx = extractRequestTrackingContext(c.req.raw);
     return jobs.run(c, { kind: 'node', projectId, canvasId, nodeId, cancellable: true }, async ({ jobId, signal }) => {
       return executor.runNode(projectId, canvasId, nodeId, {
@@ -1622,7 +1626,7 @@ export async function createServer(
         jobId,
         idempotencyKey,
         expectedRevision,
-        referenceReviews: checked?.referenceReviews, upscales: checked?.upscales, expectedVideoSpecs: expectedVideoSpecs as ExpectedVideoSpecs | undefined,
+        loraCompare, referenceReviews: checked?.referenceReviews, upscales: checked?.upscales, expectedVideoSpecs: expectedVideoSpecs as ExpectedVideoSpecs | undefined,
         confirmedVideoOrderId: typeof confirmedVideoOrderId === 'string' ? confirmedVideoOrderId : undefined,
         overrides: Object.keys(overrides).length > 0 ? overrides : undefined,
         signal,

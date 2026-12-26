@@ -83,6 +83,7 @@ export function videoOrderInputKey(project: ProjectInputs, canvas: CanvasDocumen
     aspectRatio ?? project.aspectRatio ?? '9:16', media, generateAudio ?? false, ...(links.length ? [links] : []),
     ...(plan?.local ? [plan.manifest.map(r => [r.kind, r.input.sourceProjectId, r.input.relativePath, r.kind === 'video' && r.soundtrack])] : []),
     ...(plan ? [plan.mode, plan.segments.map(part => part.windows.map(w => w.end))] : []),
+    ...(node.data.loras?.length ? [node.data.loras, node.data.seed] : []),
     ...(treatment !== 'auto' ? [treatment] : []),
   ]);
 }

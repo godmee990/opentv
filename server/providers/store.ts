@@ -3086,8 +3086,14 @@ export class ProviderService {
     }
 
     if (provider.kind === 'local-video') {
+      if (req.lora) {
+        const { binding, getPod } = await import('../lora-pod.ts');
+        const { checkStack, catalog } = await import('../lora-library.ts');
+        const pod = await getPod(this.configPath, [provider]);
+        checkStack(catalog(pod.projectsRoot, binding(pod)).files, req.lora.stack);
+      }
       const res = await (companion ? generateRef2va : generateLocalVideo)({
-        references: req.references, generateAudio: req.generateAudio,
+        lora: req.lora, references: req.references, generateAudio: req.generateAudio,
         idempotencyKey: req.idempotencyKey,
         beforeDispatch,
         baseUrl: provider.baseUrl || DEFAULT_LOCAL_H3_URL,
@@ -3649,7 +3655,7 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
         frameIssue: input.frameIssue,
         image: input.firstFramePath,
         lastImage: input.lastFramePath,
-        references: input.references, referenceReview: input.referenceReview,
+        lora: input.lora, references: input.references, referenceReview: input.referenceReview,
         referenceImages: input.referenceImagePaths,
         syncBinding: input.syncBinding,
         videoEditInputs: input.videoEditInputs,

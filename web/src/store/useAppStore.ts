@@ -293,7 +293,7 @@ const STALE_TRIGGER_KEYS: ReadonlyArray<keyof CanvasNodeData> = [
   'voiceId',
   'speakerVoice',
   'audioTrackKind',
-  'seed',
+  'seed', 'loras',
   'presets',
   'inputAssets', 'imageMask', 'referenceLinks',
   'scriptShots',

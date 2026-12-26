@@ -121,7 +121,7 @@ export async function runNode(
   // saving canvas, optimistic running state, or creating any job.
   const activeEntities = get().getActiveProject()?.entities;
   const mediaHealth = get().canvasMediaHealth[canvasKey(activeProjectId, activeCanvasId)];
-  const needsReview = Boolean(currentCanvas && targetNode && !Object.keys(overrides ?? {}).length &&
+  const needsReview = Boolean(currentCanvas && targetNode && (!Object.keys(overrides ?? {}).length || overrides?.loraCompare) &&
     reviewRow(currentCanvas, targetNode, models, new Set([nodeId]), activeProject?.aspectRatio).state !== 'run');
   if (targetNode) {
     const validationIssue = validateCanvasNodeInputs(currentCanvas, targetNode, {

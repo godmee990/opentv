@@ -133,6 +133,7 @@ export interface ConsistencyLock {
 }
 
 export interface NodeTake {
+  lora?: import('./lora.ts').LoraRender;
   id: string;
   createdAt: string;
   modelId?: string;
@@ -382,6 +383,7 @@ export interface CanvasNodeData extends Record<string, unknown>, TreatmentSettin
   keepClipAudio?: boolean;
   burnSubtitles?: boolean;
   voiceId?: string;
+  loras?: import('./lora.ts').LoraSlot[];
   seed?: number;
   fps?: number;
   width?: number;

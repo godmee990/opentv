@@ -115,6 +115,7 @@ export interface WorkflowVideoInput {
   audioPath?: string;
   mode?: string;
   nodeMode?: string;
+  lora?: import('../../shared/lora.ts').LoraRender;
   seed?: number;
   idempotencyKey?: string;
   queueTicket?: number;
