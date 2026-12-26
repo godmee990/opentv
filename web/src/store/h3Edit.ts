@@ -1,9 +1,9 @@
 import { getNodeOutputPorts, reconcileEdgesForNodeMode } from '@shared/canvas-ports';
 import { orderH3Images } from '@shared/h3-opening';
 import { h3Video } from '@shared/h3-routing';
-import { refLimit } from '@shared/storyboard-plan';
+import { refLimit } from '@shared/h3-limits';
 import type { CanvasDocument, CanvasEdge, CanvasNode, CanvasNodeData } from '@shared/types';
-import { h3InputError } from '../i18n/generation-modes';
+import { h3InputError } from '../i18n/h3-input';
 
 export function editH3(canvas: CanvasDocument, node: CanvasNode, patch: Partial<CanvasNodeData>,
   warn: (message: string, kind: 'warning') => void, locale: string,

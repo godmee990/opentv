@@ -1,3 +1,5 @@
+import { refLimit } from './h3-limits.ts';
+export { refLimit } from './h3-limits.ts';
 import type { AssetRef, CanvasDocument, CanvasNode, ScriptShot } from './types.ts';
 
 type Window = { shot: ScriptShot; start: number; end: number };
@@ -23,10 +25,6 @@ export function referenceManifest<T>(images: T[], videos: T[], audio: T[], sound
     })),
     ...audio.map(input => ({ kind: 'audio' as const, input, label: '<Audio ' + (++audioIndex) + '>' })),
   ];
-}
-
-export function refLimit(images: number, videos: number, audio: number) {
-  if (images > 9 || videos > 3 || audio > 3) return 'Ref2VA supports up to 9 images, 3 videos and 3 audio files.';
 }
 
 export function media(canvas: CanvasDocument, node: CanvasNode) {
