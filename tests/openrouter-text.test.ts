@@ -68,6 +68,53 @@ test('only opted-in shot details show a safe upstream HTTP 403 message', async t
   assert.equal((await send(true)).upstreamMessage, undefined);
 });
 
+test('shot details preserve filtered denial fragments without assigning a cause or copying arbitrary text', async t => {
+  const app = draftRoutes(provider, '');
+  let error: Record<string, unknown>;
+  t.mock.method(globalThis, 'fetch', async (url: string) => String(url).endsWith('/models')
+    ? Response.json({ data: [{ id: model, name: 'Test', supported_parameters: ['max_tokens'],
+      architecture: { input_modalities: ['text'], output_modalities: ['text'] } }] })
+    : Response.json({ error }, { status: 403 }));
+  async function send(message: string, showDenial = true, metadata = {}, status?: string) {
+    error = { code: 403, message, metadata: { provider_name: 'Google', ...metadata }, status };
+    const response = await app.request('/suggest', { method: 'POST', body: JSON.stringify({ prompt, model, showDenial }) });
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const result = await response.json();
+    assert.equal(result.diagnostics.reason, 'forbidden');
+    assert.doesNotMatch(JSON.stringify(result.diagnostics), /moderation|flagged|policy|SAFETY/);
+    assert.doesNotMatch(JSON.stringify(result), /Lake|fixture|PRIVATE|Alice|example|123abc|lanterns|not-a-code/i);
+    return result;
+  }
+  for (const [message, pattern] of [
+    ['Your request was blocked by our moderation system.', /request was blocked.*moderation/i],
+    ["This request was blocked due to the provider's content policy.", /request was blocked.*content policy/i],
+    ['The prompt was blocked for safety reasons.', /prompt was blocked.*safety/i],
+    ['This request was flagged as potentially violating our content policy.', /request was flagged.*content policy/i],
+    ['Your input was flagged: "Lake lanterns" (req-123abc)', /input was flagged/i],
+    ['Prompt blocked: PROHIBITED_CONTENT. See https://example.org/PRIVATE', /prompt blocked.*PROHIBITED_CONTENT/i],
+    ['content flagged (Alice@example.org) due to unprecedented restrictions', /content flagged/i],
+    ['Content is not allowed by this provider: {"raw":"PRIVATE"}', /content is not allowed by this provider/i],
+    ['Provider returned error: fixture', /provider returned error/i],
+    ['Request not allowed: ' + 'x'.repeat(5000), /request not allowed/i],
+    ["Provider rejected the request. It isn't available in your region (id 123abc)", /provider rejected.*region/i],
+    ['PROHIBITED_CONTENT', /PROHIBITED_CONTENT/],
+  ] as const) {
+    const result = await send(message);
+    const display = result.upstreamMessage ?? result.denialEvidence?.fragments;
+    assert.match(display, pattern, message);
+    assert.ok(display.length <= 240);
+    if (!result.upstreamMessage && display !== message) assert.match(display, /…/);
+  }
+  const meta = { reasons: ['SAFETY', 'not-a-code', 'PRIVATE', {}, 'SAFETY', 'content_policy_violation'] };
+  const result = await send('Provider returned error', true, meta, 'PERMISSION_DENIED');
+  assert.deepEqual(result.denialEvidence, { reasons: ['SAFETY', 'content_policy_violation'], status: 'PERMISSION_DENIED' });
+  assert.equal((await send('Prompt blocked', false, meta, 'PERMISSION_DENIED')).denialEvidence, undefined);
+  assert.equal((await send('PRIVATE "prompt blocked" https://example.org/moderation', true, {}, 'PRIVATE')).denialEvidence, undefined);
+  const flagged = await send('Access denied for additional approval', true, { flagged_input: 'additional approval' });
+  assert.equal(flagged.upstreamMessage, undefined);
+  assert.doesNotMatch(JSON.stringify(flagged), /additional approval/);
+});
+
 const cases = [
   ['content_policy_violation', 'moderation'], ['refusal', 'refusal'], ['permission_denied', 'permission'],
   ['guardrail', 'guardrail'], ['openrouter_key_limit', 'keyLimit'], ['openrouter_workspace_budget', 'workspace'],
