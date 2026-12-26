@@ -59,6 +59,7 @@ export interface LoraResult {
   take: string;
   asset: AssetRef;
   render: LoraRender;
+  quick?: { prompt: string; insert: boolean };
   elapsed: number;
   chosen?: boolean;
 }

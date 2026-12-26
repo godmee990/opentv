@@ -2,7 +2,7 @@ declare const __OPENTV_MOUNTED__: boolean;
 const mounted = typeof __OPENTV_MOUNTED__ !== 'undefined' && __OPENTV_MOUNTED__;
 const zh = {
   test: {
-    open: '快速测试', male: '男主', female: '女主', add: '插入引用', replace: '替换图片', upload: '上传图片',
+    reuse: '复用提示词', open: '快速测试', male: '男主', female: '女主', add: '插入引用', replace: '替换图片', upload: '上传图片',
     hint: '可选 PNG、JPEG 或 WebP，每张不超过 20 MB。按男主、女主排序，单图始终为 <Picture 1>。检查时会保存独立测试项目和图片，即使未生成也会保留。',
     settings: '快速 · 480p · 16:9 · 3 秒 · 静音 · 1 条', text: '未添加图片，将使用文生视频。',
     review: '检查提交内容', reviewing: '正在检查…', edit: '返回编辑', generate: '确认生成', cost: '提示词和所选图片将发送至下方 RunPod。生成可能产生费用。',
@@ -49,7 +49,7 @@ const zh = {
 };
 const en: typeof zh = {
   test: {
-    open: 'Quick test', male: 'Male lead', female: 'Female lead', add: 'Insert reference', replace: 'Replace image', upload: 'Upload image',
+    reuse: 'Reuse prompt', open: 'Quick test', male: 'Male lead', female: 'Female lead', add: 'Insert reference', replace: 'Replace image', upload: 'Upload image',
     hint: 'Optional PNG, JPEG or WebP, up to 20 MB each. Male lead first, then female lead. A single image is always <Picture 1>. Review saves a separate test project and images even if you never generate.',
     settings: 'Fast · 480p · 16:9 · 3 seconds · Silent · 1 clip', text: 'No images selected. This test uses text to video.',
     review: 'Review submission', reviewing: 'Checking…', edit: 'Back to edit', generate: 'Confirm and generate', cost: 'Your prompt and selected images will go to the RunPod below. Generation may incur charges.',

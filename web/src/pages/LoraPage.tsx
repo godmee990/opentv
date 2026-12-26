@@ -174,10 +174,12 @@ function Details({ file, install, act, busy, ready }: {
   file: LoraEntry; install: (file: LoraEntry) => Promise<void>; act: Action; busy: boolean; ready: boolean;
 }) {
   const t = useI18n().lora;
-  const [testing, test] = useState(false);
+  const [testing, test] = useState<{ prompt: string; insert: boolean }>();
+
   const notes = useRef<HTMLTextAreaElement>(null);
   const [edits, change] = useState<LoraNotes>();
   const [generating, lock] = useState(false);
+  const unavailable = !file.installed || !ready || !file.available || !file.compatible || busy || installing(file) || generating;
   const [saved, setSaved] = useState(false);
   const original = file.personal ?? { name: '', description: '', notes: '', tags: '', favorite: false, example: '' };
   const personal = edits ?? original;
@@ -195,13 +197,13 @@ function Details({ file, install, act, busy, ready }: {
   return <>
     <div className="lr-row"><h2>{file.title || file.path}</h2>
       <InstallStatus file={file} detail />
-      <Button variant="plain" className="primary" data-testid="quick-test" disabled={!file.installed || !ready || !file.available || !file.compatible || busy || installing(file) || generating}
-        onClick={() => test(true)}>{t.test.open}</Button>
+      <Button variant="plain" className="primary" data-testid="quick-test" disabled={unavailable}
+        onClick={() => test({ prompt: example, insert: false })}>{t.test.open}</Button>
       <span role="status">{edits ? t.unsaved : saved ? t.saved : ''}</span>
       <Button variant="plain" aria-pressed={personal.favorite} onClick={() => patch({ favorite: !personal.favorite })}>★ {t.favorite}</Button>
     </div>
-    {testing && <LoraQuickTest file={file} example={example} strength={personal.strength ?? 1} refresh={() => act()}
-      close={rate => { test(false); if (rate) requestAnimationFrame(() => notes.current?.focus()); }} />}
+    {testing && <LoraQuickTest file={file} example={testing.prompt} insertTriggers={testing.insert} strength={personal.strength ?? 1} refresh={() => act()}
+      close={rate => { test(undefined); if (rate) requestAnimationFrame(() => notes.current?.focus()); }} />}
     <LoraDraftPanel file={file} lock={lock} patch={patch} busy={busy} />
     <small>{file.revision === 'local' ? 'RunPod' : 'Sentinel7/h3'} · {t.license} {file.license || t.unknown} · {(file.size / 1048576).toFixed(1)} MiB</small>
     <details><summary>{t.source}</summary><code>{file.revision} / {file.path}<br />SHA256 {file.sha256}</code></details>
@@ -243,6 +245,14 @@ function Details({ file, install, act, busy, ready }: {
           change(current => current?.cover === r.take ? { ...current, cover: undefined } : current);
         }
       }}>{t.removeResult}</Button>
+      {r.render.prompt && <details className="lr-history">
+        <summary>{t.h3.final}</summary>
+        <pre>{r.render.prompt}</pre>
+        <Button variant="plain" disabled={unavailable} data-testid="reuse-prompt" onClick={() => test(r.quick ?? {
+          prompt: r.render.prompt.replace(/^<Picture 1>(?: guides character identity|, <Picture 2> guide distinct character identities together in the same scene)\.\nUse these as references, not as sequential frames\.\n\n/, ''),
+          insert: false,
+        })}>{t.test.reuse}</Button>
+      </details>}
     </div>)}
   </>;
 }

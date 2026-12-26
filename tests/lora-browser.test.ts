@@ -527,6 +527,9 @@ test('quick tests review lead order, submit once, play back and remove history w
   assert.deepEqual((await server.store.listProjects()).map(p => p.id), [project.id]);
   await page.click('.lr-test video + button');
   const [result] = catalog(root).files[0].results;
+  assert.equal(result.render.prompt, reviewed);
+  assert.match(result.quick!.prompt, /@\[female\]@\[male\] meet/);
+  assert.equal(result.quick!.insert, true);
   assert.equal(await page.$eval('textarea[name=notes]', el => el.value), 'draft');
   await page.click('article video + small + button');
   await page.click('article form .lr-row button:nth-of-type(2)');

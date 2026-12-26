@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { activeStack, hashedName, slotFor, type LoraCatalog, type LoraFile, type LoraEntry, type LoraResult, type LoraSlot } from '../shared/lora.ts';
 
-function database<T>(root: string, run: (db: DatabaseSync) => T) {
+export function database<T>(root: string, run: (db: DatabaseSync) => T) {
   const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
   const db = new DatabaseSync(join(root, '.lora.sqlite'));
   try {
@@ -12,6 +12,7 @@ function database<T>(root: string, run: (db: DatabaseSync) => T) {
       CREATE TABLE IF NOT EXISTS legacy_names (id TEXT, pod TEXT, name TEXT, PRIMARY KEY(id,pod));
       CREATE TABLE IF NOT EXISTS combos (name TEXT PRIMARY KEY, stack TEXT);
       CREATE TABLE IF NOT EXISTS results (id TEXT, take TEXT, result TEXT, PRIMARY KEY(id,take));
+      CREATE TABLE IF NOT EXISTS quick_inputs (project TEXT PRIMARY KEY, prompt TEXT NOT NULL, auto_insert INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS sync (source TEXT PRIMARY KEY, synced TEXT);
       BEGIN IMMEDIATE`);
     const value = run(db);
@@ -137,12 +138,14 @@ export function recordResult(root: string, result: LoraResult) {
   database(root, db => {
     if (result.chosen) db.prepare(`UPDATE results SET result=json_remove(result,'$.chosen')
       WHERE json_extract(result,'$.project')=? AND json_extract(result,'$.node')=?`).run(result.project, result.node);
+    const input = db.prepare('SELECT prompt,auto_insert FROM quick_inputs WHERE project=?').get(result.project);
+    const snapshot = input ? { ...result, quick: { prompt: String(input.prompt), insert: !!input.auto_insert } } : result;
     for (const slot of result.render.stack) {
       if (result.chosen) {
-        db.prepare('UPDATE results SET result=? WHERE id=? AND take=?').run(JSON.stringify(result), slot.id, result.take);
+        db.prepare('UPDATE results SET result=? WHERE id=? AND take=?').run(JSON.stringify(snapshot), slot.id, result.take);
         continue;
       }
-      db.prepare('INSERT OR REPLACE INTO results VALUES(?,?,?)').run(slot.id, result.take, JSON.stringify(result));
+      db.prepare('INSERT OR REPLACE INTO results VALUES(?,?,?)').run(slot.id, result.take, JSON.stringify(snapshot));
     }
   });
 }

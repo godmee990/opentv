@@ -1,3 +1,4 @@
+import { database } from './lora-library.ts';
 import { randomUUID } from 'node:crypto';
 import { h3Binding } from '../shared/h3-routing.ts';
 import { activeStack, leadRoles, loraPrompt, slotFor, testPrompt, validTestPrompt, type LoraCatalog, type LoraTestTarget } from '../shared/lora.ts';
@@ -38,5 +39,9 @@ export async function prepareLoraTest(store: ProjectStore, library: LoraCatalog,
     h3ReferenceRoles: Object.fromEntries(keys.map(key => [key, 'character'])), h3ImageOrder: keys,
     durationSec: 3, aspectRatio: '16:9', resolution: '480p', videoTreatment: 'normal', batchCount: 1, generateAudio: false,
   } });
+  const editable = images.reduce((value, { role }, index) =>
+    value.replaceAll('<Picture ' + (index + 1) + '>', '@[' + role + ']'), text);
+  database(store.projectsRoot, db => db.prepare('INSERT INTO quick_inputs VALUES(?,?,?)')
+    .run(project.id, editable, Number(loras[0].insert)));
   return { project: project.id, canvas: canvas.id, node: created.node.id, revision: created.canvas.revision! };
 }

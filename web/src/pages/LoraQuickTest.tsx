@@ -38,8 +38,8 @@ function LeadImage({ image, role, change }: { image?: File; role: LeadRole; chan
   </>;
 }
 
-export function LoraQuickTest({ file, example, strength, refresh, close }: {
-  file: LoraEntry; example: string; strength: number; refresh: () => Promise<boolean>; close: (rate?: boolean) => void;
+export function LoraQuickTest({ file, example, insertTriggers, strength, refresh, close }: {
+  file: LoraEntry; example: string; insertTriggers: boolean; strength: number; refresh: () => Promise<boolean>; close: (rate?: boolean) => void;
 }) {
   const t = useI18n().lora;
   const q = t.test;
@@ -50,7 +50,7 @@ export function LoraQuickTest({ file, example, strength, refresh, close }: {
   const [prompt, edit] = useState(example);
   const [weight, adjust] = useState(String(strength));
   const [seed, reseed] = useState(() => String(crypto.getRandomValues(new Uint32Array(1))[0]));
-  const [insert, toggle] = useState(false);
+  const [insert, toggle] = useState(insertTriggers);
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const lock = useRef(false);
