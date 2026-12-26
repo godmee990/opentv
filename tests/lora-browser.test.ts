@@ -223,7 +223,8 @@ test('desktop library persists ratings and the video picker dispatches only afte
     await page.waitForSelector('article progress', { hidden: true });
     await page.goto(url + '/projects/' + project.id + '/canvas/' + canvas.id + '?lang=zh-CN', { waitUntil: 'networkidle2' });
     await page.$eval('.react-flow__node[data-id="sky"]', el => (el as HTMLElement).click());
-    await page.waitForSelector('[data-testid=lora-picker]');
+    const cameraLora = '[data-testid=dock-visual-quick-strip] > .otv-dock-visual-card + [data-testid=lora-picker]';
+    await page.waitForSelector(cameraLora);
     await page.click('[data-testid=lora-picker]');
     await page.waitForSelector('dialog.lora select option[value="' + file.id + '"]');
     await page.type('dialog.lora input[type=search]', '雨林');
@@ -264,14 +265,16 @@ test('desktop library persists ratings and the video picker dispatches only afte
     await page.click('button[title*="参考图生成视频"]');
     await page.waitForSelector('.react-flow__node');
     await page.$eval('.react-flow__node', el => (el as HTMLElement).click());
-    await page.waitForSelector('[data-testid=lora-picker]', { visible: true });
+    await page.waitForSelector(cameraLora, { visible: true });
     await page.click('.otv-flow-wrap [contenteditable=true]');
     await page.keyboard.type('Lake');
     await page.select('[data-testid=dock-video-treatment]', 'sensitive');
     await shot('narrow');
-    assert.ok(await page.$eval('[data-testid=lora-picker]', el => {
+    assert.ok(await page.$eval(cameraLora, el => {
       const r = el.getBoundingClientRect();
-      return r.left >= 0 && r.right <= innerWidth && el.contains(document.elementFromPoint(r.right - 4, r.top + r.height / 2));
+      const camera = el.previousElementSibling!.getBoundingClientRect();
+      return r.left >= camera.right && Math.abs(r.top - camera.top) < 2 && r.right <= innerWidth &&
+        el.contains(document.elementFromPoint(r.right - 4, r.top + r.height / 2));
     }));
     await page.setViewport({ width: 1440, height: 1000 });
     await page.waitForFunction(() => document.querySelector('.otv-param-dock')!.getBoundingClientRect().width > 500);
