@@ -1,7 +1,7 @@
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mockPod, workflow } from './fixtures/fl-lora.ts';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdtemp, writeFile, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -10,11 +10,10 @@ import { manageOpenDesignFixture } from './opendesign-fixture.ts';
 import { browserTestConfig, resolveChromeBinary } from './helpers/browser.ts';
 import { catalog, recordInstall, syncFiles } from '../server/lora-library.ts';
 import { readCard } from '../server/lora-source.ts';
-import { VALID_MP4_BUFFER, VALID_PNG_BUFFER } from './fixtures/media.ts';
+import type { VideoGenerationRequest } from '../server/providers/store.ts';
+import { makeValidPng, VALID_MP4_BUFFER, VALID_PNG_BUFFER } from './fixtures/media.ts';
 
-test('desktop library persists ratings and the video picker dispatches only after approval', async t => {
-  const executablePath = resolveChromeBinary();
-  if (!executablePath || !existsSync('web/dist/index.html')) return t.skip('Requires Chrome and web build');
+async function setupH3(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'lora-ui-'));
   const fixture = manageOpenDesignFixture(t, root);
   fixture.setEnvironment({ HOME: root, USERPROFILE: root, TMP: root, TEMP: root, OPENTV_HOME: root, OPENTV_LOCAL_H3_WORKFLOW: workflow,
@@ -35,6 +34,13 @@ test('desktop library persists ratings and the video picker dispatches only afte
   const { project, canvas } = await server.store.createProject({ name: 'Lake' });
   await server.agentRuntime.createSession(project.id, { agentId: 'opentv-native', modelId: 'test', mode: 'auto' });
   const image = await server.store.saveAssetBuffer(project.id, { filename: 'sky.png', buffer: VALID_PNG_BUFFER, kind: 'image' });
+  return { root, fixture, server, file, variant, providerId, project, canvas, image };
+}
+
+test('desktop library persists ratings and the video picker dispatches only after approval', async t => {
+  const executablePath = resolveChromeBinary();
+  if (!executablePath || !existsSync('web/dist/index.html')) return t.skip('Requires Chrome and web build');
+  const { root, fixture, server, file, variant, providerId, project, canvas, image } = await setupH3(t);
   await server.store.addNode(project.id, canvas.id, { type: 'video', id: 'sky', position: { x: 0, y: 0 },
     data: { label: 'Sky', model: 'local/minimax-h3-ref2va', providerId, mode: 'reference-to-video', durationSec: 3,
       resolution: '480p', videoTreatment: 'normal', prompt: 'Lake', inputAssets: [{ ...image, role: 'reference' }] } });
@@ -304,4 +310,77 @@ test('desktop library persists ratings and the video picker dispatches only afte
     console.error(await page.evaluate(() => document.body.innerText.slice(-800)));
     throw error;
   }
+});
+
+test('H3 switches a first frame to ordered references, reloads and reviews both images with LoRA', async t => {
+  const executablePath = resolveChromeBinary();
+  if (!executablePath || !existsSync('web/dist/index.html')) return t.skip('Requires Chrome and web build');
+  const { fixture, server, file, providerId, project, canvas, image } = await setupH3(t);
+  const blue = makeValidPng(0, 10, 220);
+  const second = await server.store.saveAssetBuffer(project.id, { filename: 'forest.png', kind: 'image', buffer: blue });
+  for (const [id, asset, x] of [['Lake', image, 330], ['Forest', second, 0]] as const) {
+    await server.store.addNode(project.id, canvas.id, { type: 'image', id, position: { x, y: 0 },
+      data: { label: id, outputAssets: [asset], status: 'completed' } });
+  }
+  await server.store.addNode(project.id, canvas.id, { type: 'video', id: 'sky', position: { x: 660, y: 0 },
+    data: { label: 'Sky', mode: 'image-to-video', model: 'local/minimax-h3-fl2va', providerId, prompt: 'Lake',
+      seed: 2364, durationSec: 8, aspectRatio: '9:16', resolution: '480p', videoTreatment: 'sensitive',
+      loras: [{ id: file.id, revision: file.revision, sha256: file.sha256, triggers: file.triggers,
+        name: 'sky.safetensors', strength: 0.8, enabled: true, insert: false }] } });
+  await server.store.connectNodes(project.id, canvas.id, { source: 'Lake', target: 'sky',
+    sourceHandle: 'out_image', targetHandle: 'first_frame' });
+  const calls: VideoGenerationRequest[] = [];
+  t.mock.method(server.providers, 'generateVideo', async (input: VideoGenerationRequest) => {
+    calls.push(input);
+    return { modelId: input.model, providerId, outputs: [{ buffer: VALID_MP4_BUFFER, mimeType: 'video/mp4' }] };
+  });
+  const { url } = await server.listen(0, '127.0.0.1');
+  const browser = await fixture.launchBrowser({ executablePath, pipe: true, args: ['--no-sandbox', '--disable-gpu'] });
+  const page = await browser.newPage();
+  const errors: unknown[] = [];
+  page.on('pageerror', error => errors.push(error));
+  await page.setViewport({ width: 1440, height: 1050 });
+  await page.setRequestInterception(true);
+  page.on('request', request => {
+    const target = new URL(request.url());
+    if (target.origin !== url) return request.abort();
+    if (target.pathname === '/api/agents') return request.respond({ contentType: 'application/json', body: '{"agents":[]}' });
+    return request.continue({ headers: { ...request.headers(), 'X-OpenTV-Token': server.apiToken! } });
+  });
+  const mode = '[data-testid=dock-modes-btn]';
+  const open = async () => {
+    await page.goto(url + '/projects/' + project.id + '/canvas/' + canvas.id + '?lang=zh-CN', { waitUntil: 'networkidle2' });
+    await page.$eval('.react-flow__node[data-id="sky"]', el => (el as HTMLElement).click());
+    await page.waitForSelector(mode);
+  };
+  await open();
+  await page.click(mode);
+  await page.waitForSelector('[data-testid=dock-modes-popover] button');
+  await page.$$eval('[data-testid=dock-modes-popover] button', buttons =>
+    buttons.find(button => button.textContent?.includes('全能参考'))!.click());
+  await page.waitForFunction(selector => document.querySelector(selector)?.textContent?.includes('全能参考'), {}, mode);
+  await page.click('.otv-flow-wrap [contenteditable=true]');
+  await page.keyboard.press('End');
+  await page.keyboard.type(' @');
+  await page.waitForFunction(() => [...document.querySelectorAll('button.otv-mention-item')].some(e => e.textContent?.includes('Forest')));
+  await page.$$eval('button.otv-mention-item', buttons => buttons.find(b => b.textContent?.includes('Forest'))!.click());
+  await t.waitFor(async () => {
+    const saved = await server.store.getCanvas(project.id, canvas.id);
+    assert.deepEqual(saved.edges.map(e => e.targetHandle), ['ref_image', 'ref_image']);
+    assert.match(saved.nodes.find(n => n.id === 'sky')!.data.prompt!, /Forest/);
+  }, { timeout: 8000 });
+  await open();
+  assert.match(await page.$eval(mode, el => el.textContent), /全能参考/);
+  await page.click('[data-testid=dock-run-btn]');
+  await page.waitForSelector('[data-testid=review-run]');
+  assert.equal(calls.length, 0);
+  await page.click('[data-testid=review-run]');
+  await t.waitFor(() => assert.equal(calls.length, 1), { timeout: 9000 });
+  const [request] = calls;
+  assert.equal(request.model, 'local/minimax-h3-ref2va');
+  assert.equal(request.referenceReview?.protocol, 'h3-companion');
+  assert.equal(request.lora?.stack[0].id, file.id);
+  assert.equal(request.image, undefined);
+  assert.deepEqual(await Promise.all(request.referenceImages!.map(v => typeof v === 'string' ? readFile(v) : v)), [VALID_PNG_BUFFER, blue]);
+  assert.deepEqual(errors, []);
 });

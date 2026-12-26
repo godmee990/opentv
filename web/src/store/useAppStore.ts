@@ -1,4 +1,5 @@
-import { h3Binding, h3Video, routeVideos } from '../../../shared/h3-routing';
+import { editH3 } from './h3Edit';
+import { h3Binding } from '../../../shared/h3-routing';
 import { initializeUpscale, upscalePatch } from './upscalePatch';
 import { createConfirmationRequest, type ConfirmationState } from './appConfirmation';
 import { BRAND } from '../../../shared/brand.ts';
@@ -2531,7 +2532,6 @@ function createAppStore(
     const current = canvases[key];
     if (!current) return undefined;
 
-    get().pushHistorySnapshot();
     const project = get().getActiveProject();
     const id = `node-${nodeType}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
     const count = current.nodes.length;
@@ -2566,7 +2566,7 @@ function createAppStore(
     }
 
     let nextNodes: CanvasNode[] = [...current.nodes, newNode];
-    const nextEdges = [...current.edges];
+    let nextEdges = [...current.edges];
     if (opts?.connectFromId) {
       const sourceNode = current.nodes.find((n) => n.id === opts.connectFromId);
       const check = sourceNode
@@ -2603,7 +2603,9 @@ function createAppStore(
         const tgtPort = getNodeInputPorts(targetNode.type, targetMode).find(
           (p) => p.id === resolvedTargetHandle,
         );
-        if (tgtPort && !tgtPort.multiple) {
+        const adding = !mountedBuild && targetNode.type === 'video' && get().userSettings.preferRunPodH3 &&
+          (!opts.targetHandle || opts.targetHandle === 'in');
+        if (tgtPort && !tgtPort.multiple && !adding) {
           const plan = targetMode === 'lipsync'
             ? resolveConnectionPlan(nextEdges, newNode, targetNode, opts.sourceHandle, resolvedTargetHandle,
                 new Map(nextNodes.map(node => [node.id, node])))
@@ -2630,7 +2632,16 @@ function createAppStore(
       nextNodes = markConnectionChanges(current, nextNodes, nextEdges, reason, nowIso);
     }
 
-    if (!mountedBuild && get().userSettings.preferRunPodH3) nextNodes = routeVideos({ ...current, nodes: nextNodes, edges: nextEdges }, [id, opts?.connectToId ?? '']).nodes;
+    if (!mountedBuild && get().userSettings.preferRunPodH3) {
+      for (const target of nextNodes.filter(n => n.type === 'video' && (n.id === id || n.id === opts?.connectToId))) {
+        const edit = editH3({ ...current, nodes: nextNodes, edges: nextEdges }, target, {}, get().pushToast, locale,
+          opts?.connectToId === target.id ? { edge: nextEdges.at(-1)!, handle: opts.targetHandle } : undefined);
+        if (!edit) return;
+        nextEdges = edit.edges;
+        nextNodes = nextNodes.map(n => n === target ? edit.node : n);
+      }
+    }
+    get().pushHistorySnapshot();
     const nextCanvasDoc: CanvasDocument = {
       ...current,
       nodes: nextNodes,
@@ -2650,7 +2661,7 @@ function createAppStore(
     if ((newNode.data.inputAssets?.length ?? 0) > 0 || (newNode.data.outputAssets?.length ?? 0) > 0) {
       void get().refreshCanvasMediaHealth(activeProjectId, activeCanvasId, nextCanvasDoc);
     }
-    return newNode;
+    return nextNodes.find(n => n.id === id);
   },
 
   updateNode: (nodeId, dataPatch, persist = true, recordHistory = false) => {
@@ -2662,10 +2673,14 @@ function createAppStore(
     const existingNode = current.nodes.find((n) => n.id === nodeId);
     if (!existingNode) return;
 
+    let editedEdges: CanvasEdge[] | undefined;
     if (!mountedBuild && existingNode.type === 'video' && get().userSettings.preferRunPodH3 &&
-        ['model', 'providerId', 'mode', 'inputAssets'].some(k => Object.hasOwn(dataPatch, k))) {
-      const { model, providerId, mode } = h3Video(current, { ...existingNode, data: { ...existingNode.data, ...dataPatch } }).data;
-      dataPatch = { ...dataPatch, model, providerId, mode };
+        ['model', 'providerId', 'mode', 'inputAssets', 'referenceLinks'].some(k => Object.hasOwn(dataPatch, k))) {
+      const edit = editH3(current, existingNode, dataPatch, get().pushToast, locale);
+      if (!edit) return;
+      const { model, providerId, mode, inputAssets, h3ImageOrder } = edit.node.data;
+      dataPatch = { ...dataPatch, model, providerId, mode, h3ImageOrder, ...(inputAssets && { inputAssets }) };
+      editedEdges = edit.edges;
     }
     dataPatch = upscalePatch(existingNode, dataPatch, get().models);
 
@@ -2676,7 +2691,7 @@ function createAppStore(
 
     const patchKeys = Object.keys(dataPatch) as Array<keyof CanvasNodeData>;
     const anyChanged = patchKeys.some((k) => !isFieldEqual(existingNode.data[k], dataPatch[k]));
-    if (!anyChanged) return;
+    if (!anyChanged && (!editedEdges || isFieldEqual(editedEdges, current.edges))) return;
     if (recordHistory) get().pushHistorySnapshot();
 
     const { changed: staleChanged, isInputEdit } = patchChangesStaleKeys(
@@ -2713,9 +2728,9 @@ function createAppStore(
       return { ...n, data: mergedData };
     });
 
-    let nextEdges = current.edges;
+    let nextEdges = editedEdges ?? current.edges;
     let removedIncompatible = 0;
-    if (modeChanged && (mountedBuild || !dataPatch.h3ShotOnly)) {
+    if (modeChanged && (mountedBuild || (!editedEdges && !dataPatch.h3ShotOnly))) {
       const updatedTarget = nextNodes.find((n) => n.id === nodeId)!;
       const nodesMap = new Map(nextNodes.map((n) => [n.id, n]));
       const reconciled = reconcileEdgesForNodeMode(updatedTarget, current.edges, nodesMap);
@@ -3034,14 +3049,8 @@ function createAppStore(
       return;
     }
 
-    const normalizedSourceHandle =
-      sourceHandle && sourceHandle.trim() && sourceHandle.trim() !== 'out'
-        ? sourceHandle.trim()
-        : undefined;
-    const normalizedTargetHandle =
-      targetHandle && targetHandle.trim() && targetHandle.trim() !== 'in'
-        ? targetHandle.trim()
-        : undefined;
+    const normalizedSourceHandle = sourceHandle?.trim() === 'out' ? undefined : sourceHandle?.trim() || undefined;
+    const normalizedTargetHandle = targetHandle?.trim() === 'in' ? undefined : targetHandle?.trim() || undefined;
 
     if (!normalizedTargetHandle && !canNodesConnect(srcNode.type, tgtNode.type)) {
       get().pushToast(
@@ -3054,16 +3063,14 @@ function createAppStore(
     let nodesWorking = current.nodes;
     let edgesWorking = current.edges;
     let nodesById = new Map(nodesWorking.map((n) => [n.id, n]));
-    let plan = resolveConnectionPlan(
-      edgesWorking,
-      srcNode,
-      tgtNode,
-      normalizedSourceHandle,
-      normalizedTargetHandle,
-      nodesById,
-    );
+    let plan = resolveConnectionPlan(edgesWorking, srcNode, tgtNode, normalizedSourceHandle, normalizedTargetHandle, nodesById);
 
-    if (plan.status === 'invalid' && tgtNode.type === 'video' && !normalizedTargetHandle) {
+    const h3 = !mountedBuild && tgtNode.type === 'video' && get().userSettings.preferRunPodH3;
+    if (h3 && plan.status === 'invalid' && (!normalizedTargetHandle || normalizedTargetHandle.startsWith('ref_'))) {
+      const refs = { ...tgtNode, data: { ...tgtNode.data, mode: 'reference-to-video' } };
+      plan = resolveConnectionPlan(edgesWorking, srcNode, refs, normalizedSourceHandle, normalizedTargetHandle, nodesById);
+    }
+    if (!h3 && plan.status === 'invalid' && tgtNode.type === 'video' && !normalizedTargetHandle) {
       const srcChannel = getNodeOutputPorts(srcNode.type)[0]?.channel;
       const hasFrameEdges = edgesWorking.some((e) => {
         if (e.target !== tgtNode!.id) return false;
@@ -3075,34 +3082,16 @@ function createAppStore(
         }
         return false;
       });
-      const autoMode =
-        !hasFrameEdges && srcChannel === 'video'
-          ? 'video-to-video'
-          : !hasFrameEdges && srcChannel === 'audio'
-            ? 'lipsync'
-            : null;
+      const autoMode = hasFrameEdges ? null : srcChannel === 'video' ? 'video-to-video' : srcChannel === 'audio' ? 'lipsync' : null;
       if (autoMode) {
         const targetId = tgtNode.id;
         const activeCanvasIdSnapshot = activeCanvasId;
-        const updatedTarget: CanvasNode = {
-          ...tgtNode,
-          data: {
-            ...tgtNode.data,
-            mode: autoMode,
-          },
-        };
+        const updatedTarget = { ...tgtNode, data: { ...tgtNode.data, mode: autoMode } };
         nodesWorking = nodesWorking.map((n) => (n.id === updatedTarget.id ? updatedTarget : n));
         nodesById = new Map(nodesWorking.map((n) => [n.id, n]));
         edgesWorking = reconcileEdgesForNodeMode(updatedTarget, edgesWorking, nodesById).edges;
         tgtNode = updatedTarget;
-        plan = resolveConnectionPlan(
-          edgesWorking,
-          srcNode,
-          tgtNode,
-          normalizedSourceHandle,
-          srcChannel === 'video' ? 'video' : 'audio',
-          nodesById,
-        );
+        plan = resolveConnectionPlan(edgesWorking, srcNode, tgtNode, normalizedSourceHandle, srcChannel, nodesById);
         void import('../components/canvas/nodeModeSelection').then(({ resolveNodeModeSwitchPatch }) => {
           const state = get();
           if (state.activeCanvasId !== activeCanvasIdSnapshot) return;
@@ -3147,12 +3136,6 @@ function createAppStore(
     }
     if (plan.status === 'duplicate') return;
 
-    get().pushHistorySnapshot();
-    trackUiClick('canvas_create', 'connect_nodes', {
-      source_type: srcNode.type,
-      target_type: tgtNode.type,
-      work_id: activeProjectId,
-    });
     const newEdge: CanvasEdge = {
       id: `edge-${source}-${target}-${Date.now().toString(36)}`,
       source,
@@ -3161,19 +3144,31 @@ function createAppStore(
       targetHandle: plan.resolvedTargetHandle,
     };
 
-    const replaceSet = new Set(plan.replaceEdgeIds);
+    const replaceSet = new Set(h3 && !normalizedTargetHandle ? [] : plan.replaceEdgeIds);
     const baseEdges =
       replaceSet.size > 0
         ? edgesWorking.filter((e) => !replaceSet.has(e.id))
         : edgesWorking;
-    const nextEdges = [...baseEdges, newEdge];
+    let nextEdges = [...baseEdges, newEdge];
+    if (h3) {
+      const edit = editH3({ ...current, edges: nextEdges }, tgtNode, {}, get().pushToast, locale,
+        { edge: newEdge, handle: normalizedTargetHandle });
+      if (!edit) return;
+      nextEdges = edit.edges;
+      nodesWorking = nodesWorking.map(n => n.id === target ? edit.node : n);
+    }
 
+    get().pushHistorySnapshot();
+    trackUiClick('canvas_create', 'connect_nodes', {
+      source_type: srcNode.type,
+      target_type: tgtNode.type,
+      work_id: activeProjectId,
+    });
     const reason = isZh
       ? `已接入上游「${srcNode.data.label}」`
       : `Connected upstream "${srcNode.data.label}"`;
     const nowIso = new Date().toISOString();
-    let nextNodes = markConnectionChanges(current, nodesWorking, nextEdges, reason, nowIso);
-    if (!mountedBuild && get().userSettings.preferRunPodH3) nextNodes = routeVideos({ ...current, nodes: nextNodes, edges: nextEdges }, [target]).nodes;
+    const nextNodes = markConnectionChanges(current, nodesWorking, nextEdges, reason, nowIso);
 
     const validEdgeIds = new Set(nextEdges.map((e) => e.id));
     set((state) => ({

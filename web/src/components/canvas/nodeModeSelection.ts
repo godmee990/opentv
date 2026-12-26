@@ -324,7 +324,8 @@ export function buildModeSwitchAutoModelToast({
   );
   const prevName = previousModel?.displayName ?? previousModelId;
   const nextName = nextModel?.displayName ?? nextModelId;
-  const supported = !!previousModel && modelSupportsMode(previousModel, nodeType, normalizedMode);
+  const supported = nextProviderId === 'local-minimax-h3' ||
+    (!!previousModel && modelSupportsMode(previousModel, nodeType, normalizedMode));
   return autoModelMessage(normalizedMode, prevName, nextName, supported, isZh);
 }
 

@@ -953,6 +953,78 @@ test('H3 keeps the first image when switching to references and mentioning anoth
   await canvasSaves.flush('p:a');
   assert.ok(saved);
   assert.deepEqual(saved.edges.map(e => [e.source, e.targetHandle]), [['lake', 'ref_image'], ['forest', 'ref_image']]);
-  assert.deepEqual(saved.nodes.at(-1)?.data, { ...data, prompt: '@Lake @Forest',
+  assert.deepEqual(saved.nodes.at(-1)?.data, { ...data, prompt: '@Lake @Forest', h3ImageOrder: ['node:lake', 'node:forest'],
     model: 'local/minimax-h3-ref2va', mode: 'reference-to-video' });
+});
+
+test('H3 edits distinguish additional media, frame slots and incompatible changes', async t => {
+  const { useAppStore: store } = await loadCanvasStore(t);
+  const data = { mode: 'image-to-video', model: 'local/minimax-h3-fl2va', providerId: 'local-minimax-h3',
+    videoTreatment: 'sensitive', seed: 12, loras: [{ id: 'sky', enabled: true }], prompt: '@First' };
+  const sources = ['image', 'image', 'image', 'audio', 'video', 'text'].map((type, i) => ({
+    id: String(i), type, data: { label: String(i) },
+  }));
+  const first = { id: 'a', source: '0', target: 'v', sourceHandle: 'out_image', targetHandle: 'first_frame' };
+  const prompt = { id: 'p', source: '5', target: 'v', sourceHandle: 'out_text', targetHandle: 'prompt' };
+  const reset = (patch = {}, edges = [first, prompt]) => {
+    const doc = { id: 'c', projectId: 'p', nodes: [...sources, { id: 'v', type: 'video', data: { ...data, ...patch } }], edges };
+    store.setState({ activeProjectId: 'p', activeCanvasId: 'c', canvases: { 'p:c': doc },
+      userSettings: { preferRunPodH3: true }, saveActiveCanvas: async () => {}, refreshCanvasMediaHealth: async () => {} });
+  };
+  const { getActiveCanvas, connectNodes, updateNode } = store.getState();
+  const canvas = (): CanvasDocument => getActiveCanvas();
+  const film = () => canvas().nodes.at(-1)!.data;
+  const ports = () => canvas().edges.map(e => e.targetHandle);
+  reset();
+  connectNodes('1', 'v');
+  assert.deepEqual(ports(), ['ref_image', 'prompt', 'ref_image']);
+  assert.deepEqual(canvas().edges[1], prompt);
+  assert.equal(film().model, 'local/minimax-h3-ref2va');
+  assert.deepEqual(film().loras, data.loras);
+  updateNode('v', { mode: 'first-last-frame' });
+  assert.equal(film().model, data.model);
+  assert.deepEqual(ports(), ['first_frame', 'prompt', 'last_frame']);
+  const pair = canvas();
+  connectNodes('2', 'v');
+  updateNode('v', { mode: 'image-to-video' });
+  assert.equal(canvas(), pair);
+  connectNodes('2', 'v', 'out_image', 'first_frame');
+  assert.deepEqual(canvas().edges.map(e => e.source), ['5', '1', '2']);
+  updateNode('v', { mode: 'reference-to-video' });
+  assert.deepEqual(film().h3ImageOrder, ['node:2', 'node:1']);
+  updateNode('v', { mode: 'first-last-frame' });
+  assert.deepEqual(ports(), ['prompt', 'last_frame', 'first_frame']);
+  reset({ mode: 'first-last-frame' });
+  connectNodes('1', 'v');
+  assert.deepEqual(ports(), ['first_frame', 'prompt', 'last_frame']);
+  reset();
+  connectNodes('3', 'v');
+  connectNodes('4', 'v');
+  assert.deepEqual(ports(), ['ref_image', 'prompt', 'ref_audio', 'ref_video']);
+  const mixed = canvas();
+  updateNode('v', { mode: 'first-last-frame' });
+  updateNode('v', { mode: 'upscale' });
+  updateNode('v', { inputAssets: Array.from({ length: 9 }, (_, id) => ({ id: String(id), kind: 'image' })) });
+  assert.equal(canvas(), mixed);
+  assert.equal(store.getState().toasts.at(-1)?.kind, 'warning');
+
+  const start = { id: 'start', kind: 'image', role: 'first_frame' };
+  const end = { id: 'end', kind: 'image', role: 'end_frame' };
+  const roles = () => film().inputAssets?.map(a => a.role);
+  reset({ inputAssets: [start, end], mode: 'first-last-frame' }, []);
+  updateNode('v', { mode: 'reference-to-video' });
+  assert.deepEqual(roles(), ['reference', 'reference']);
+  updateNode('v', { mode: 'first-last-frame' });
+  assert.deepEqual(roles(), ['first_frame', 'end_frame']);
+  reset({ inputAssets: [start] }, []);
+  connectNodes('1', 'v');
+  assert.deepEqual(film().h3ImageOrder, ['asset:start', 'node:1']);
+  updateNode('v', { mode: 'first-last-frame' });
+  assert.deepEqual(roles(), ['first_frame']);
+  assert.deepEqual(ports(), ['last_frame']);
+  reset({}, [{ ...first, targetHandle: 'in' }]);
+  updateNode('v', { inputAssets: [{ kind: 'image', id: 'pic' }, { kind: 'audio', id: 'a' }, { kind: 'video', id: 'b' }] });
+  assert.deepEqual(roles(), ['reference', 'ref_audio', 'ref_video']);
+  assert.deepEqual(ports(), ['ref_image']);
+  assert.equal(film().model, 'local/minimax-h3-ref2va');
 });

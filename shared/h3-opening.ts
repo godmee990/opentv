@@ -52,3 +52,27 @@ export function h3Opening(canvas: Graph | undefined | null, node: CanvasNode) {
     ' guide character identity only. Follow the scene for age, clothing, props and setting.\n\n';
   return { mode: 'reference-to-video' as const, entries: [scene, ...cast], prefix };
 }
+
+declare module './types.ts' {
+  interface CanvasNodeData {
+    h3ImageOrder?: string[];
+  }
+}
+
+export function orderH3Images<T>(items: T[], order: readonly string[], key: (item: T) => string) {
+  const ranks = new Map(order.map((id, index) => [id, index]));
+  return items.sort((a, b) => (ranks.get(key(a)) ?? order.length) - (ranks.get(key(b)) ?? order.length));
+}
+
+export function referenceImagesInOrder<T extends { targetHandle?: string; orderIdx: number; ref: AssetRef }>(
+  canvas: Graph, node: CanvasNode, images: T[], incoming: { source: CanvasNode }[], storyboard: boolean,
+) {
+  const order = node.data.h3ImageOrder;
+  if (node.data.model !== 'local/minimax-h3-ref2va' || !Array.isArray(order) || storyboard || h3Opening(canvas, node)) {
+    return images.filter(i => i.targetHandle === 'ref_image');
+  }
+  return orderH3Images([...images], order, i => {
+    const source = incoming[i.orderIdx]?.source;
+    return source ? 'node:' + source.id : 'asset:' + i.ref.id;
+  });
+}

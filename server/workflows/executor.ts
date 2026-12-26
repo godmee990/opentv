@@ -1,5 +1,5 @@
 import { getOrderedIncomingEntries } from '../../shared/media-refs.ts';
-import { h3Opening } from '../../shared/h3-opening.ts';
+import { h3Opening, referenceImagesInOrder } from '../../shared/h3-opening.ts';
 import { h3Video, routeVideos } from '../../shared/h3-routing.ts';
 import { sameLayoutContent } from '../projects/layout.ts';
 import { activeCharge, withChargeNode } from '../agents/charge.ts';
@@ -1388,7 +1388,7 @@ export class WorkflowExecutor {
       }
     }
 
-    const handleRefImages = resolvedImages.filter((i) => i.targetHandle === 'ref_image');
+    const handleRefImages = referenceImagesInOrder(canvas, node, resolvedImages, incomingEntries, !!plan);
     const allDirectImages = [...resolvedImages, ...plannedImageEntries].map(item => ({ ...item, key: item.path, role: item.ref.role }));
     const { firstFrame, lastFrame } = resolveFirstLastFrameEntries(allDirectImages);
 

@@ -1,4 +1,4 @@
-import { h3Opening } from '@shared/h3-opening';
+import { h3Opening, orderH3Images } from '@shared/h3-opening';
 import { storyboardPlan } from '@shared/storyboard-plan';
 import { dockTreatment, VideoTreatmentSelect, WriterHint, writerPresentation } from './VideoTreatmentSelect';
 import { compatibleVideoModel } from '@shared/media-model';
@@ -1351,12 +1351,14 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
         ? findCurrentModelForNode(node.type, node.data, models)
         : undefined;
     const patch = modeId === 'reference-to-video' && referencePatch ? referencePatch : modePatch(modeId);
-    updateNode(node.id, patch);
+    const h3 = standalone && node.type === 'video' && useAppStore.getState().userSettings.preferRunPodH3;
+    updateNode(node.id, h3 ? { mode: modeId } : patch);
+    const saved = useAppStore.getState().getActiveCanvas()?.nodes.find(n => n.id === node.id)?.data;
     const autoSwitchToast = buildModeSwitchAutoModelToast({
       nodeType: node.type,
-      modeId: patch.mode ?? modeId,
+      modeId: saved?.mode ?? modeId,
       previousModelId: node.data.model, previousModel,
-      nextModelId: patch.model, nextProviderId: patch.providerId,
+      nextModelId: saved?.model, nextProviderId: saved?.providerId,
       models,
       isZh,
     });
@@ -1455,16 +1457,24 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
     );
   };
 
+  const attachAssets = (assets: AssetRef[]) => {
+    const state = useAppStore.getState();
+    const latest = state.getActiveCanvas()?.nodes.find(n => n.id === node.id);
+    if (!latest || state.activeProjectId !== activeProjectId || state.activeCanvasId !== canvas?.id) return false;
+    const added = assets.map(a => videoReferenceAsset(a, latest.data.mode));
+    updateNode(node.id, { inputAssets: [...(latest.data.inputAssets ?? []), ...added] });
+    return !useAppStore.getState().getActiveCanvas()?.nodes.includes(latest);
+  };
+
   const handleUploadToNode = async (files: FileList | null) => {
     if (!files || files.length === 0 || !activeProjectId) return;
     try {
       const uploaded = [];
       for (const f of Array.from(files)) {
         const asset = await uploadAsset(activeProjectId, f, { role: 'reference' });
-        uploaded.push(videoReferenceAsset(asset, activeVideoMode));
+        uploaded.push(asset);
       }
-      const prevInputs = node.data.inputAssets ?? [];
-      updateNode(node.id, { inputAssets: [...prevInputs, ...uploaded] });
+      if (!attachAssets(uploaded)) return;
       pushToast(isZh ? `已添加 ${uploaded.length} 个参考素材` : `Attached ${uploaded.length} asset(s)`, 'success');
     } catch (err) {
       pushToast(err instanceof Error ? err.message : 'Upload failed', 'error');
@@ -1477,6 +1487,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
   ) => {
     if (opts?.connectNodeId && opts.connectNodeId !== node.id) {
       connectNodes(opts.connectNodeId, node.id);
+      if (!useAppStore.getState().getActiveCanvas()?.edges.some(e => e.target === node.id && e.source === opts.connectNodeId)) return;
     }
     if (
       opts?.attachAsset &&
@@ -1489,22 +1500,10 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
         node.data.inputAssets?.some(item => item.id === a.id || item.relativePath === a.relativePath) ||
         upstreamThumbs.some(item => item.relativePath === a.relativePath || item.assetId === a.id);
       if (!alreadyAttached) {
-        const assetRef: AssetRef = {
-          id: a.id,
-          relativePath: a.relativePath,
-          url: a.url,
-          kind: a.kind,
-          category: a.category,
-          role: a.role ?? 'reference',
-          mimeType: a.mimeType,
-          name: a.name,
-          width: a.width,
-          height: a.height,
-          durationSec: a.durationSec,
-          sizeBytes: a.sizeBytes,
-          createdAt: a.createdAt,
-        };
-        updateNode(node.id, { inputAssets: [...(node.data.inputAssets ?? []), videoReferenceAsset(assetRef, activeVideoMode)] });
+        const { id, relativePath, url, kind, category, role, mimeType, name, width, height, durationSec, sizeBytes, createdAt } = a;
+        const assetRef: AssetRef = { id, relativePath, url, kind, category, role: role ?? 'reference',
+          mimeType, name, width, height, durationSec, sizeBytes, createdAt };
+        if (!attachAssets([assetRef])) return;
       }
     }
 
@@ -1662,9 +1661,6 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
     const rawItems: Array<{
       id: string;
       label: string;
-      slotIndex: number;
-      slotLabel: string;
-      altSlotLabel: string;
       url?: string;
       kind: PromptMentionKind;
       nodeId?: string;
@@ -1700,14 +1696,10 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
                 : n.type === 'director'
                   ? 'director'
                   : 'text';
-      const slotIndex = rawItems.length + 1;
       const rawPrompt = (n.data.outputText || n.data.prompt || '').trim();
       rawItems.push({
         id: `up-${n.id}`,
         label: n.data.label,
-        slotIndex,
-        slotLabel: formatSlotLabel(kind, slotIndex, isZh),
-        altSlotLabel: formatSlotLabel(kind, slotIndex, !isZh),
         url,
         kind,
         nodeId: n.id,
@@ -1726,13 +1718,9 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
       const url = api.getAssetFileUrl(activeProjectId, a);
       const kind: PromptMentionKind =
         a.kind === 'image' || a.kind === 'video' || a.kind === 'audio' ? a.kind : 'other';
-      const slotIndex = rawItems.length + 1;
       rawItems.push({
         id: `in-${a.id}-${idx}`,
         label: a.name,
-        slotIndex,
-        slotLabel: formatSlotLabel(kind, slotIndex, isZh),
-        altSlotLabel: formatSlotLabel(kind, slotIndex, !isZh),
         url,
         kind,
         relativePath: a.relativePath,
@@ -1744,6 +1732,14 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
         durationSec: a.durationSec,
       });
     });
+
+    if (!opening && node.data.model === 'local/minimax-h3-ref2va' && Array.isArray(node.data.h3ImageOrder)) {
+      const images = orderH3Images(rawItems.filter(i => i.kind === 'image'), node.data.h3ImageOrder,
+        i => i.nodeId ? 'node:' + i.nodeId : 'asset:' + i.assetId);
+      for (const [i, item] of rawItems.entries()) if (item.kind === 'image') rawItems[i] = images.shift()!;
+    }
+    const slots = rawItems.map((item, i) => ({ ...item, slotIndex: i + 1,
+      slotLabel: formatSlotLabel(item.kind, i + 1, isZh), altSlotLabel: formatSlotLabel(item.kind, i + 1, !isZh) }));
 
     // Count raw labels across ALL canvas nodes + attached inputAssets so duplicates never collide
     const rawLabelCounts = new Map<string, number>();
@@ -1757,7 +1753,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
     }
 
     const reservedSlotLabels = new Set<string>();
-    for (const item of rawItems) {
+    for (const item of slots) {
       reservedSlotLabels.add(item.slotLabel.trim().toLowerCase());
       reservedSlotLabels.add(item.altSlotLabel.trim().toLowerCase());
     }
@@ -1801,7 +1797,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
       }
     }
 
-    const thumbs = rawItems.map((item) => {
+    const thumbs = slots.map((item) => {
       const norm = item.label.trim().toLowerCase();
       const nodeMeta = item.nodeId ? metaMap.get(item.nodeId) : undefined;
       const isDup =
