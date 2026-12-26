@@ -204,7 +204,7 @@ test('removing history clears only the matching cover and cannot be undone by ch
   const [first, other] = files;
   const stack = [first, other].map(f => slotFor({ ...f, installed: 'sky.safetensors', available: true, results: [] }));
   const result = { project: 'lake', node: 'shot', take: 'clip', elapsed: 15,
-    asset: { id: 'video', name: 'video.mp4', kind: 'video' as const, relativePath: 'media/video.mp4' },
+    asset: { id: 'video', name: 'video.mp4', kind: 'video' as const, createdAt: new Date().toISOString(), relativePath: 'media/video.mp4' },
     render: { prompt: 'lake', seed: 123, stack } };
   recordResult(root, result);
   recordResult(root, { ...result, take: 'other' });
@@ -217,7 +217,7 @@ test('removing history clears only the matching cover and cannot be undone by ch
   assert.equal(await remove('stale'), 409);
   assert.equal(await remove(), 200);
   assert.equal(await remove(), 404);
-  assert.throws(() => saveNotes(root, first.id, personal));
+  assert.throws(() => saveNotes(root, first.id, personal, sha));
   recordResult(root, { ...result, chosen: true });
   const [a, b] = catalog(root).files;
   assert.deepEqual(a.results.map(r => r.take), ['other']);

@@ -586,7 +586,7 @@ export const api = {
   async runNode(
     projectId: string, canvasId: string, nodeId: string, overrides: Record<string, unknown> | undefined,
     expectedRevision: string, accountScope = 'local', expectedVideoSpecs?: ExpectedVideoSpecs, confirmation?: RunConfirmation,
-    confirmedVideoOrderId?: string,
+    confirmedVideoOrderId?: string, onSubmitted?: (job: WorkflowJob) => void,
   ): Promise<{
     job?: WorkflowJob;
     canvas?: CanvasDocument;
@@ -595,7 +595,7 @@ export const api = {
       method: 'POST',
       headers: { 'X-OpenTV-Account-Scope': accountScope },
       body: JSON.stringify({ ...overrides, expectedRevision, expectedVideoSpecs, confirmation, confirmedVideoOrderId }),
-    });
+    }, onSubmitted);
   },
 
   async runWorkflow(

@@ -639,14 +639,13 @@ export class ProjectStore {
     const allowed = this.readAccess.getStore();
 
     for (const entry of entries) {
-      if (!entry.isDirectory() || entry.name.startsWith('.')) {
-        continue;
-      }
+      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
       if (allowed && !allowed(entry.name)) continue;
       const metaPath = path.join(this.projectsRoot, entry.name, 'project.json');
       try {
         const meta = await this.metadata.read(metaPath, () => readProjectFile('project', metaPath));
         if (allowed && !allowed(meta.id)) continue;
+        if (/^lora-test-[a-f0-9-]{36}$/.test(meta.id) && meta.tags?.includes('lora-test')) continue;
         meta.rootDir = path.join(this.projectsRoot, entry.name);
         projects.push(meta);
         seenIds.add(meta.id);

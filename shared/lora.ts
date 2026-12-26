@@ -124,3 +124,12 @@ export function slotFor(file: LoraEntry): LoraSlot {
   const { id, revision, sha256, triggers } = file;
   return { id, revision, sha256, triggers, name: file.installed, enabled: true, insert: false, strength: file.personal?.strength ?? 1 };
 }
+
+export const leadRoles = ['male', 'female'] as const;
+export type LeadRole = typeof leadRoles[number];
+export interface LoraTestTarget {
+  project: string;
+  canvas: string;
+  node: string;
+  revision: string;
+}

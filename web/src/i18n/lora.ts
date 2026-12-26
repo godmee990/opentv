@@ -1,6 +1,14 @@
 declare const __OPENTV_MOUNTED__: boolean;
 const mounted = typeof __OPENTV_MOUNTED__ !== 'undefined' && __OPENTV_MOUNTED__;
 const zh = {
+  test: {
+    open: '快速测试', male: '男主', female: '女主', add: '插入引用', replace: '替换图片', upload: '上传图片',
+    hint: '可选 PNG、JPEG 或 WebP，每张不超过 20 MB。按男主、女主排序，单图始终为 <Picture 1>。',
+    settings: '快速 · 480p · 16:9 · 3 秒 · 静音 · 1 条', text: '未添加图片，将使用文生视频。',
+    review: '检查提交内容', reviewing: '正在检查…', edit: '返回编辑', generate: '确认生成', cost: '提示词和所选图片将发送至下方 RunPod。生成可能产生费用。',
+    submitting: '正在提交…', running: '正在生成视频…', complete: '测试完成', rate: '返回评分和备注',
+    error: '请核对图片、角色引用、权重和 H3 配置后重试。', uncertain: '未能确认生成结果。请先检查当前任务，避免重复计费。', retry: '重新检查',
+  },
   removeResult: '删除记录', removeConfirm: '从此 LoRA 的测试记录中删除本条？项目、视频文件和其他 LoRA 的记录都会保留。', removeFailed: '删除失败或记录已更改，请核对后重试。',
   fallback: '提示词参考（由触发词和标题组成）',
   h3: { comparison: 'A 仅用 Turbo，B 另加以下 LoRA', roles: '参考用途', reference: '通用参考', character: '人物身份', scene: '场景构图', motion: '动作参考', audio: '声音参考',
@@ -40,6 +48,14 @@ const zh = {
   stale: '请重新选择已校验的版本', readonly: '仅支持单个 RunPod H3 视频，请检查模型、模式与批次数。',
 };
 const en: typeof zh = {
+  test: {
+    open: 'Quick test', male: 'Male lead', female: 'Female lead', add: 'Insert reference', replace: 'Replace image', upload: 'Upload image',
+    hint: 'Optional PNG, JPEG or WebP, up to 20 MB each. Male lead first, then female lead. A single image is always <Picture 1>.',
+    settings: 'Fast · 480p · 16:9 · 3 seconds · Silent · 1 clip', text: 'No images selected. This test uses text to video.',
+    review: 'Review submission', reviewing: 'Checking…', edit: 'Back to edit', generate: 'Confirm and generate', cost: 'Your prompt and selected images will go to the RunPod below. Generation may incur charges.',
+    submitting: 'Submitting…', running: 'Generating video…', complete: 'Test complete', rate: 'Return to rating and notes',
+    error: 'Check the images, role references, weight and H3 settings, then retry.', uncertain: 'Result unknown. Check the current job before trying again to avoid duplicate charges.', retry: 'Check again',
+  },
   removeResult: 'Delete result', removeConfirm: 'Remove this result from this LoRA? Projects, videos and other LoRAs keep their copies.', removeFailed: 'Could not remove this result. Check the latest records and retry.',
   fallback: 'Suggested prompt from triggers and title',
   h3: { comparison: 'A uses Turbo only. B adds the LoRAs below.', roles: 'Reference roles', reference: 'General', character: 'Character identity', scene: 'Setting', motion: 'Motion', audio: 'Audio',

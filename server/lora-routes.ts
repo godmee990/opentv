@@ -1,4 +1,6 @@
 import { hashedName, safeName, type LoraFile, type LoraProgress } from '../shared/lora.ts';
+import { bodyLimit } from 'hono/body-limit';
+import type { ProjectStore } from './projects/store.ts';
 import { Hono } from 'hono';
 import { draftRoutes } from './lora-draft.ts';
 import type { ProviderService } from './providers/store.ts';
@@ -8,8 +10,9 @@ import { catalog, checkStack, clearInstall, recordInstall, removeResult, saveCom
 
 type InstallJob = Pick<LoraFile, 'id' | 'revision' | 'sha256'> & { target: string; basename: string; progress: LoraProgress };
 
-export function loraRoutes(providers: Pick<ProviderService, 'configPath' | 'listProviders' | 'getAgentProviderApiKey'>, root: string, desktop: boolean,
-  source = () => importH3(fetch, catalog(root).files.find(f => f.available && f.revision !== 'local')?.revision), install = verifyWeight) {
+export function loraRoutes(providers: Pick<ProviderService, 'configPath' | 'listProviders' | 'getAgentProviderApiKey'>, storage: string | ProjectStore, desktop: boolean,
+  source?: () => Promise<LoraFile[]>, install = verifyWeight) {
+  const root = typeof storage === 'string' ? storage : storage.projectsRoot;
   const app = new Hono();
   if (desktop) app.route('/draft', draftRoutes(providers, root));
   else app.post('/draft', c => c.json({ error: 'Desktop session required' }, 403));
@@ -38,11 +41,16 @@ export function loraRoutes(providers: Pick<ProviderService, 'configPath' | 'list
     return c.json([...jobs.values()].filter(job => job.target === target).map(({ id, revision, sha256, progress }) =>
       ({ id, revision, sha256, progress })));
   });
+  app.post('/prepare-test', bodyLimit({ maxSize: 41 * 1024 * 1024 }), async c => {
+    if (!desktop || typeof storage === 'string') return c.json({ error: 'Desktop session required' }, 403);
+    const { prepareLoraTest } = await import('./lora-test.ts');
+    return c.json(await prepareLoraTest(storage, await library(), await c.req.formData()));
+  });
   app.post('/sync', async c => {
     if (syncing) return c.json({ error: 'Sync in progress' }, 409);
     syncing = true;
     try {
-      const files = await source();
+      const files = await (source ? source() : importH3(fetch, catalog(root).files.find(f => f.available && f.revision !== 'local')?.revision));
       if (files.length) syncFiles(root, files);
       return c.json(await library());
     } finally {
@@ -56,7 +64,7 @@ export function loraRoutes(providers: Pick<ProviderService, 'configPath' | 'list
     return c.json(await library());
   });
   app.post('/remove-result', async c => {
-    const { id, revision, take } = await c.req.json();
+    const { id, revision, take } = await c.req.json<Record<string, unknown>>();
     if (typeof id !== 'string' || typeof revision !== 'string' || typeof take !== 'string' || !take) {
       return c.json({ error: 'Invalid result' }, 400);
     }

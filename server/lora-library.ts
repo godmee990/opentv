@@ -96,7 +96,7 @@ export function saveNotes(root: string, id: string, input: Record<string, unknow
   }
   const json = JSON.stringify({ name, description, tags, example, notes, strength, favorite, grade, cover });
   database(root, db => {
-    if (cover !== undefined && !db.prepare('SELECT 1 FROM results WHERE id=? AND take=?').get(id, cover)) throw Error('Unknown cover');
+    if (revision && cover !== undefined && !db.prepare('SELECT 1 FROM results WHERE id=? AND take=?').get(id, cover)) throw Error('Unknown cover');
     if (!db.prepare("UPDATE files SET personal=? WHERE id=? AND (? IS NULL OR json_extract(source,'$.revision')=?)")
       .run(json, id, revision ?? null, revision ?? null).changes) throw Error('Unknown file');
   });

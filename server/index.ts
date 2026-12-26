@@ -2393,7 +2393,7 @@ export async function createServer(
   });
 
   api.route('/file-transcription', fileTranscriptionRoutes(providers));
-  if (!options.canAccessProject) api.route('/loras', loraRoutes(providers, store.projectsRoot, !!apiToken));
+  if (!options.canAccessProject) api.route('/loras', loraRoutes(providers, store, !!apiToken));
   if (!options.canAccessProject) api.route('/model-lab', modelLabRoutes(providers, store.projectsRoot));
   api.get('/providers/:id/text-target', async (c) => {
     const target = await currentTextTarget(providers, c.req.param('id')).catch(() => null);

@@ -1,4 +1,4 @@
-import type { LoraCatalog, LoraDraftRequest, LoraDraftResult, LoraEntry } from '@shared/lora';
+import type { LoraCatalog, LoraDraftRequest, LoraDraftResult, LoraEntry, LoraTestTarget } from '@shared/lora';
 import { apiFetch } from './transport';
 import { ApiError } from './job-poll';
 
@@ -31,4 +31,10 @@ export function matchesLora(file: LoraEntry, query: string) {
   const text = [file.title, file.path, file.installed, p?.name, p?.description, p?.tags, p?.example, p?.notes,
     ...file.tags, ...file.triggers].join(' ').normalize('NFKC').toLowerCase();
   return query.normalize('NFKC').trim().toLowerCase().split(/\s+/).every(word => text.includes(word));
+}
+
+export async function prepareLoraTest(body: FormData): Promise<LoraTestTarget> {
+  const response = await apiFetch('/loras/prepare-test', { method: 'POST', body });
+  if (!response.ok) throw new ApiError('LoRA test', response.status);
+  return response.json();
 }

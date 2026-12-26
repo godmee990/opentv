@@ -4,6 +4,7 @@ import type { Grade, LoraCatalog, LoraEntry, LoraNotes } from '@shared/lora';
 import { api } from '../api/client';
 import { loraLibrary, loraProgress, matchesLora } from '../api/lora';
 import { exampleFor, LoraExample } from './LoraExample';
+import { LoraQuickTest } from './LoraQuickTest';
 import { LoraDraftPanel } from './LoraDraftPanel';
 import { useI18n } from '../store/useI18n';
 import './lora.css';
@@ -172,6 +173,8 @@ function Details({ file, install, act, busy, ready }: {
   file: LoraEntry; install: (file: LoraEntry) => Promise<void>; act: Action; busy: boolean; ready: boolean;
 }) {
   const t = useI18n().lora;
+  const [testing, test] = useState(false);
+  const notes = useRef<HTMLTextAreaElement>(null);
   const [edits, change] = useState<LoraNotes>();
   const [generating, lock] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -191,9 +194,13 @@ function Details({ file, install, act, busy, ready }: {
   return <>
     <div className="lr-row"><h2>{file.title || file.path}</h2>
       <InstallStatus file={file} detail />
+      <Button variant="plain" className="primary" data-testid="quick-test" disabled={!file.installed || !ready || !file.available || !file.compatible || busy || installing(file) || generating}
+        onClick={() => test(true)}>{t.test.open}</Button>
       <span role="status">{edits ? t.unsaved : saved ? t.saved : ''}</span>
       <Button variant="plain" aria-pressed={personal.favorite} onClick={() => patch({ favorite: !personal.favorite })}>★ {t.favorite}</Button>
     </div>
+    {testing && <LoraQuickTest file={file} example={example} strength={personal.strength ?? 1} refresh={() => act()}
+      close={rate => { test(false); if (rate) requestAnimationFrame(() => notes.current?.focus()); }} />}
     <LoraDraftPanel file={file} lock={lock} patch={patch} busy={busy} />
     <small>{file.revision === 'local' ? 'RunPod' : 'Sentinel7/h3'} · {t.license} {file.license || t.unknown} · {(file.size / 1048576).toFixed(1)} MiB</small>
     <details><summary>{t.source}</summary><code>{file.revision} / {file.path}<br />SHA256 {file.sha256}</code></details>
@@ -209,7 +216,7 @@ function Details({ file, install, act, busy, ready }: {
         {grades.map(g => <Button variant="plain" type="button" key={g} aria-pressed={personal.grade === g} onClick={() => patch({ grade: g })}>{t[g]}</Button>)}
         <Button variant="plain" type="button" onClick={() => patch({ grade: undefined })}>{t.clear}</Button>
       </div>
-      <label>{t.notes}<textarea name="notes" value={personal.notes} onChange={e => patch({ notes: e.target.value })} /></label>
+      <label>{t.notes}<textarea ref={notes} name="notes" value={personal.notes} onChange={e => patch({ notes: e.target.value })} /></label>
       {(['name', 'description', 'tags', 'example'] as const).map(key => <label key={key}>{t[key]}
         <textarea readOnly={generating} name={key} rows={key === 'description' ? 3 : 1} value={personal[key]} placeholder={key === 'example' ? example : ''}
           onChange={e => patch({ [key]: e.target.value })} />
