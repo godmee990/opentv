@@ -73,7 +73,8 @@ export default function LoraPage() {
     try {
       const next = await loraLibrary(action, body);
       revision.current++;
-      if (action === 'remove-result' && filter === 'tested') {
+      if (action === 'remove-result' && filter === 'tested' &&
+          !next.files.find(f => f.id === file.id)?.results.some(r => r.render.comparison?.arm !== 'A')) {
         select(file.id);
         setFilter('');
       }

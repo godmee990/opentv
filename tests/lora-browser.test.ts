@@ -441,7 +441,15 @@ test('quick tests review lead order, submit once, play back and remove history w
   await writeFile(join(root, 'blue.png'), blue);
   await writeFile(join(root, 'sky.png'), VALID_PNG_BUFFER);
   const { url } = await server.listen(0, '127.0.0.1');
-  assert.equal((await fetch(url + '/api/loras/prepare-test', { method: 'POST' })).status, 401);
+  const endpoint = url + '/api/loras/prepare-test';
+  assert.equal((await fetch(endpoint, { method: 'POST' })).status, 401);
+  for (const prompt of ['<Picture 1>', '<Picture 0>', '<Picture 2>', '<Picture >', '@[male]', '<Audio 1>']) {
+    const body = new FormData();
+    for (const [key, value] of Object.entries({ prompt, seed: '1', strength: '1', installed: 'sky.safetensors',
+      id: file.id, revision: file.revision })) body.set(key, value);
+    if (prompt !== '<Picture 1>') body.set('female', new Blob([new Uint8Array(blue)]), 'blue.png');
+    assert.equal((await fetch(endpoint, { method: 'POST', headers: { 'X-OpenTV-Token': server.apiToken! }, body })).status, 400);
+  }
   const browser = await fixture.launchBrowser({ executablePath, pipe: true, args: ['--no-sandbox', '--disable-gpu'] });
   const page = await browser.newPage();
   page.setDefaultTimeout(10000);
@@ -471,10 +479,16 @@ test('quick tests review lead order, submit once, play back and remove history w
   assert.match(await page.$eval('.lr-test', el => el.textContent), /fl2va/);
   const back = '.lr-test .lr-row:last-child > button:first-child';
   await page.click(back);
+  await page.type('.lr-test textarea', '<Picture 1>');
+  assert.ok(await page.$eval(action, el => el.hasAttribute('disabled')));
+  await page.focus('.lr-test textarea');
+  for (const _ of '<Picture 1>') await page.keyboard.press('Backspace');
   await upload('female', 'sky.png');
+  await page.click('.lr-test [data-role=female]');
   await upload('female', 'blue.png');
   await page.click('.lr-test .lr-card:nth-child(2) button');
   assert.equal(await page.$('.lr-test img'), null);
+  assert.ok(!(await page.$eval('.lr-test textarea', el => el.value)).includes('@[female]'));
   await upload('female', 'blue.png');
   await page.focus('.lr-test textarea');
   await page.keyboard.press('End');

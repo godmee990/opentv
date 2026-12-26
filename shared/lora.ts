@@ -127,6 +127,15 @@ export function slotFor(file: LoraEntry): LoraSlot {
 
 export const leadRoles = ['male', 'female'] as const;
 export type LeadRole = typeof leadRoles[number];
+export function testPrompt(text: string, roles: LeadRole[]) {
+  return roles.reduce((prompt, role, index) => prompt.replaceAll('@[' + role + ']', '<Picture ' + (index + 1) + '>'), text.trim());
+}
+
+export function validTestPrompt(text: string, count: number) {
+  const tags = Array.from({ length: count }, (_, i) => '<Picture ' + (i + 1) + '>');
+  return !!text && !text.includes('@[') && !/<\s*(?:picture|audio|video)/i.test(tags.reduce((rest, tag) => rest.replaceAll(tag, ''), text));
+}
+
 export interface LoraTestTarget {
   project: string;
   canvas: string;

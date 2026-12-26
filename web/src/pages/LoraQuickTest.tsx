@@ -1,10 +1,11 @@
 import { Button } from 'open-design-ui/button';
 import { useEffect, useRef, useState } from 'react';
 import { h3Binding } from '@shared/h3-routing';
-import { leadRoles, loraPrompt, slotFor, type LeadRole, type LoraEntry, type LoraTestTarget } from '@shared/lora';
+import { leadRoles, loraPrompt, slotFor, testPrompt, validTestPrompt, type LeadRole, type LoraEntry, type LoraTestTarget } from '@shared/lora';
 import type { AssetRef } from '@shared/types';
 import { api } from '../api/client';
 import { prepareLoraTest } from '../api/lora';
+import { useAppStore } from '../store/useAppStore';
 import { useI18n } from '../store/useI18n';
 
 type State = { phase: 'draft' | 'reviewing' | 'submitting' | 'running' }
@@ -42,6 +43,7 @@ export function LoraQuickTest({ file, example, strength, refresh, close }: {
 }) {
   const t = useI18n().lora;
   const q = t.test;
+  const scope = useAppStore(s => s.accountStatus?.accountScope);
   const [slot] = useState(() => slotFor(file));
   const [state, set] = useState<State>({ phase: 'draft' });
   const [images, attach] = useState<Partial<Record<LeadRole, File>>>({});
@@ -55,9 +57,9 @@ export function LoraQuickTest({ file, example, strength, refresh, close }: {
   useEffect(() => { dialog.current?.showModal(); }, []);
   const roles = leadRoles.filter(role => images[role]);
   const tag = (role: LeadRole) => '<Picture ' + (roles.indexOf(role) + 1) + '>';
-  const resolved = roles.reduce((text, role) => text.replaceAll('@[' + role + ']', tag(role)), prompt.trim());
+  const resolved = testPrompt(prompt, roles);
   const preview = loraPrompt(resolved, [{ ...slot, insert }]);
-  const valid = roles.every(role => images[role]!.size <= 20 * 1024 * 1024) && !!resolved && !/@\[(male|female)\]/.test(resolved) && weight !== '' && Math.abs(Number(weight)) <= 2 &&
+  const valid = roles.every(role => images[role]!.size <= 20 * 1024 * 1024) && validTestPrompt(preview, roles.length) && weight !== '' && Math.abs(Number(weight)) <= 2 &&
     seed !== '' && Number.isSafeInteger(Number(seed)) && Number(seed) >= 0;
   const busy = state.phase === 'reviewing' || state.phase === 'submitting' || state.phase === 'running';
   function mention(role: LeadRole) {
@@ -84,12 +86,11 @@ export function LoraQuickTest({ file, example, strength, refresh, close }: {
           await refresh();
           return;
         }
-        if (!canvas.revision || !node || ['running', 'queued'].includes(node.data.status ?? '')) throw Error('Still running');
-        target = { ...target, revision: canvas.revision };
+        throw Error('No confirmed result');
       } else {
         const form = new FormData();
         for (const [key, value] of Object.entries({ id: slot.id, revision: slot.revision, installed: slot.name,
-          prompt: resolved, seed, strength: weight, insert })) form.set(key, String(value));
+          prompt, seed, strength: weight, insert })) form.set(key, String(value));
         for (const role of roles) form.set(role, images[role]!);
         target = await prepareLoraTest(form);
       }
@@ -116,7 +117,7 @@ export function LoraQuickTest({ file, example, strength, refresh, close }: {
     set({ phase: 'submitting' });
     try {
       const { project, canvas, node, revision } = target;
-      const result = await api.runNode(project, canvas, node, { idempotencyKey: project }, revision, 'local',
+      const result = await api.runNode(project, canvas, node, { idempotencyKey: project }, revision, scope,
         { [node]: { durationSec: 3, resolution: '480p' } }, { signature, selections: {} }, undefined, () => set({ phase: 'running' }));
       const asset = result.canvas?.nodes.find(n => n.id === node)?.data.outputAssets?.[0];
       if (!asset) throw Error('Missing result');
@@ -138,7 +139,10 @@ export function LoraQuickTest({ file, example, strength, refresh, close }: {
       <small>{q.hint}</small>
       <div className="lr-pair">{leadRoles.map(role => <div className="lr-card" key={role}>
         <strong>{q[role]} {images[role] && tag(role)}</strong>
-        <LeadImage role={role} image={images[role]} change={image => attach({ ...images, [role]: image })} />
+        <LeadImage role={role} image={images[role]} change={image => {
+          if (!image) edit(prompt.replaceAll('@[' + role + ']', ''));
+          attach({ ...images, [role]: image });
+        }} />
         {images[role] && <Button variant="plain" data-role={role} onClick={() => mention(role)}>{q.add}</Button>}
       </div>)}</div>
       <label>{t.example}<textarea ref={input} rows={3} value={prompt} onChange={e => edit(e.target.value)} /></label>
