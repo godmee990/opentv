@@ -17,7 +17,7 @@ export function openRouterFailure(status: number) {
   }
 }
 
-function unauthorized(message: unknown): OpenRouterStatus {
+export function unauthorized(message: unknown): OpenRouterStatus {
   switch (message) {
     case 'No auth credentials found':
     case 'No API key in the Authorization header': return 'missingCredential';

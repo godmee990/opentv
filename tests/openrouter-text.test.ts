@@ -59,7 +59,21 @@ for (const lab of [false, true]) {
     const refused = { model, choices: [{ finish_reason: 'stop', [lab ? 'delta' : 'message']: { refusal: 'PRIVATE' } }] };
     reply = lab ? new Response('data: ' + JSON.stringify(refused)) : Response.json(refused);
     assert.equal((await send())[0].diagnostics.reason, 'refusal');
-    assert.equal(calls.length, cases.length + 4);
+    reply = Response.json({ error: { code: 403, message: 'PRIVATE' } });
+    assert.equal((await send())[0].diagnostics.reason, 'forbidden');
+    reply = new Response('x'.repeat(100000), { status: 403 });
+    assert.equal((await send())[0].diagnostics.reason, 'forbidden');
+    const success = { model, id: 'gen-123456789-abcdef', provider: 'Google', usage: { cost: 0.001 },
+      choices: [{ finish_reason: 'stop', [lab ? 'delta' : 'message']: { content: 'OK' } }] };
+    reply = lab ? new Response('data: ' + JSON.stringify(success)) : Response.json(success);
+    const { diagnostics } = (await send()).at(-1);
+    assert.equal(diagnostics.generationId, success.id);
+    assert.equal(diagnostics.cost, success.usage.cost);
+    const { messages, model: requested, ...params } = JSON.parse(String(calls.at(-1)?.body));
+    assert.equal(requested, diagnostics.model);
+    assert.equal(messages.at(-1).content, prompt);
+    assert.deepEqual(params, diagnostics.parameters);
+    assert.equal(calls.length, cases.length + 7);
     for (const call of calls) {
       const body = JSON.parse(String(call.body));
       assert.equal(body.provider.allow_fallbacks, false);

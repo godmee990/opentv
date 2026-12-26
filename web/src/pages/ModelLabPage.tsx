@@ -11,10 +11,10 @@ import Down from 'open-design-ui/icons/arrow-down-s-line';
 import Close from 'open-design-ui/icons/close-line';
 import Add from 'open-design-ui/icons/add-line';
 import type { LabCatalog, LabEffort, LabError, LabMessage, LabResult, LabTurn as Turn } from '@shared/model-lab';
+import { RequestDetails, useRequestCopy, type RequestSnapshot } from './TextDiagnostics';
 import { ModelLabHistory } from './ModelLabHistory';
 import { modelLab } from '../api/client';
 import { SimpleMarkdown } from '../components/agent/SimpleMarkdown';
-import { useI18n } from '../store/useI18n';
 import { ModelLabSettings, readPreferences, storageKey } from './ModelLabSettings';
 import './model-lab.css';
 
@@ -23,7 +23,7 @@ type RequestState = { status: 'idle' } | { status: 'streaming'; turn: Turn } | {
 function Reply({ turn, pending, retry }: {
   turn: Turn; pending?: boolean; retry?: (resume: boolean) => void;
 }) {
-  const t = useI18n().modelLab;
+  const t = useRequestCopy();
   const [copy, setCopy] = useState<'copy' | 'copied' | 'copyFailed'>('copy');
   const issue = !pending && turn.status !== 'stop' && turn.status !== 'done' ? turn.status : undefined;
   return <article>
@@ -55,10 +55,11 @@ function Reply({ turn, pending, retry }: {
 }
 
 export default function ModelLabPage() {
-  const t = useI18n().modelLab;
+  const t = useRequestCopy();
   const [prefs, setPrefs] = useState(readPreferences);
   const { settings, modelId } = prefs;
   const [storageError, setStorageError] = useState(false);
+  const [snapshot, setSnapshot] = useState<RequestSnapshot>();
   const [messages, setMessages] = useState<Turn[]>([]);
   const [sessionId, setSessionId] = useState<string>(() => crypto.randomUUID());
   const [showHistory, setShowHistory] = useState(() => window.innerWidth >= 1000);
@@ -129,6 +130,7 @@ export default function ModelLabPage() {
     if (source && resume) history.push({ role: 'user', content: source.question }, { role: 'assistant', content: source.answer });
     history.push({ role: 'user', content: question });
     pinned.current = true;
+    setSnapshot(undefined);
     if (!source) setDraft('');
     setRequest({ status: 'streaming', turn });
     let answer = '';
@@ -144,6 +146,7 @@ export default function ModelLabPage() {
     }
     if (active.current !== controller) return;
     active.current = null;
+    if (result.diagnostics) setSnapshot({ data: result.diagnostics, system: settings.system, user: question });
     if (answer.trim()) {
       if (result.unsaved) setUnsaved(true);
       setMessages([...messages, { ...turn, answer, updated: Date.now(),
@@ -159,6 +162,7 @@ export default function ModelLabPage() {
   function clear() {
     active.current?.abort();
     active.current = null;
+    setSnapshot(undefined);
     setMessages([]);
     setSessionId(crypto.randomUUID());
     setUnsaved(false);
@@ -182,6 +186,7 @@ export default function ModelLabPage() {
     {showHistory && <ModelLabHistory id={sessionId} revision={messages.length} busy={busy} close={() => setShowHistory(false)}
       removed={() => clear()} select={(key, turns) => {
         if (active.current) return;
+        setSnapshot(undefined);
         setMessages(turns);
         setSessionId(key);
         setPrefs(p => ({ ...p, modelId: turns[turns.length - 1].model }));
@@ -196,19 +201,17 @@ export default function ModelLabPage() {
       const el = e.currentTarget;
       pinned.current = el.scrollHeight - el.clientHeight - el.scrollTop < 60;
     }}>
-      {!messages.length && !busy && <div className="lab-welcome"><Chat size={32} /><h2>{t.welcome}</h2>{t.hint}</div>}
+      {!messages.length && !busy && !snapshot && <div className="lab-welcome"><Chat size={32} /><h2>{t.welcome}</h2>{t.hint}</div>}
       {messages.map(turn => <Reply key={turn.id} turn={turn}
         retry={!busy && selected && catalog?.configured ? resume => void send(turn, resume) : undefined} />)}
       {busy && <Reply turn={request.turn} pending />}
+      {snapshot && <RequestDetails {...snapshot} />}
     </div>
     <footer>
       {storageError && <p role="alert">{t.storage}</p>}
       {unsaved && <p role="alert">{t.unsaved}</p>}
       {warning && <div className="lab-row" role="alert">{warning}<Button variant="plain" onClick={() => setRefresh(refresh + 1)}>{t.refresh}</Button></div>}
-      {request.status === 'failed' && <div className="lab-row" role="alert">{t.errors[request.error]}
-        <details><summary>{t.diagnostics}</summary>
-          <small>{request.turn.model} · {new Date(request.turn.updated).toLocaleString()} · {request.error} · {request.turn.id}</small>
-        </details>
+      {request.status === 'failed' && <div className="lab-row" role="alert">{t.errors[snapshot?.data.reason ?? request.error]}
         <Button variant="plain" disabled={!selected || !catalog?.configured}
           onClick={() => void send(request.source, request.resume)}>{t.retry}</Button>
       </div>}

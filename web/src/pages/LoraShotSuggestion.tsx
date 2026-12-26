@@ -1,6 +1,7 @@
 import { Button } from 'open-design-ui/button';
 import { useEffect, useRef, useState } from 'react';
-import { suggestionModel, suggestionModelId, type LoraSuggestion, type ShotConnection } from '@shared/lora';
+import { RequestDetails, useRequestCopy } from './TextDiagnostics';
+import { shotSystem, suggestionModel, suggestionModelId, type LoraSuggestion, type ShotConnection } from '@shared/lora';
 import type { LabModel } from '@shared/model-lab';
 import { modelLab } from '../api/model-lab';
 import { localPreferences } from '../store/preferences';
@@ -21,7 +22,8 @@ function readChoice() {
 }
 
 export function LoraShotSuggestion({ prompt, edit }: { prompt: string; edit: (text: string) => void }) {
-  const { lora: t, modelLab: lab } = useI18n();
+  const { lora: t } = useI18n();
+  const lab = useRequestCopy();
   const [menu, setMenu] = useState<Menu>({ phase: 'idle' });
   const [{ model, storageError }, choose] = useState(readChoice);
   const [selected, setSelected] = useState<LabModel>();
@@ -138,7 +140,11 @@ export function LoraShotSuggestion({ prompt, edit }: { prompt: string; edit: (te
     <small>{q.suggestionCost}</small>
     {answer && ('error' in answer
       ? <div>
-        <p role="alert">{messages[answer.error]}</p>
+        <p role="alert">
+          {answer.diagnostics?.http && answer.diagnostics.http >= 400 && <>HTTP {answer.diagnostics.http} · </>}
+          {answer.diagnostics?.reason && !['invalid', 'rate'].includes(answer.diagnostics.reason)
+            ? lab.errors[answer.diagnostics.reason] : messages[answer.error]}
+        </p>
         <Button variant="plain" data-testid="check-shot" disabled={checking || menu.phase === 'loading' || menu.phase === 'choosing'} onClick={checkConnection}>
           {checking ? q.checking : q.check}
         </Button>
@@ -150,5 +156,6 @@ export function LoraShotSuggestion({ prompt, edit }: { prompt: string; edit: (te
           ? <Button variant="plain" data-testid="undo-shot" onClick={() => edit(source)}>{q.undo}</Button>
           : <Button variant="plain" data-testid="apply-shot" disabled={prompt !== source} onClick={() => edit(answer.suggestion)}>{q.apply}</Button>}
       </section>)}
+    {answer?.diagnostics && <RequestDetails data={answer.diagnostics} system={shotSystem} user={source.trim()} />}
   </>;
 }

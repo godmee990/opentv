@@ -481,6 +481,8 @@ test('quick tests review lead order, submit once, play back and remove history w
     }
     if (String(target) !== 'https://openrouter.ai/api/v1/chat/completions') return original(target, init);
     sent.push(JSON.parse(String(init.body)));
+    if (sent.length === 2) return Response.json({ error: { code: 403, message: 'PRIVATE',
+      metadata: { error_type: 'permission_denied', raw: 'PRIVATE' } } }, { status: 403 });
     if (sent.length <= 3) return new Response(null, { status: [401, 403, 402][sent.length - 1] });
     if (sent.length === 4) return new Response(null, { status: 429 });
     return Response.json({ model, choices: [
@@ -551,6 +553,14 @@ test('quick tests review lead order, submit once, play back and remove history w
   for (const [i, code] of ['401', '403', '402'].entries()) {
     await page.click('[data-testid=suggest-shot]');
     await page.waitForFunction(value => document.querySelector('.lr-test [role=alert]')?.textContent?.includes(value), {}, code);
+    if (code === '403') {
+      await page.click('.text-diagnostics summary');
+      await page.waitForSelector('.text-diagnostics pre');
+      const details = await page.$eval('.text-diagnostics', el => el.textContent);
+      assert.match(details, /permission_denied/);
+      assert.doesNotMatch(details, /PRIVATE|fixture/);
+      assert.ok(details.includes(initial.trim()));
+    }
     assert.equal(checks, i);
     await page.click('[data-testid=check-shot]');
     await page.waitForFunction(value => document.querySelector('.lr-test [role=status]')?.textContent?.includes(value), {}, i ? '尚未验证' : '未识别');
@@ -569,12 +579,16 @@ test('quick tests review lead order, submit once, play back and remove history w
   assert.equal(sent[4].messages[1].content, initial.trim());
   assert.equal(await page.$eval('.lr-test textarea', el => el.value), initial);
   if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, 'suggestion.png') });
+  await page.click('.text-diagnostics summary');
+  await page.waitForSelector('.text-diagnostics pre');
   await page.type('.lr-test textarea', 'x');
+  assert.equal(await page.$eval('.text-diagnostics pre:last-child', el => el.textContent), initial.trim());
   assert.ok(await page.$eval('[data-testid=apply-shot]', el => el.hasAttribute('disabled')));
   await page.keyboard.press('Backspace');
   await page.click('[data-testid=apply-shot]');
   assert.match(await page.$eval('.lr-test textarea', el => el.value), /shore/);
   await page.click('[data-testid=undo-shot]');
+  await page.click('.text-diagnostics summary');
   assert.equal(await page.$eval('.lr-test textarea', el => el.value), initial);
   await page.click('.lr-test input[type=checkbox]');
   if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, 'quick-test.png') });

@@ -81,22 +81,25 @@ test('model lab lists text models, forwards explicit zeros, omits defaults and b
   const catalog = await (await app.request('/models')).json();
   assert.equal(catalog.models.length, 1);
   assert.equal(catalog.models[0].free, true);
-  assert.equal(await (await post(input)).text(), '{"delta":"ok"}\n{"done":true}\n');
+  const events = (await (await post(input)).text()).trim().split('\n').map(row => JSON.parse(row));
+  assert.deepEqual(events[0], { delta: 'ok' });
+  assert.equal(events[1].done, true);
+  assert.equal(events[1].diagnostics.parameters.temperature, 0);
   await (await post({ model, messages, system: '' })).text();
   assert.deepEqual(requests, [
     { model, messages: [{ role: 'system', content: 'test' }, ...messages], stream: true,
-      temperature: 0, top_p: 0, max_tokens: 32, provider: { require_parameters: true } },
-    { model, messages, stream: true },
+      temperature: 0, top_p: 0, max_tokens: 32, provider: { allow_fallbacks: false, require_parameters: true } },
+    { model, messages, stream: true, provider: { allow_fallbacks: false } },
   ]);
   assert.deepEqual(await (await post({ ...input, model: 'unknown' })).json(), { error: 'unavailable' });
   assert.equal(requests.length, 2);
   response = 'data: [DONE]\n';
-  assert.deepEqual(await (await post(input)).json(), { error: 'empty' });
+  assert.equal((await (await post(input)).json()).error, 'empty');
   response = 'data: {"error":{"code":429,"message":"SECRET"}}\n';
-  assert.deepEqual(await (await post(input)).json(), { error: 'rate' });
+  assert.equal((await (await post(input)).json()).error, 'rate');
   for (const [code, error] of [[401, 'auth'], [402, 'credits'], [429, 'rate'], [500, 'network']] as const) {
     status = code;
-    assert.deepEqual(await (await post(input)).json(), { error });
+    assert.equal((await (await post(input)).json()).error, error);
   }
 });
 
@@ -174,7 +177,7 @@ test('lab distinguishes stream endings, redacts provider errors and reports fail
   }
   const id = crypto.randomUUID();
   upstream = new Response(frame('', 'content_filter'));
-  assert.deepEqual(await (await send(id)).json(), { error: 'content_filter' });
+  assert.equal((await (await send(id)).json()).error, 'content_filter');
   assert.deepEqual(labHistory(root).read(id), []);
   upstream = new Response(frame('keep', 'length'));
   const failed = await (await send(id, modelLabRoutes(provider, join(root, 'missing')))).text();

@@ -38,6 +38,8 @@ test('model lab streams text, switches models, saves a preset and recovers inter
     const body = JSON.parse(String(init.body));
     requests.push(body);
     const text = body.messages.at(-1).content;
+    if (text === 'permission') return Response.json({ error: { code: 403, message: 'PRIVATE',
+      metadata: { limit_source: 'openrouter_key_limit', raw: 'PRIVATE' } } }, { status: 403 });
     if (text === 'retry' && requests.filter(r => r.messages.at(-1)?.content === text).length === 1) {
       return new Response(null, { status: 429 });
     }
@@ -152,7 +154,13 @@ test('model lab streams text, switches models, saves a preset and recovers inter
   await page.evaluate(() => document.documentElement.dataset.theme = 'light');
   await page.$eval('.lab-log', el => { el.scrollTop = el.scrollHeight; });
   await capture('narrow');
+  await click('.text-diagnostics summary');
+  await page.waitForSelector('.text-diagnostics pre');
+  assert.equal(await page.$eval('.text-diagnostics pre:last-child', el => el.textContent), 'retry');
+  assert.ok(await page.$eval('.text-diagnostics > div', el => el.scrollWidth <= el.clientWidth));
+  await capture('narrow-request');
   await click('.lab header button:first-of-type');
+  assert.equal(await page.$('.text-diagnostics'), null);
   await send('new');
   await finished(1);
   assert.equal(requests[4].messages.length, 2);
@@ -187,6 +195,7 @@ test('model lab streams text, switches models, saves a preset and recovers inter
   await finished(3);
   assert.deepEqual(await page.$$eval('.lab-user', els => els.map(el => el.textContent)), ['first', 'cancel', 'retry']);
   assert.match(await page.$eval('.lab-issue', el => el.textContent), /stopped/);
+  assert.equal(await page.$('.text-diagnostics'), null);
   await capture('restored');
   await send('continue');
   await finished(4);
@@ -260,5 +269,13 @@ test('model lab streams text, switches models, saves a preset and recovers inter
   await reopen(3);
   assert.equal(requests.length, 12);
   await capture('attempts');
+  await send('permission');
+  await click('.text-diagnostics summary');
+  await page.waitForSelector('.text-diagnostics pre');
+  const details = await page.$eval('.text-diagnostics', el => el.textContent);
+  assert.match(details, /openrouter_key_limit/);
+  assert.doesNotMatch(details, /PRIVATE|fixture|visible fragment/);
+  assert.equal(await page.$eval(draft, el => (el as HTMLTextAreaElement).value), 'permission');
+  await capture('lab-403');
   assert.equal((await studio.store.listProjects()).length, 0);
 });

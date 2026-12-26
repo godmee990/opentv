@@ -4,7 +4,9 @@ import { stream } from 'hono/streaming';
 import * as z from 'zod';
 import { labEfforts, parameterLimits, type LabEffort, type LabError, type LabEvent, type LabModel, type LabRequest, type LabTurn } from '../shared/model-lab.ts';
 import { labHistory } from './model-lab-history.ts';
-import { compatibleFetch, generateByokText } from './providers/compatible.ts';
+import { openRouterText } from './providers/openrouter-text.ts';
+import type { TextDiagnostics, TextFailure } from '../shared/openrouter-text.ts';
+import { compatibleFetch } from './providers/compatible.ts';
 import type { ProviderService } from './providers/store.ts';
 import { readBoundedResponse } from './projects/prism-templates.ts';
 import { openRouterUrl as baseUrl } from './providers/openrouter.ts';
@@ -73,15 +75,13 @@ async function catalog(signal: AbortSignal, includeCanonical = false) {
   return models;
 }
 
-function providerFailure(status?: number): LabError {
-  switch (status) {
-    case 401: case 403: return 'auth';
-    case 408: case 504: return 'timeout';
-    case 402: return 'credits';
-    case 429: return 'rate';
-    case 400: case 422: return 'unsupported';
-    case 404: case 503: return 'unavailable';
-    default: return 'network';
+function providerFailure(reason: TextFailure): LabError {
+  switch (reason) {
+    case 'expired': return 'auth';
+    case 'server': return 'network';
+    case 'moderation': case 'refusal': return 'content_filter';
+    case 'guardrail': case 'workspace': case 'guardrailBudget': case 'keyLimit': case 'permission': return 'forbidden';
+    default: return reason;
   }
 }
 
@@ -161,7 +161,7 @@ export function modelLabRoutes(providers: Pick<ProviderService, 'getAgentProvide
           return false;
         }
       }
-      let error: LabError = 'network';
+      let diagnostics: TextDiagnostics | undefined;
       try {
         const model = (await catalog(signal)).find(m => m.id === body.model);
         if (!model) { turn.status = 'unavailable'; return; }
@@ -172,12 +172,11 @@ export function modelLabRoutes(providers: Pick<ProviderService, 'getAgentProvide
         const params = Object.keys(parameterLimits).filter(k => Object.hasOwn(body, k));
         if (params.some(k => !model.parameters.includes(k))) { turn.status = 'unsupported'; return; }
         turn.effort = effort;
-        const answer = await generateByokText({
-          stopAtDone: true,
-          baseUrl, apiKey, signal, redirect: 'error', model: body.model,
+        const result = await openRouterText({
+          apiKey, signal, model: body.model,
           messages: body.system.trim() ? [{ role: 'system', content: body.system }, ...body.messages] : body.messages,
           temperature: body.temperature, maxTokens: body.max_tokens,
-          openRouter: params.length || reasoning ? { top_p: body.top_p, reasoning, provider: { require_parameters: true } } : undefined,
+          top_p: body.top_p, reasoning, requireParameters: !!params.length || !!reasoning,
           onDelta(delta) {
             signal.throwIfAborted();
             const first = !turn.answer.trimStart();
@@ -186,21 +185,15 @@ export function modelLabRoutes(providers: Pick<ProviderService, 'getAgentProvide
             else if (save && !timer) timer = setTimeout(checkpoint, 500);
             return emit({ delta });
           },
-          httpError(status, payload) {
-            const code = (payload as { error?: { code?: unknown } })?.error?.code;
-            if (code === 'content_filter' || code === 'content_policy_violation') error = 'content_filter';
-            else if (status || [400, 401, 402, 403, 404, 408, 422, 429, 503, 504].includes(Number(code))) {
-              error = providerFailure(status ?? Number(code));
-            } else error = 'error';
-            return new Error(error);
-          },
         });
-        const finish = answer.finishReason;
+        diagnostics = result.diagnostics;
+        if (diagnostics.reason) { turn.status = providerFailure(diagnostics.reason); return; }
+        const finish = result.answer?.finishReason;
         if (finish === 'content_filter' || finish === 'length' || finish === 'error') turn.status = finish;
         else if (!turn.answer.trim()) turn.status = 'empty';
         else if (finish === 'stop' || finish === '[DONE]') turn.status = finish === 'stop' ? 'stop' : 'done';
       } catch (cause) {
-        turn.status = cause instanceof Error && cause.name === 'TimeoutError' ? 'timeout' : error;
+        turn.status = cause instanceof Error && cause.name === 'TimeoutError' ? 'timeout' : 'network';
       } finally {
         clearTimeout(timer);
         if (signal.aborted) turn.status = signal.reason?.name === 'TimeoutError' ? 'timeout' : 'stopped';
@@ -208,6 +201,13 @@ export function modelLabRoutes(providers: Pick<ProviderService, 'getAgentProvide
         controller.abort();
         const result: LabEvent = turn.status === 'stop' ? { done: true }
           : turn.status === 'done' ? { done: true, finish: 'done' } : { error: turn.status };
+        if (diagnostics) {
+          if ('error' in result && !diagnostics.reason) {
+            diagnostics.reason = result.error === 'content_filter' ? 'moderation'
+              : result.error === 'configure' ? 'error' : result.error;
+          }
+          result.diagnostics = diagnostics;
+        }
         if (!saved) result.unsaved = true;
         await emit(result);
       }

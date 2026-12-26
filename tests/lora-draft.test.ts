@@ -30,7 +30,7 @@ async function setup(t: TestContext, respond: () => Response | Promise<Response>
       id, canonical_slug: id + '-dated', name: 'Text', reasoning: { mandatory: false }, supported_parameters: ['response_format'],
       architecture: { input_modalities: ['text'], output_modalities: ['text'] },
     })) });
-    calls.push({ url, init });
+    calls.push({ url: String(url), init });
     return respond();
   });
   const app = loraRoutes({ configPath: join(root, 'config.json'), listProviders: async () => [],
@@ -63,7 +63,10 @@ test('shot errors distinguish OpenRouter responses without leaking details or re
     status = code;
     const res = await app.request('/draft/suggest', { method: 'POST', body: JSON.stringify({ prompt: 'Lake' }) });
     assert.equal(res.status, 409);
-    assert.deepEqual(await res.json(), { error });
+    const result = await res.json();
+    assert.equal(result.error, error);
+    assert.equal(result.diagnostics.http, code);
+    assert.doesNotMatch(JSON.stringify(result), /private|fixture/);
   }
   assert.equal(calls.length, 3);
   assert.ok(calls.every(call => call.url === base + '/chat/completions'));
@@ -143,9 +146,14 @@ test('shot suggestions default to Flash, preserve role tokens and reject invalid
     assert.deepEqual(await (await send({ prompt, model: id })).json(), { error: 'unsupported' });
   }
   assert.equal(calls.length, 0);
-  for (let i = 0; i < 2; i++) assert.deepEqual(await (await send({ prompt })).json(), { error: 'invalid' });
-  assert.deepEqual(await (await send({ prompt })).json(), { model, suggestion: prompt });
-  assert.deepEqual(await (await send({ prompt, model: input.model })).json(), { model: input.model + '-dated', suggestion: prompt });
+  for (let i = 0; i < 2; i++) assert.equal((await (await send({ prompt })).json()).error, 'invalid');
+  for (const [requested, returned] of [[model, model], [input.model, input.model + '-dated']]) {
+    const result = await (await send({ prompt, model: requested })).json();
+    assert.equal(result.model, returned);
+    assert.equal(result.suggestion, prompt);
+    assert.equal(result.diagnostics.returnedModel, returned);
+    assert.equal(result.diagnostics.model, requested);
+  }
   assert.equal(JSON.parse(String(calls.pop()!.init.body)).model, input.model);
   assert.equal(calls.length, 3);
   for (const { url, init } of calls) {
@@ -168,7 +176,7 @@ test('shot suggestions share one flight across models and never retry a refusal'
   await t.waitFor(() => assert.equal(calls.length, 1));
   assert.deepEqual(await (await send()).json(), { error: 'pending' });
   pending.resolve(Response.json({ model: input.model, choices: [{ finish_reason: 'stop', message: { refusal: 'no' } }] }));
-  assert.deepEqual(await (await first).json(), { error: 'refused' });
+  assert.equal((await (await first).json()).error, 'refused');
   assert.equal(calls.length, 1);
 });
 
@@ -219,6 +227,7 @@ test('concurrent requests cannot double charge and resync invalidates pending dr
 
 test('refusals, non-Chinese fields, malformed responses and provider failures never become drafts or retry', async t => {
   const outcomes = [
+    [Response.json({ error: { code: 403, metadata: { limit_source: 'openrouter_key_limit' } } }), 'forbidden'],
     [new Response('fixture', { status: 429 }), 'rate'],
     [new Response('fixture', { status: 500 }), 'network'],
     [new DOMException('fixture', 'TimeoutError'), 'timeout'],
@@ -234,7 +243,7 @@ test('refusals, non-Chinese fields, malformed responses and provider failures ne
     if (value instanceof Error) throw value;
     return value;
   });
-  for (const [, error] of outcomes) assert.deepEqual(await (await post()).json(), { error });
+  for (const [, error] of outcomes) assert.equal((await (await post()).json()).error, error);
   assert.equal(calls.length, outcomes.length);
 });
 

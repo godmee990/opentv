@@ -1,0 +1,21 @@
+.text-diagnostics {
+  color: var(--otv-text-1);
+  font-size: var(--od-text-sm);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  margin-block: var(--od-space-8);
+  min-width: 0;
+}
+.lab-log > .text-diagnostics { width: min(800px, 94%); margin-inline: auto; }
+.text-diagnostics summary { cursor: pointer; color: var(--otv-text-2); }
+.text-diagnostics > div {
+  max-height: min(44vh, 420px);
+  overflow: auto;
+  background: var(--otv-surface-2);
+  padding: var(--od-space-12);
+  border-radius: var(--od-radius-lg);
+}
+.text-diagnostics dl > div { display: flex; flex-wrap: wrap; column-gap: var(--od-space-12); }
+.text-diagnostics dt { color: var(--otv-text-2); min-width: 9em; }
+.text-diagnostics dd { margin: 0; }
+.text-diagnostics pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 var(--od-space-8); }

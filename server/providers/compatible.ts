@@ -1,5 +1,5 @@
 import { storyboardCause, storyboardResponse } from '../storyboard-diagnostic.ts';
-import { chatOutput } from './chat-output.ts';
+import { chatOutput, parseCompatibleUsage } from './chat-output.ts';
 import { runwayUrl } from '../../shared/runway.ts';
 import { readBoundedResponse } from '../projects/prism-templates.ts';
 import { isSyncHost, syncModelRows, syncModels } from './sync-catalog.ts';
@@ -306,7 +306,7 @@ export interface CompatibleTextOptions {
   messages: ChatMessage[];
   tools?: ChatToolDefinition[];
   temperature?: number;
-  openRouter?: { top_p?: number; reasoning?: { enabled: boolean } | { effort: string }; provider: { require_parameters: true } };
+  openRouter?: import('../../shared/openrouter-text.ts').TextDiagnostics['parameters'];
   maxTokens?: number;
   stream?: boolean;
   responseFormat?: { type: 'json_object' | 'text' };
@@ -315,43 +315,12 @@ export interface CompatibleTextOptions {
   onReasoningDelta?: (delta: string) => void | Promise<void>;
   signal?: AbortSignal;
   redirect?: RequestRedirect;
+  observe?: {
+    headers: (response: Response) => void;
+    envelope: (value: unknown) => void;
+  };
   httpError?: (status: number | undefined, body: unknown) => Error;
 }
-function parseCompatibleUsage(raw: unknown): AtlasTextResponse['usage'] | undefined {
-  if (!raw || typeof raw !== 'object') return undefined;
-  const u = raw as Record<string, unknown>;
-  const num = (v: unknown): number | undefined => {
-    if (typeof v === 'number' && Number.isFinite(v) && v >= 0) return v;
-    if (typeof v === 'string' && v.trim()) {
-      const n = Number(v.trim());
-      if (Number.isFinite(n) && n >= 0) return n;
-    }
-    return undefined;
-  };
-  const promptTokens = num(u.prompt_tokens) ?? num(u.input_tokens);
-  const completionTokens = num(u.completion_tokens) ?? num(u.output_tokens);
-  const totalTokens =
-    num(u.total_tokens) ??
-    (promptTokens !== undefined || completionTokens !== undefined
-      ? (promptTokens ?? 0) + (completionTokens ?? 0)
-      : undefined);
-  const costUsd = num(u.cost_usd) ?? num(u.costUsd) ?? num(u.total_cost) ?? num(u.cost);
-  if (
-    promptTokens === undefined &&
-    completionTokens === undefined &&
-    totalTokens === undefined &&
-    costUsd === undefined
-  ) {
-    return undefined;
-  }
-  return {
-    ...(promptTokens !== undefined ? { promptTokens } : {}),
-    ...(completionTokens !== undefined ? { completionTokens } : {}),
-    ...(totalTokens !== undefined ? { totalTokens } : {}),
-    ...(costUsd !== undefined ? { costUsd } : {}),
-  };
-}
-
 export function applyOpenCodeSession(url: URL, headers: Headers, conversationKey?: string) {
   const isOpenCodeGo = url.href === 'https://opencode.ai/inference/go/openai/v1/chat/completions';
   if (isOpenCodeGo) {
@@ -371,7 +340,7 @@ export function generateByokText(opts: CompatibleTextOptions) {
 
 // Official Link shares the wire format, but keeps the native fetch transport.
 export async function generateCompatibleText(opts: CompatibleTextOptions, request: typeof compatibleFetch = fetch): Promise<AtlasTextResponse> {
-  const useStream = Boolean(opts.stream || opts.onDelta);
+  const useStream = opts.openRouter?.stream ?? Boolean(opts.stream || opts.onDelta);
   const url = appendTextPath(new URL(opts.baseUrl), 'chat/completions');
   const headers = new Headers(compatHeaders(opts.apiKey, {
     'Content-Type': 'application/json',
@@ -385,10 +354,9 @@ export async function generateCompatibleText(opts: CompatibleTextOptions, reques
     body: JSON.stringify({
       model: opts.model,
       messages: opts.messages,
-      stream: useStream,
+      ...opts.openRouter ?? { stream: useStream },
       ...(opts.temperature !== undefined ? { temperature: opts.temperature } : {}),
       ...(opts.maxTokens !== undefined ? { max_tokens: opts.maxTokens } : {}),
-      ...opts.openRouter,
       ...(opts.responseFormat ? { response_format: opts.responseFormat } : {}),
       ...(opts.tools?.length ? { tools: opts.tools, tool_choice: 'auto' } : {}),
     }),
@@ -397,16 +365,19 @@ export async function generateCompatibleText(opts: CompatibleTextOptions, reques
   });
   storyboardCause(response.ok ? 'invalid_json' : 'http_error');
   currentGeneration()?.textResponse(response.status);
+  opts.observe?.headers(response);
   if (!response.ok) {
     if (opts.httpError) throw opts.httpError(response.status, await readErrorBody(response));
     const detail = compatibleErrorDetail(await readErrorBody(response, { allowText: true }), opts.apiKey);
     throw new Error(`Compatible chat failed (HTTP ${response.status}): ${detail}`);
   }
-  if (!useStream) {
-    const json = (await response.json()) as any;
+  if (!useStream || (opts.observe && response.headers.get('content-type')?.includes('application/json'))) {
+    const json = opts.observe ? JSON.parse((await readBoundedResponse(response, 64 * 1024)).toString()) : await response.json();
+    opts.observe?.envelope(json);
     storyboardCause(json?.error != null ? 'provider_error' : 'local_validation');
     storyboardResponse(json);
     if (json?.error != null && opts.httpError) throw opts.httpError(undefined, json);
+    if (useStream) throw new SyntaxError('Expected streaming response');
     const choice = json?.choices?.[0];
     const reasoning = choice?.message?.reasoning_content ?? choice?.message?.reasoning ?? undefined;
     const usage = parseCompatibleUsage(json?.usage);
@@ -429,13 +400,17 @@ export async function generateCompatibleText(opts: CompatibleTextOptions, reques
   chunks: while (true) {
     const { done, value } = await reader.read();
     buffer += decoder.decode(value, { stream: !done });
+    if (opts.observe && buffer.length > 1024 * 1024) {
+      void reader.cancel().catch(() => {});
+      throw new SyntaxError('Oversized event');
+    }
     if (done && buffer) buffer += '\n';
     let nl: number;
     while ((nl = buffer.indexOf('\n')) >= 0) {
       const line = buffer.slice(0, nl).trim();
       buffer = buffer.slice(nl + 1);
-      if (!line || !line.startsWith('data:')) continue;
-      const raw = line.slice(5).trim();
+      if (!line.startsWith('data:') && !(opts.observe && line.startsWith('{'))) continue;
+      const raw = line.startsWith('{') ? line : line.slice(5).trim();
       if (raw === '[DONE]') {
         if (!opts.stopAtDone) continue;
         finishReason ??= '[DONE]';
@@ -448,7 +423,8 @@ export async function generateCompatibleText(opts: CompatibleTextOptions, reques
       } catch {
         continue;
       }
-      if (chunk?.error != null && opts.httpError) {
+      opts.observe?.envelope(chunk);
+      if ((chunk?.error != null || (opts.observe && chunk?.choices?.[0]?.error != null)) && opts.httpError) {
         void reader.cancel().catch(() => {});
         throw opts.httpError(undefined, chunk);
       }
@@ -458,6 +434,11 @@ export async function generateCompatibleText(opts: CompatibleTextOptions, reques
       if (!choice) continue;
       if (typeof choice.finish_reason === 'string') finishReason = choice.finish_reason;
       const delta = choice.delta;
+      if (opts.observe && chatOutput({ ...choice, message: delta }).finishReason === 'content_filter') {
+        void reader.cancel().catch(() => {});
+        finishReason = 'content_filter';
+        break chunks;
+      }
       if (!delta) continue;
       const reasoningPiece =
         typeof delta.reasoning_content === 'string' && delta.reasoning_content

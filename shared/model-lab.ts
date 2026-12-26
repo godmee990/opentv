@@ -25,7 +25,7 @@ export type LabModel = {
   prices?: [number, number];
 };
 export type LabCatalog = { configured: boolean; models: LabModel[] };
-export type LabError = 'configure' | 'auth' | 'credits' | 'rate' | 'unsupported' | 'unavailable'
+export type LabError = 'configure' | 'forbidden' | 'auth' | 'credits' | 'rate' | 'unsupported' | 'unavailable'
   | 'empty' | 'network' | 'invalid' | 'interrupted' | 'stopped' | 'timeout' | 'content_filter' | 'length' | 'error';
-export type LabResult = ({ error: LabError } | { done: true; finish?: 'done' }) & { unsaved?: boolean };
+export type LabResult = ({ error: LabError } | { done: true; finish?: 'done' }) & { unsaved?: boolean; diagnostics?: import('./openrouter-text.ts').TextDiagnostics };
 export type LabEvent = { delta: string } | LabResult;

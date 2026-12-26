@@ -1,3 +1,4 @@
+import { useRequestCopy } from './TextDiagnostics';
 import { Button } from 'open-design-ui/button';
 import { useEffect, useRef, useState } from 'react';
 import { draftModel, type LoraDraft, type LoraDraftError, type LoraEntry } from '@shared/lora';
@@ -9,12 +10,13 @@ import { localPreferences } from '../store/preferences';
 
 const modelKey = 'lora.draftModel';
 type State = { phase: 'idle' | 'loading' | 'choosing' | 'generating' }
-  | { phase: 'error'; error: LoraDraftError };
+  | { phase: 'error'; error: LoraDraftError; reason?: import('@shared/openrouter-text').TextFailure };
 
 export function LoraDraftPanel({ file, lock, patch, busy }: {
   file: LoraEntry; lock: (locked: boolean) => void; patch: (values: Partial<LoraDraft>) => void; busy: boolean;
 }) {
-  const { lora: t, modelLab: lab } = useI18n();
+  const { lora: t } = useI18n();
+  const lab = useRequestCopy();
   const d = t.draft;
   const [state, setState] = useState<State>({ phase: 'idle' });
   const [models, setModels] = useState<LabModel[]>([]);
@@ -72,7 +74,7 @@ export function LoraDraftPanel({ file, lock, patch, busy }: {
       if ('draft' in result) {
         patch(result.draft);
         setState({ phase: 'choosing' });
-      } else setState({ phase: 'error', error: result.error });
+      } else setState({ phase: 'error', error: result.error, reason: result.diagnostics?.reason });
     } catch {
       if (!signal.aborted) setState({ phase: 'error', error: 'network' });
     } finally {
@@ -117,7 +119,7 @@ export function LoraDraftPanel({ file, lock, patch, busy }: {
     {unavailable && !!models.length && <p role="alert">{d.unavailable}</p>}
     {selected && <strong>{price}</strong>}
     <small>{'OpenRouter · ' + d.cost + ' ' + d.stop}</small>
-    {state.phase === 'error' && <p role="alert">{d[state.error] || d.network}</p>}
+    {state.phase === 'error' && <p role="alert">{state.reason ? lab.errors[state.reason] : { ...t.test, ...d }[state.error]}</p>}
     {storageError && <p role="alert">{lab.storage}</p>}
   </section>;
 }
