@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { dirname, join, isAbsolute, resolve } from 'node:path';
 import { spawnManaged } from './child-processes.ts';
-import { digest, safeName, isTurbo, type LoraFile, type LoraSlot, type LoraTransfer } from '../shared/lora.ts';
+import { digest, hashedName, safeName, isTurbo, type LoraFile, type LoraSlot, type LoraTransfer } from '../shared/lora.ts';
 import { catalog, checkStack } from './lora-library.ts';
 import { encodedPath } from './lora-source.ts';
 import { detectLocalVideoEngine } from '../shared/local-video-engine.ts';
@@ -56,15 +56,18 @@ async function ssh(args: string[], input: string, signal?: AbortSignal, stream?:
 }
 
 export async function verifyWeight(pod: Pod, file: LoraFile, command = ssh, request = fetch, installed?: string, signal?: AbortSignal,
-  report?: (state: LoraTransfer) => void) {
+  report?: (state: LoraTransfer) => void, alias = false) {
   const local = file.revision === 'local';
-  const name = installed ?? (local ? file.path : 'h3-' + file.sha256 + '.safetensors');
+  const basename = file.path.split('/').at(-1)!;
+  const name = installed ?? basename;
+  if (file.path.split('/').some(part => !part || part === '.' || part === '..' || /[\\\x00-\x1f\x7f]/.test(part)) ||
+      (local && file.path !== name) || (name !== basename && name !== hashedName(file)) ||
+      (alias && (local || name !== hashedName(file) || !safeName.test(basename)))) throw Error('Invalid weight path');
   if (!safeName.test(name) || isTurbo(name) || !file.compatible || !digest.test(file.sha256) ||
       !Number.isSafeInteger(file.size) || file.size < 1 ||
       (!local && !/^[a-f0-9]{40}$/.test(file.revision))) throw Error('Invalid weight');
-  const basename = file.path.split('/').at(-1)!;
   if (isTurbo(basename)) throw Error('Turbo is already applied');
-  const existing = !local && !installed && safeName.test(basename) ? basename : name;
+  const expected = alias ? basename : name;
   const url = 'https://huggingface.co/Sentinel7/h3/resolve/' + file.revision + '/' + encodedPath(file.path);
   const marker = randomUUID();
   const monitor = report && !local && !installed;
@@ -94,18 +97,33 @@ export async function verifyWeight(pod: Pod, file: LoraFile, command = ssh, requ
     'dir=/workspace/ComfyUI/models/loras',
     'test "$(realpath "$dir")" = "$dir"',
     'test "$(findmnt -n -T "$dir" -o TARGET)" = /workspace',
-    'name=' + existing,
-    'test ! -L "$dir/$name"',
-    'if ! test -e "$dir/$name"; then name=' + name + '; fi',
+    "name='" + name + "'",
     'path="$dir/$name"',
+    'check() {',
+    '  test -f "$1" && test ! -L "$1" || return 1',
+    '  test "$(findmnt -n -T "$1" -o TARGET)" = /workspace',
+    '  test "$(stat -c %s "$1")" = ' + file.size,
+    '  echo "' + file.sha256 + '  $1" | sha256sum -c -',
+    '}',
+    ...(installed && !alias ? [] : [
+      ...(report ? ['echo "' + marker + ' checking"'] : []),
+      "target='" + expected + "'",
+      'for entry in "$dir"/*; do',
+      '  base=${entry##*/}',
+      '  if [[ "${base,,}" == "${target,,}" && "$base" != "$target" ]]; then exit 1; fi',
+      'done',
+    ]),
     'test ! -L "$path"',
     ...(local || installed ? [] : ['test -e "$path" || helper \'' + url + "' " + file.sha256 + ' "$path"']),
     ...(report ? ['echo "' + marker + ' checking"'] : []),
-    'test -f "$path"',
-    'test ! -L "$path"',
-    'test "$(findmnt -n -T "$path" -o TARGET)" = /workspace',
-    'test "$(stat -c %s "$path")" = ' + file.size,
-    'echo "' + file.sha256 + '  $path" | sha256sum -c -',
+    'check "$path"',
+    ...(alias ? [
+      'name="$target"',
+      'dest="$dir/$name"',
+      'test ! -L "$dest"',
+      'test -e "$dest" || ln -T -- "$path" "$dest"',
+      'check "$dest"',
+    ] : []),
     'echo "$name"',
     'echo ' + marker,
   ].join('\n');
@@ -128,7 +146,7 @@ export async function verifyWeight(pod: Pod, file: LoraFile, command = ssh, requ
     input + ' | base64 -d | bash; exit $?\n', signal, report && stream);
   const lines = out.replaceAll('\r', '').split('\n');
   const verified = lines[lines.indexOf(marker) - 1];
-  if (verified !== name && verified !== existing) throw Error('Weight verification failed');
+  if (verified !== expected) throw Error('Weight verification failed');
   report?.({ phase: 'registering' });
   const res = await request('https://' + pod.pod + '-8188.proxy.runpod.net/object_info/LoraLoaderModelOnly',
     { redirect: 'error', signal: AbortSignal.any([AbortSignal.timeout(15000), ...(signal ? [signal] : [])]) });

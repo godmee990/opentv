@@ -12,7 +12,7 @@ import { storyboardDirections, storyboardPlan } from '../shared/storyboard-plan.
 import type { CanvasDocument } from '../shared/types.ts';
 import { VALID_PNG_BUFFER, VALID_MP4_BUFFER } from './fixtures/media.ts';
 
-const slot: LoraSlot = { id: 'a'.repeat(64), revision: 'b'.repeat(40), sha256: 'c'.repeat(64), name: 'sky.safetensors',
+const slot: LoraSlot = { id: 'a'.repeat(64), revision: 'b'.repeat(40), sha256: 'c'.repeat(64), name: '[Sky] Blue + (HD)! v1.2.safetensors',
   triggers: ['Blue', 'Cloud'], strength: 0.75, insert: true, enabled: true };
 const seed = 314;
 const prompt = 'Blue, Cloud';

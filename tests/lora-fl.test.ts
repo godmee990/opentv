@@ -30,7 +30,7 @@ test('reviewed FL2VA applies ordered weights to text and frames and rejects chan
     baseUrl: 'https://test-8188.proxy.runpod.net', notes: 'engine=comfyui' });
   const pod = { pod: 'test', volume: 'disk', login: 'test-user', identity: join(root, 'key'), projectsRoot: root };
   await writeFile(join(root, 'lora-runpod.json'), JSON.stringify(pod));
-  const names = ['first.safetensors', 'second.safetensors'];
+  const names = ['[Sky] Blue + (HD)! v1.2.safetensors', 'second.safetensors'];
   const graphs = mockPod(t, names);
   const files = names.map((name, i) => ({ ...readCard(''), compatible: true, path: name, model: '1', version: '2',
     id: String(i).repeat(64), sha256: String(i + 2).repeat(64), revision: 'c'.repeat(40), size: 42 }));

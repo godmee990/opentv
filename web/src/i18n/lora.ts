@@ -18,7 +18,7 @@ const zh = {
   connecting: '正在连接 RunPod…', downloading: '正在下载', checking: '正在校验大小和 SHA-256…', registering: '正在检查 ComfyUI 注册…',
   failed: '失败', retry: '重试下载并校验', absent: '未安装', failures: {
     connecting: '请检查 RunPod 连接、挂载卷和校验工具。', downloading: '请检查下载源、网络和磁盘空间。',
-    checking: '请核对文件大小和 SHA-256。', registering: '请刷新 ComfyUI 模型并核对当前实例。',
+    checking: '请检查同名冲突、文件大小和 SHA-256。不会覆盖已有文件。', registering: '请刷新 ComfyUI 模型并核对当前实例。',
   },
   all: '全部', installed: '已安装', favorite: '收藏', tested: '已测试', category: '分类', variants: '版本与文件',
   fair: '普通', good: '良好', excellent: '优秀', clear: '清除评分', grade: '个人评分', notes: '备注',
@@ -55,7 +55,7 @@ const en: typeof zh = {
   connecting: 'Connecting to RunPod…', downloading: 'Downloading', checking: 'Checking size and SHA-256…', registering: 'Checking ComfyUI registration…',
   failed: 'Failed', retry: 'Retry download and verification', absent: 'Not installed', failures: {
     connecting: 'Check the RunPod connection, volume and verification tool.', downloading: 'Check the download source, connection and disk space.',
-    checking: 'Check the file size and SHA-256.', registering: 'Refresh ComfyUI models and check the active pod.',
+    checking: 'Check for a filename conflict, size mismatch or SHA-256 mismatch. Existing files are never overwritten.', registering: 'Refresh ComfyUI models and check the active pod.',
   },
   all: 'All', installed: 'Installed', favorite: 'Favorite', tested: 'Tested', category: 'Category', variants: 'Version and file',
   fair: 'Fair', good: 'Good', excellent: 'Excellent', clear: 'Clear rating', grade: 'Your rating', notes: 'Personal notes',

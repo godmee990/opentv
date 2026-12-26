@@ -30,7 +30,7 @@ export function mockPod(t: TestContext, names: string[]) {
     child.stdin.on('data', data => {
       const script = Buffer.from(String(data).split(' ')[1], 'base64').toString();
       assert.ok(!script.includes('https://'));
-      const name = names.find(n => script.includes('name=' + n));
+      const name = names.find(n => script.includes("name='" + n + "'"));
       assert.ok(name);
       child.stdout.write(name + '\n' + script.split('echo ').at(-1) + '\n');
       child.emit('close', 0);

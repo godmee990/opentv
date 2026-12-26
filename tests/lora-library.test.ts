@@ -64,7 +64,7 @@ test('a verified pod, volume, digest, size and ComfyUI registration are required
   await assert.rejects(getPod(join(root, 'config.json'), [], root));
   const files = await source();
   syncFiles(root, files);
-  const name = 'h3-' + sha256 + '.safetensors';
+  const name = 'sky.safetensors';
   const mock = async (args: string[], input: string) => {
     assert.ok(args.includes('StrictHostKeyChecking=yes') && args.includes('-tt'));
     const script = Buffer.from(input.split(' ')[1], 'base64').toString();
@@ -76,20 +76,33 @@ test('a verified pod, volume, digest, size and ComfyUI registration are required
   await assert.rejects(verifyWeight(pod, files[0], async () => 'checksum mismatch', info));
   await assert.rejects(verifyWeight(pod, files[0], mock, async () => new Response('', { status: 404 })));
   assert.equal(await verifyWeight(pod, files[0], mock, info), name);
-  const existing = 'sky.safetensors';
-  assert.equal(await verifyWeight(pod, files[0], async (args, input) => {
+  const existing = '[Sky] Blue + (HD)! v1.2.safetensors';
+  assert.equal(await verifyWeight(pod, { ...files[0], path: '1/2/' + existing }, async (args, input) => {
     const script = Buffer.from(input.split(' ')[1], 'base64').toString();
     assert.ok(script.indexOf('c62f189a') < script.indexOf('helper --check'));
-    assert.ok(script.includes('name=sky.safetensors'));
+    assert.ok(script.includes("name='" + existing + "'") && script.includes('%20Blue%20%2B'));
     return (await mock(args, input)).replace(name, existing);
   }, async () => Response.json({ LoraLoaderModelOnly: { input: { required: { lora_name: [[existing]] } } } })), existing);
+  for (const bad of ['../sky', 'bad\nname', "bad'name", 'bad;name', '$(id)', '`id`', 'bad\\name', 'bad|name']) {
+    await assert.rejects(verifyWeight(pod, { ...files[0], path: bad + '.safetensors' }, mock, info), /Invalid weight/);
+  }
+  const legacy = 'h3-' + sha256 + '.safetensors';
+  recordInstall(root, 'demo/disk', files[0], legacy);
+  const old = slotFor(catalog(root, 'demo/disk').files[0]);
+  assert.equal(await verifyWeight(pod, files[0], async (args, input) => {
+    const script = Buffer.from(input.split(' ')[1], 'base64').toString();
+    assert.ok(script.includes('ln -T --') && !script.includes('/resolve/'));
+    return mock(args, input);
+  }, info, legacy, undefined, undefined, true), name);
   recordInstall(root, 'demo/disk', files[0], name);
   const library = catalog(root, 'demo/disk');
   const slot = slotFor(library.files[0]);
   checkStack(library.files, [slot]);
+  assert.equal(checkStack(library.files, [old])[0].installed, legacy);
   const { approvedWeight } = await import(new URL('../scripts/local-h3/ref2va.mjs', import.meta.url).href);
   const config = join(root, 'config.json');
   const base = 'https://demo-8188.proxy.runpod.net';
+  assert.equal(approvedWeight(config, base, old), true);
   assert.equal(approvedWeight(config, base, slot), true);
   assert.ok(!approvedWeight(config, base, { ...slot, sha256: 'f'.repeat(64) }));
   assert.ok(!approvedWeight(config, 'https://other-8188.proxy.runpod.net', slot));
@@ -106,7 +119,7 @@ test('a verified pod, volume, digest, size and ComfyUI registration are required
 test('only marked transfer bytes survive split SSH chunks and long paths fit the PTY', async () => {
   const pod = { pod: 'demo', login: 'demo-test', volume: 'disk', identity: 'key', projectsRoot: 'mock' };
   const [file] = await source();
-  const name = 'h3-' + file.sha256 + '.safetensors';
+  const name = 'sky.safetensors';
   const progress: unknown[] = [];
   await verifyWeight(pod, { ...file, path: '山'.repeat(480) + '/sky.safetensors' }, async (_args, input, _signal, send) => {
     const lines = input.split('\n');
@@ -168,6 +181,8 @@ test('installation state belongs to the selected pod and revision and failed ver
   await target('disk');
   assert.equal((await state()).installed, undefined);
   assert.equal((await run()).status, 200);
+  assert.equal((await state()).installed, name);
+  assert.equal((await app.request('/install', { method: 'POST', body: JSON.stringify(files[1]) })).status, 409);
   assert.equal((await state()).installed, name);
   assert.equal((await run()).status, 400);
   assert.deepEqual((await state()).progress, { phase: 'failed', at: 'checking' });

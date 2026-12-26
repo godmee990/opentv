@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import { activeStack, slotFor, type LoraCatalog, type LoraFile, type LoraEntry, type LoraResult, type LoraSlot } from '../shared/lora.ts';
+import { activeStack, hashedName, slotFor, type LoraCatalog, type LoraFile, type LoraEntry, type LoraResult, type LoraSlot } from '../shared/lora.ts';
 
 function database<T>(root: string, run: (db: DatabaseSync) => T) {
   const { DatabaseSync } = process.getBuiltinModule('node:sqlite');
@@ -13,6 +13,9 @@ function database<T>(root: string, run: (db: DatabaseSync) => T) {
       CREATE TABLE IF NOT EXISTS results (id TEXT, take TEXT, result TEXT, PRIMARY KEY(id,take));
       CREATE TABLE IF NOT EXISTS sync (source TEXT PRIMARY KEY, synced TEXT);
       BEGIN IMMEDIATE`);
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('installs') WHERE name='legacy'").get()) {
+      db.exec('ALTER TABLE installs ADD COLUMN legacy TEXT');
+    }
     const value = run(db);
     db.exec('COMMIT');
     return value;
@@ -46,9 +49,9 @@ export function recordInstall(root: string, pod: string, file: LoraFile, name: s
       .get(file.id, file.revision, file.sha256, file.size)) {
       throw Error('Source changed');
     }
-    db.prepare('DELETE FROM installs WHERE pod=? AND name=? AND id<>? AND id IN (SELECT id FROM files WHERE json_extract(source, \'$.sha256\')<>?)')
-      .run(pod, name, file.id, file.sha256);
-    db.prepare('INSERT OR REPLACE INTO installs VALUES(?,?,?)').run(file.id, pod, name);
+    const prior = db.prepare('SELECT name,legacy FROM installs WHERE id=? AND pod=?').get(file.id, pod);
+    const legacy = prior?.name === hashedName(file) && prior.name !== name ? prior.name : prior?.legacy;
+    db.prepare('INSERT OR REPLACE INTO installs(id,pod,name,legacy) VALUES(?,?,?,?)').run(file.id, pod, name, legacy ?? null);
   });
 }
 
@@ -63,7 +66,7 @@ export function currentSource(root: string, id: string, revision: string): LoraF
 
 export function catalog(root: string, pod = ''): LoraCatalog {
   return database(root, db => {
-    const files = db.prepare(`SELECT source,personal,available,name FROM files LEFT JOIN installs
+    const files = db.prepare(`SELECT source,personal,available,name,legacy FROM files LEFT JOIN installs
       ON files.id=installs.id AND installs.pod=? ORDER BY available DESC, files.rowid`).all(pod);
     const results = new Map<string, LoraResult[]>();
     for (const row of db.prepare('SELECT * FROM results ORDER BY rowid DESC').all()) {
@@ -77,7 +80,7 @@ export function catalog(root: string, pod = ''): LoraCatalog {
       files: files.map(row => {
         const source: LoraFile = JSON.parse(String(row.source));
         return { ...source, available: !!row.available, installed: row.name ? String(row.name) : undefined,
-          personal: row.personal ? JSON.parse(String(row.personal)) : undefined, results: results.get(source.id) ?? [] };
+          legacyName: row.legacy ? String(row.legacy) : undefined, personal: row.personal ? JSON.parse(String(row.personal)) : undefined, results: results.get(source.id) ?? [] };
       }),
       combos: db.prepare('SELECT * FROM combos').all().map(row => ({ name: String(row.name), stack: JSON.parse(String(row.stack)) })),
     };
@@ -105,9 +108,9 @@ export function checkStack(files: LoraEntry[], stack: LoraSlot[]) {
   return activeStack(stack).map(slot => {
     const file = files.find(f => f.id === slot.id);
     const saved = file && slotFor(file);
-    if (!file || !saved || saved.name !== slot.name || saved.revision !== slot.revision || saved.sha256 !== slot.sha256 ||
+    if (!file || !saved || (saved.name !== slot.name && file.legacyName !== slot.name) || saved.revision !== slot.revision || saved.sha256 !== slot.sha256 ||
         JSON.stringify(saved.triggers) !== JSON.stringify(slot.triggers)) throw Error('Refresh LoRA selection');
-    return { ...file, installed: saved.name };
+    return { ...file, installed: slot.name };
   });
 }
 

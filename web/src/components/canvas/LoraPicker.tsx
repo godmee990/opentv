@@ -64,7 +64,7 @@ export default function LoraPicker({ node }: { node: CanvasNode }) {
     save(next);
   }
   const active = slots.filter(s => s.enabled);
-  const stale = active.some(s => !files.some(f => f.id === s.id && f.revision === s.revision && f.sha256 === s.sha256 && f.installed === s.name));
+  const stale = active.some(s => !files.some(f => f.id === s.id && f.revision === s.revision && f.sha256 === s.sha256 && (f.installed === s.name || f.legacyName === s.name)));
   const base = plan ? storyboardPreview(plan, false) : (h3Opening(canvas, node)?.prefix ?? '') + (data.prompt?.trim() ?? '');
   const preview = loraPrompt(base, active) + (data.videoTreatment === 'sensitive' ? '\n' + sensitiveFraming : '');
   const images = reference && !plan && canvas ? [

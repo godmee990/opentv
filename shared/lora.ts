@@ -71,6 +71,7 @@ export interface LoraEntry extends LoraFile {
   progress?: LoraProgress;
   personal?: LoraNotes;
   installed?: string;
+  legacyName?: string;
   available: boolean;
   results: LoraResult[];
 }
@@ -90,7 +91,8 @@ export function flFrameCount(mode?: string) {
   return ['text-to-video', 'image-to-video', 'first-last-frame'].indexOf(mode?.trim() || 'text-to-video');
 }
 
-export const safeName = /^[a-zA-Z0-9][\w.-]{0,150}\.safetensors$/;
+export const safeName = /^(?![. -])[\p{L}\p{N}_ .()+![\]-]{1,151}\.safetensors$/iu;
+export const hashedName = (file: LoraFile) => 'h3-' + file.sha256 + '.safetensors';
 export const digest = /^[a-f0-9]{64}$/;
 
 export function activeStack(slots: LoraSlot[] = []) {

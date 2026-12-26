@@ -1,4 +1,4 @@
-import type { LoraFile, LoraProgress } from '../shared/lora.ts';
+import { hashedName, safeName, type LoraFile, type LoraProgress } from '../shared/lora.ts';
 import { Hono } from 'hono';
 import { draftRoutes } from './lora-draft.ts';
 import type { ProviderService } from './providers/store.ts';
@@ -6,7 +6,7 @@ import { binding, getPod, verifyWeight, type Pod } from './lora-pod.ts';
 import { fileId, importH3, readCard } from './lora-source.ts';
 import { catalog, checkStack, clearInstall, recordInstall, saveCombo, saveNotes, syncFiles } from './lora-library.ts';
 
-type InstallJob = Pick<LoraFile, 'id' | 'revision' | 'sha256'> & { target: string; progress: LoraProgress };
+type InstallJob = Pick<LoraFile, 'id' | 'revision' | 'sha256'> & { target: string; basename: string; progress: LoraProgress };
 
 export function loraRoutes(providers: Pick<ProviderService, 'configPath' | 'listProviders' | 'getAgentProviderApiKey'>, root: string, desktop: boolean,
   source = () => importH3(fetch, catalog(root).files.find(f => f.available && f.revision !== 'local')?.revision), install = verifyWeight) {
@@ -66,27 +66,36 @@ export function loraRoutes(providers: Pick<ProviderService, 'configPath' | 'list
     const target = await pod();
     const { id, revision, name, size, sha256, approveH3, verifyOnly } = await c.req.json<{ id?: string; revision?: string; name?: string; size: number; sha256?: string; verifyOnly?: boolean; approveH3?: boolean }>();
     const destination = binding(target);
-    const file = id ? catalog(root, destination).files.find(f => f.id === id && f.available && f.revision === revision) :
+    const { files } = catalog(root, destination);
+    const file = id ? files.find(f => f.id === id && f.available && f.revision === revision) :
       approveH3 === true && typeof name === 'string' && typeof sha256 === 'string' ? {
         ...readCard(''), model: 'local', version: name, revision: 'local', title: name, compatible: true,
         path: name, size, sha256, id: fileId('local:' + name, sha256),
       } : undefined;
     if (!file?.compatible) return c.json({ error: 'Check source' }, 409);
+    const basename = file.path.split('/').at(-1)!;
+    const existing = 'installed' in file ? file.installed : undefined;
+    const alias = file.revision !== 'local' && existing === hashedName(file) && basename !== existing && safeName.test(basename);
     const token = key(destination, file);
     if ([...jobs.values()].some(job => job.target === destination && job.progress.phase !== 'failed' &&
-        (job.sha256 === file.sha256 || job.id === file.id))) return c.json({ error: 'Already installing' }, 409);
-    const job: InstallJob = { target: destination, id: file.id, revision: file.revision, sha256: file.sha256,
+        (job.sha256 === file.sha256 || job.id === file.id || job.basename.toLowerCase() === basename.toLowerCase()))) return c.json({ error: 'Already installing' }, 409);
+    const job: InstallJob = { target: destination, basename, id: file.id, revision: file.revision, sha256: file.sha256,
       progress: { phase: 'connecting' } };
-    const existing = 'installed' in file ? file.installed : undefined;
+    if (files.some(f => f.id !== file.id && [f.installed, f.legacyName].some(n =>
+      n?.toLowerCase() === basename.toLowerCase() && (n !== basename || f.sha256 !== file.sha256)))) {
+      job.progress = { phase: 'failed', at: 'checking' };
+      if (id) jobs.set(token, job);
+      return c.json({ error: 'Filename conflict' }, 409);
+    }
     if (verifyOnly && !existing && file.revision !== 'local') return c.json({ error: 'Refresh installation' }, 409);
-    if (existing) clearInstall(root, destination, file.id);
     jobs.set(token, job);
     try {
-      const installed = await install(target, file, undefined, undefined, existing, undefined, state => { job.progress = state; });
+      const installed = await install(target, file, undefined, undefined, existing, undefined, state => { job.progress = state; }, alias);
       if (destination !== binding(await pod())) throw Error('Destination changed');
       recordInstall(root, destination, file, installed);
       jobs.delete(token);
     } catch (error) {
+      if (existing && !alias) clearInstall(root, destination, file.id);
       if (!id) jobs.delete(token);
       else if (job.progress.phase !== 'failed') job.progress = { phase: 'failed', at: job.progress.phase };
       throw error;
