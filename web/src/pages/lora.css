@@ -49,6 +49,7 @@
 .lr-test .lr-card button { margin: var(--od-space-8) var(--od-space-8) 0 0; }
 .lr-test .lr-card { min-width: 0; }
 .lr-history { flex-basis: 100%; min-width: 0; }
+.lr-suggestion { border-inline-start: 3px solid var(--otv-text-2); padding-inline-start: var(--od-space-12); margin-block: var(--od-space-12); }
 .lr-test video { width: 100%; max-height: 42vh; }
 @media (max-width: 540px) {
   .lr-test .lr-pair { grid-template-columns: minmax(0, 1fr); }

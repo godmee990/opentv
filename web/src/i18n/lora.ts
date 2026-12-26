@@ -2,6 +2,8 @@ declare const __OPENTV_MOUNTED__: boolean;
 const mounted = typeof __OPENTV_MOUNTED__ !== 'undefined' && __OPENTV_MOUNTED__;
 const zh = {
   test: {
+    suggest: '生成分镜建议', suggesting: '正在生成建议…', apply: '采用建议', undo: '还原原文',
+    suggestionCost: '仅点击时发送当前提示词，可能计费。不会发送图片。', invalid: '建议不完整或引用有变化，请重试。', pending: '正在处理上一次建议，请稍后再试。',
     shared: '男主和女主图片分别自动保存在本机，所有 LoRA 试片共用。替换或移除不影响历史试片。',
     loading: '正在读取共用图片…', saving: '正在保存图片…', loadError: '读取图片失败。', saveError: '未能保存，请检查图片格式、大小和磁盘空间。',
     reuse: '复用提示词', open: '快速测试', male: '男主', female: '女主', add: '插入引用', replace: '替换图片', upload: '上传图片',
@@ -51,6 +53,8 @@ const zh = {
 };
 const en: typeof zh = {
   test: {
+    suggest: 'Suggest shot', suggesting: 'Generating suggestion…', apply: 'Use suggestion', undo: 'Restore original',
+    suggestionCost: 'Only your prompt is sent on click. Charges may apply. Images stay local.', invalid: 'Incomplete suggestion or changed references. Try again.', pending: 'Another suggestion is pending. Try again shortly.',
     shared: 'Each lead is saved locally for all LoRA tests. Replacing or removing an image leaves previous tests unchanged.',
     loading: 'Loading shared images…', saving: 'Saving image…', loadError: 'Could not load images.', saveError: 'Could not save. Check the file format, size and disk space.',
     reuse: 'Reuse prompt', open: 'Quick test', male: 'Male lead', female: 'Female lead', add: 'Insert reference', replace: 'Replace image', upload: 'Upload image',

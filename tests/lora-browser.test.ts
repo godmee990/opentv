@@ -461,6 +461,17 @@ test('quick tests review lead order, submit once, play back and remove history w
     if (new URL(request.url()).origin !== url) return request.abort();
     return request.continue({ headers: { ...request.headers(), 'X-OpenTV-Token': server.apiToken! } });
   });
+  const sent: { model: string; messages: { content: string }[] }[] = [];
+  const original = globalThis.fetch;
+  t.mock.method(server.providers, 'getAgentProviderApiKey', async () => 'fixture');
+  t.mock.method(globalThis, 'fetch', async (target: string, init: RequestInit) => {
+    if (String(target) !== 'https://openrouter.ai/api/v1/chat/completions') return original(target, init);
+    sent.push(JSON.parse(String(init.body)));
+    if (sent.length === 1) return new Response(null, { status: 429 });
+    return Response.json({ model: 'google/gemini-3.5-flash', choices: [
+      { finish_reason: 'stop', message: { content: 'Lake @[male] meets @[female] by the shore.' } },
+    ] });
+  });
   const open = '[data-testid=quick-test]';
   const action = '.lr-test button.primary';
   const upload = async (role: string, name: string) => {
@@ -468,7 +479,10 @@ test('quick tests review lead order, submit once, play back and remove history w
     await (await input!.toElement('input')).uploadFile(join(root, name));
     await page.waitForSelector('.lr-test img[alt="' + name + '"]');
   };
-  await page.goto(url + '/loras?lang=zh-CN', { waitUntil: 'networkidle2' });
+  await page.goto(url + '/?lang=zh-CN', { waitUntil: 'networkidle2' });
+  await page.waitForSelector('[data-testid=nav-loras]');
+  await page.click('[data-testid=nav-loras]');
+  await page.waitForSelector('textarea[name=notes]');
   await page.type('textarea[name=notes]', 'draft');
   await page.type('textarea[name=example]', 'Lake ');
   await page.setViewport({ width: 500, height: 820 });
@@ -504,6 +518,22 @@ test('quick tests review lead order, submit once, play back and remove history w
   await page.keyboard.press('End');
   await page.click('.lr-test [data-role=male]');
   await page.type('.lr-test textarea', ' meet');
+  const initial = await page.$eval('.lr-test textarea', el => el.value);
+  assert.equal(sent.length, 0);
+  await page.click('[data-testid=suggest-shot]');
+  await page.waitForSelector('.lr-test [role=alert]');
+  assert.equal(await page.$eval('.lr-test textarea', el => el.value), initial);
+  await page.click('[data-testid=suggest-shot]');
+  await page.waitForSelector('[data-testid=apply-shot]');
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].model, 'google/gemini-3.5-flash');
+  assert.equal(sent[1].messages[1].content, initial.trim());
+  assert.equal(await page.$eval('.lr-test textarea', el => el.value), initial);
+  if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, 'suggestion.png') });
+  await page.click('[data-testid=apply-shot]');
+  assert.match(await page.$eval('.lr-test textarea', el => el.value), /shore/);
+  await page.click('[data-testid=undo-shot]');
+  assert.equal(await page.$eval('.lr-test textarea', el => el.value), initial);
   await page.click('.lr-test input[type=checkbox]');
   if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, 'quick-test.png') });
   await page.click(action);
@@ -584,6 +614,7 @@ test('quick tests review lead order, submit once, play back and remove history w
   assert.equal(await page.$(remove), null);
   assert.equal(catalog(root).files[0].personal?.cover, undefined);
   assert.equal(catalog(root).files[0].personal?.grade, 'good');
+  assert.equal(sent.length, 2);
   assert.ok(existsSync(await server.store.resolveAssetAbsolutePath(result.project, result.asset.relativePath)));
   assert.deepEqual(errors, []);
 });

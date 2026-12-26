@@ -39,8 +39,32 @@ async function setup(t: TestContext, respond: () => Response | Promise<Response>
     },
   }, root, desktop);
   const post = (change = {}) => app.request('/draft', { method: 'POST', body: JSON.stringify({ ...input, ...change }) });
-  return { root, post, calls };
+  return { root, post, calls, app };
 }
+
+test('shot suggestions pin Gemini, preserve role tokens and reject invalid results without fallback', async t => {
+  const prompt = 'Walking in rain @[female]';
+  const model = 'google/gemini-3.5-flash';
+  const replies = [ { model: 'other', content: prompt }, { model, content: 'rain' }, { model, content: prompt } ];
+  const { app, calls } = await setup(t, () => {
+    const answer = replies.shift()!;
+    return Response.json({ model: answer.model, choices: [{ finish_reason: 'stop', message: { content: answer.content } }] });
+  });
+  const send = (body: object) => app.request('/draft/suggest', { method: 'POST', body: JSON.stringify(body) });
+  for (const body of [{ prompt: '' }, { prompt, model: 'other' }, { prompt, images: [] }]) assert.equal((await send(body)).status, 400);
+  assert.equal(calls.length, 0);
+  for (let i = 0; i < 2; i++) assert.deepEqual(await (await send({ prompt })).json(), { error: 'invalid' });
+  assert.deepEqual(await (await send({ prompt })).json(), { model, suggestion: prompt });
+  assert.equal(calls.length, 3);
+  for (const { url, init } of calls) {
+    assert.equal(url, base + '/chat/completions');
+    const body = JSON.parse(String(init.body));
+    assert.equal(body.model, model);
+    assert.equal(body.provider.allow_fallbacks, false);
+    assert.deepEqual(body.messages[1], { role: 'user', content: prompt });
+    assert.doesNotMatch(String(init.body), /private|fixture|personal|safetensors|https:/);
+  }
+});
 
 test('one generation sends only bounded public text and returns a separate draft with literal triggers', async t => {
   const { root, post, calls } = await setup(t, () => answer());

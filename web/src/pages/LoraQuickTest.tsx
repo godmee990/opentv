@@ -1,3 +1,4 @@
+import { LoraShotSuggestion } from './LoraShotSuggestion';
 import { Button } from 'open-design-ui/button';
 import { useEffect, useRef, useState } from 'react';
 import { h3Binding } from '@shared/h3-routing';
@@ -172,7 +173,8 @@ export function LoraQuickTest({ file, example, insertTriggers, strength, refresh
         <LeadImage role={role} image={images[role]} change={image => void changeLead(role, image)} />
         {images[role] && <Button variant="plain" data-role={role} onClick={() => mention(role)}>{q.add}</Button>}
       </div>)}</fieldset>}
-      <label>{t.example}<textarea ref={input} rows={3} value={prompt} onChange={e => edit(e.target.value)} /></label>
+      <LoraShotSuggestion prompt={prompt} edit={edit} />
+      <textarea id="lr-quick-prompt" ref={input} rows={3} value={prompt} onChange={e => edit(e.target.value)} />
       <div className="lr-row">
         <label>{t.weight} <input type="number" min="-2" max="2" step="any" value={weight} onChange={e => adjust(e.target.value)} /></label>
         <label>{t.seed} <input type="number" min="0" value={seed} onChange={e => reseed(e.target.value)} /></label>
