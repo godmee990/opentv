@@ -24,13 +24,22 @@ function safeText(value: string) {
   return !/[<>/\\@=\p{Cc}]|(?:https?:|www\.|bearer\b|token\b|api[_ -]?key|sk-|hf_|[a-z0-9_-]{32,})/iu.test(value);
 }
 
-function facts(file: LoraFile) {
-  const title = file.title.trim();
-  const tags = file.tags.filter(tag => tag.length <= 48 && safeText(tag)).slice(0, 16);
-  const description = cardDescription(file.original).split('\n').filter(safeText).join(' ').trim().slice(0, 1200);
-  if (!title || title.length > 160 || !safeText(title) || file.triggers.length > 16 ||
-      file.triggers.some(t => !t || t.length > 128 || !safeText(t))) return;
-  return { title, tags, description };
+function plainText(value: string, limit: number) {
+  return value.slice(0, 16000)
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, ' ')
+    .replace(/<!--[\s\S]*?(?:-->|$)|<[^<>]*>|!?\[[^\]\n]*\]\([^)\n]*\)/g, ' ')
+    .replace(/&(?:nbsp|amp|quot|apos);/gi, ' ')
+    .split('\n')
+    .filter(line => !/(?:\b(?:password|secret|authorization|cookie|ignore|instructions?|system prompt)\b|忽略|指令|&(?:lt|gt|#)|\w+\.[a-z]{2,}\b|[\\@=<>]|\p{Cf})/iu.test(line))
+    .map(line => line.replace(/\s+\/\s+/g, ' ').replace(/\p{Cc}/gu, ' '))
+    .filter(safeText).join(' ').replace(/\s+/g, ' ').trim().slice(0, limit);
+}
+
+export function facts(file: LoraFile) {
+  const title = plainText(file.title, 160);
+  const tags = file.tags.slice(0, 64).map(tag => plainText(tag, 48)).filter(Boolean).slice(0, 16);
+  const description = plainText(cardDescription(file.original), 1200);
+  if (title || tags.length || description) return { title, tags, description };
 }
 
 const chinese = (min: number, max: number) => z.string().trim().min(min).max(max).regex(/\p{Script=Han}/u).refine(safeText);
@@ -41,15 +50,19 @@ const fields = z.strictObject({
 const completion = z.object({
   error: z.nullish(z.never()),
   choices: z.array(z.object({
-    finish_reason: z.literal('stop'),
-    message: z.object({ content: z.string(), refusal: z.nullish(z.never()) }),
+    finish_reason: z.string(),
+    message: z.object({ content: z.string().nullish(), refusal: z.string().nullish() }),
   })).length(1),
 });
 
 async function generate(root: string, input: z.infer<typeof request>, key: string, signal: AbortSignal): Promise<LoraDraftResult> {
   const { id, revision, model } = input;
   const models = await openRouterTextModels(signal);
-  if (!models.some(m => m.id === model && draftModel(m))) return { error: 'unsupported' };
+  const selected = models.find(m => m.id === model && draftModel(m));
+  if (!selected) return { error: 'unsupported' };
+  const effort = selected.efforts?.[0];
+  const reasoning = effort === 'none' ? { enabled: false }
+    : effort && effort !== 'default' && effort !== 'enabled' ? { effort } : undefined;
   const file = currentSource(root, id, revision);
   const metadata = file && facts(file);
   if (!file || !metadata) return { error: 'changed' };
@@ -58,7 +71,7 @@ async function generate(root: string, input: z.infer<typeof request>, key: strin
     method: 'POST', redirect: 'error', signal,
     headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model, max_tokens: 1200, response_format: { type: 'json_object' },
+      model, reasoning, max_tokens: 2048, response_format: { type: 'json_object' },
       provider: { allow_fallbacks: false, require_parameters: true },
       messages: [{ role: 'system', content: system }, { role: 'user', content: JSON.stringify(metadata) }],
     }),
@@ -73,11 +86,20 @@ async function generate(root: string, input: z.infer<typeof request>, key: strin
   const bytes = await readBoundedResponse(response, 64 * 1024);
   if (!currentSource(root, id, revision)) return { error: 'changed' };
   const { choices } = completion.parse(JSON.parse(bytes.toString()));
-  const result = fields.parse(JSON.parse(choices[0].message.content));
+  const { message, finish_reason } = choices[0];
+  if (message.refusal || finish_reason === 'content_filter') return { error: 'refused' };
+  if (!message.content || finish_reason !== 'stop') return { error: 'invalid' };
+  const result = fields.parse(JSON.parse(message.content));
   const tags = [...new Set(result.tags)];
   if (tags.length < 2) return { error: 'invalid' };
-  const triggers = file.triggers.filter(t => !result.example.includes(t));
-  return { draft: { ...result, tags: tags.join(', '), example: [...triggers, result.example].join(', ') } };
+  const triggers = [...new Set(file.triggers)].filter(Boolean);
+  let example = result.example;
+  for (const trigger of triggers) {
+    const literal = trigger.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
+    example = example.replace(new RegExp('(?<![a-z0-9_])' + literal + '(?![a-z0-9_])', 'gi'), '');
+  }
+  example = example.replace(/^[,，\s]+/, '');
+  return { draft: { ...result, tags: tags.join(', '), example: [...triggers, example].join(', ') } };
 }
 
 export function draftRoutes(providers: Pick<ProviderService, 'getAgentProviderApiKey'>, root: string) {

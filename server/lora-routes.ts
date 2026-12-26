@@ -8,7 +8,8 @@ import { catalog, checkStack, recordInstall, saveCombo, saveNotes, syncFiles } f
 export function loraRoutes(providers: Pick<ProviderService, 'configPath' | 'listProviders' | 'getAgentProviderApiKey'>, root: string, desktop: boolean,
   source = () => importH3(fetch, catalog(root).files.find(f => f.available && f.revision !== 'local')?.revision), install = verifyWeight) {
   const app = new Hono();
-  app.route('/draft', draftRoutes(providers, root));
+  if (desktop) app.route('/draft', draftRoutes(providers, root));
+  else app.post('/draft', c => c.json({ error: 'Desktop session required' }, 403));
   let syncing = false;
   const pod = async () => getPod(providers.configPath, await providers.listProviders(), root);
   const library = async () => {
