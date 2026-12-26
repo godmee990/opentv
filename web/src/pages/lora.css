@@ -21,11 +21,8 @@
 .lr-draft .lr-row { margin-top: 0; }
 .lr-draft .lr-row :is(label,select) { flex: 1 1 200px; min-width: 0; }
 .lora .lr-draft button.primary:enabled { margin-left: 0; }
-.lora .lr-draft textarea { background: var(--otv-surface-1); }
 .lr-draft small { line-height: 1.5; margin-bottom: var(--od-space-12); }
 .lr-draft strong { margin-right: auto; }
-.lr-draft label textarea { margin-bottom: 0; }
-.lr-draft label + button { align-self: flex-end; }
 .lr-columns aside small { margin-top: var(--od-space-6); }
 .lr-card, .lora form, .lora pre { border-radius: var(--od-radius-xl); padding: var(--od-space-16); background: var(--otv-surface-2); margin-block: var(--od-space-12); }
 .lora pre { max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; }

@@ -5,14 +5,14 @@ import type { LabModel } from '@shared/model-lab';
 import { generateLoraDraft } from '../api/lora';
 import { modelLab } from '../api/model-lab';
 import { useI18n } from '../store/useI18n';
+import { localPreferences } from '../store/preferences';
 
+const modelKey = 'lora.draftModel';
 type State = { phase: 'idle' | 'loading' | 'choosing' | 'generating' }
-  | { phase: 'error'; error: LoraDraftError }
-  | { phase: 'ready'; draft: LoraDraft };
-const fields = ['name', 'description', 'tags', 'example'] as const;
+  | { phase: 'error'; error: LoraDraftError };
 
-export function LoraDraftPanel({ file, personal, patch, busy }: {
-  file: LoraEntry; personal: LoraDraft; patch: (values: Partial<LoraDraft>) => void; busy: boolean;
+export function LoraDraftPanel({ file, lock, patch, busy }: {
+  file: LoraEntry; lock: (locked: boolean) => void; patch: (values: Partial<LoraDraft>) => void; busy: boolean;
 }) {
   const { lora: t, modelLab: lab } = useI18n();
   const d = t.draft;
@@ -20,7 +20,7 @@ export function LoraDraftPanel({ file, personal, patch, busy }: {
   const [models, setModels] = useState<LabModel[]>([]);
   const [filter, search] = useState('');
   const [model, select] = useState('');
-  const [copied, setCopied] = useState<string>();
+  const [storageError, setStorageError] = useState(false);
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
   if (!file.available || !file.compatible || file.revision === 'local') {
@@ -32,7 +32,7 @@ export function LoraDraftPanel({ file, personal, patch, busy }: {
     pending.current = null;
     setState({ phase: 'idle' });
     setModels([]);
-    setCopied(undefined);
+    lock(false);
     search('');
     select('');
   }
@@ -53,17 +53,30 @@ export function LoraDraftPanel({ file, personal, patch, busy }: {
           return;
         }
         setModels(choices);
+        try {
+          const saved = localPreferences().get(modelKey);
+          select(choices.find(m => m.id === saved)?.id ?? '');
+        } catch {
+          setStorageError(true);
+        }
         setState({ phase: 'choosing' });
         return;
       }
+      lock(true);
       setState({ phase: 'generating' });
       const result = await generateLoraDraft({ id: file.id, revision: file.revision, model }, signal);
       if (signal.aborted) return;
-      setState('draft' in result ? { phase: 'ready', draft: result.draft } : { phase: 'error', error: result.error });
+      if ('draft' in result) {
+        patch(result.draft);
+        setState({ phase: 'choosing' });
+      } else setState({ phase: 'error', error: result.error });
     } catch {
       if (!signal.aborted) setState({ phase: 'error', error: 'network' });
     } finally {
-      if (pending.current === controller) pending.current = null;
+      if (pending.current === controller) {
+        pending.current = null;
+        lock(false);
+      }
     }
   }
 
@@ -71,53 +84,35 @@ export function LoraDraftPanel({ file, personal, patch, busy }: {
   const selected = models.find(m => m.id === model);
   const price = selected?.free ? lab.free : selected?.prices ? selected.prices.join(' / ') + ' ' + lab.price : d.pricing;
   const generating = state.phase === 'generating';
-  const draft = state.phase === 'ready' ? state.draft : undefined;
-  const empty = fields.filter(key => !personal[key].trim() && draft?.[key].trim());
   return <section className="lr-card lr-draft" aria-label={d.open}>
     <div className="lr-row">
-      {draft ? <>
-        <strong>OpenRouter · {model}</strong>
-        <Button variant="plain" className="primary" disabled={busy || !empty.length}
-          onClick={() => patch(Object.fromEntries(empty.map(key => [key, draft[key]])))}>{d.empty}</Button>
-      </> : <>
-        {!!models.length && <>
-          <input type="search" placeholder={lab.search} aria-label={lab.search} disabled={generating} value={filter}
-            onChange={e => { search(e.target.value); select(''); setState({ phase: 'choosing' }); }} />
-          <select aria-label={d.model} value={model} disabled={generating}
-            onChange={e => { select(e.target.value); setState({ phase: 'choosing' }); }}>
-            <option value="">{visible.length ? d.model : lab.noMatch}</option>
-            {visible.map(m => <option key={m.id} value={m.id}>{m.free && lab.free + ' · '}{m.id}</option>)}
-          </select>
-        </>}
-        <Button variant="plain" className="primary" onClick={run}
-          disabled={busy || generating || state.phase === 'loading' || (!!models.length && !model)}>
-          {state.phase === 'loading' ? d.loading : generating ? d.generating : models.length ? d.submit : d.open}
-        </Button>
+      {!!models.length && <>
+        <input type="search" placeholder={lab.search} aria-label={lab.search} disabled={generating} value={filter}
+          onChange={e => { search(e.target.value); select(''); setState({ phase: 'choosing' }); }} />
+        <select aria-label={d.model} value={model} disabled={generating}
+          onChange={e => {
+            const id = e.target.value;
+            select(id);
+            setState({ phase: 'choosing' });
+            try {
+              if (id) localPreferences().set(modelKey, id);
+            } catch {
+              setStorageError(true);
+            }
+          }}>
+          <option value="">{visible.length ? d.model : lab.noMatch}</option>
+          {visible.map(m => <option key={m.id} value={m.id}>{m.free && lab.free + ' · '}{m.id}</option>)}
+        </select>
       </>}
-      {state.phase !== 'idle' && <Button variant="plain" onClick={close}>{draft ? d.discard : d.cancel}</Button>}
+      <Button variant="plain" className="primary" onClick={run}
+        disabled={busy || generating || state.phase === 'loading' || (!!models.length && !model)}>
+        {state.phase === 'loading' ? d.loading : generating ? d.generating : models.length ? d.submit : d.open}
+      </Button>
+      {state.phase !== 'idle' && <Button variant="plain" onClick={close}>{d.cancel}</Button>}
     </div>
-    {selected && !draft && <strong>{price}</strong>}
-    <small>{draft ? d.review : 'OpenRouter · ' + d.cost + ' ' + d.stop}</small>
+    {selected && <strong>{price}</strong>}
+    <small>{'OpenRouter · ' + d.cost + ' ' + d.stop}</small>
     {state.phase === 'error' && <p role="alert">{d[state.error] || d.network}</p>}
-    {draft && <>
-      {fields.map(key => {
-        const applied = personal[key] === draft[key];
-        const action = applied ? d.applied : personal[key].trim() ? d.replace : d.use;
-        return <div className="lr-row" key={key}>
-          <label>{t[key]}<textarea rows={key === 'description' || key === 'example' ? 2 : 1} value={draft[key]}
-            onChange={e => setState({ phase: 'ready', draft: { ...draft, [key]: e.target.value } })} /></label>
-          <Button variant="plain" aria-label={action + ' ' + t[key]} disabled={busy || applied || !draft[key].trim()}
-            onClick={() => patch({ [key]: draft[key] })}>{action}</Button>
-        </div>;
-      })}
-      <Button variant="plain" disabled={!draft.example.trim()} onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(draft.example);
-          setCopied(draft.example);
-        } catch {
-          setCopied('');
-        }
-      }}>{copied === '' ? lab.copyFailed : copied === draft.example ? t.copied : t.copy}</Button>
-    </>}
+    {storageError && <p role="alert">{lab.storage}</p>}
   </section>;
 }
