@@ -20,6 +20,50 @@ test('ordinary compatible providers keep their headers and error handling', asyn
 
 const provider = { getAgentProviderApiKey: async () => 'fixture' };
 const prompt = 'Lake';
+test('only opted-in shot details show a safe upstream HTTP 403 message', async t => {
+  const app = draftRoutes(provider, '');
+  const denial = 'Access requires  additional approval from your organization.';
+  let message = denial;
+  let status = 403;
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (String(url).endsWith('/models')) return Response.json({ data: [{ id: model, name: 'Test',
+      supported_parameters: ['max_tokens'], architecture: { input_modalities: ['text'], output_modalities: ['text'] } }] });
+    calls++;
+    assert.equal(JSON.parse(String(init.body)).showDenial, undefined);
+    return Response.json({ error: { code: 403, message, metadata: { provider_name: 'Google', note: 'Hidden note' } } }, { status });
+  });
+  async function send(showDenial?: true) {
+    const response = await app.request('/suggest', { method: 'POST',
+      body: JSON.stringify({ prompt: 'Lake sunset, amber lanterns', showDenial }) });
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const result = await response.json();
+    assert.doesNotMatch(JSON.stringify(result), /Hidden note/);
+    assert.doesNotMatch(JSON.stringify(result.diagnostics), /approval/);
+    return result;
+  }
+  assert.equal((await send()).upstreamMessage, undefined);
+  const result = await send(true);
+  assert.equal(calls, 2);
+  assert.equal(result.diagnostics.reason, 'forbidden');
+  assert.equal(result.diagnostics.provider, 'Google');
+  assert.equal(result.upstreamMessage, 'Access requires additional approval from your organization.');
+  for (const text of [
+    'Bearer abcd', 'Basic Zm9v', 'api key fixture', 'fixture', 'FIxTuRe', 'sk-or-v1-secret', 'Token is secret',
+    'password hidden', 'Cookie session', 'secret access', 'access_token=private', 'john@example.org', 'John Smith',
+    'https://example.org', 'example.com', '127.0.0.1', 'req-123abc', '123 Main Street', 'project id abc',
+    'amber', 'LANTERNS', 'La ke', 'camera movement', 'prompt text', '"unknown"', '<a>', '[open](link)',
+    '{"error":"bad"}', 'error\nAuthorization', '\u202ehidden', 'A'.repeat(300),
+  ]) {
+    message = 'Access denied for ' + text;
+    assert.equal((await send(true)).upstreamMessage, undefined, text);
+  }
+  message = 'Provider returned error';
+  assert.equal((await send(true)).upstreamMessage, message);
+  status = 401;
+  assert.equal((await send(true)).upstreamMessage, undefined);
+});
+
 const cases = [
   ['content_policy_violation', 'moderation'], ['refusal', 'refusal'], ['permission_denied', 'permission'],
   ['guardrail', 'guardrail'], ['openrouter_key_limit', 'keyLimit'], ['openrouter_workspace_budget', 'workspace'],
@@ -49,6 +93,9 @@ for (const lab of [false, true]) {
     ] }, error: { code: 403 } });
     const fixtures = [
       [{ error: { code: 403, message: blocked } }, 'moderation', 'json'],
+      [{ error: { type: 'content_filter' } }, 'moderation', 'json'],
+      [{ error: { error_type: 'permission_denied' } }, 'permission', 'json'],
+      [{ error: { metadata: { provider_error_code: 'content_policy_violation' } } }, 'moderation', 'json'],
       [{ error: { code: 403, message: location } }, 'region', 'json'],
       [{ error: { code: 403, metadata: { raw: JSON.stringify(nested) } } }, 'region', 'json'],
       [{ error: { code: 403, metadata: { raw: nested } } }, 'region', 'json'],

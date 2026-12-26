@@ -481,7 +481,7 @@ test('quick tests review lead order, submit once, play back and remove history w
     }
     if (String(target) !== 'https://openrouter.ai/api/v1/chat/completions') return original(target, init);
     sent.push(JSON.parse(String(init.body)));
-    if (sent.length === 2) return Response.json({ error: { code: 403, message: 'PRIVATE',
+    if (sent.length === 2) return Response.json({ error: { code: 403, message: 'Access requires additional approval from your organization.',
       metadata: { error_type: 'permission_denied', raw: 'PRIVATE' } } }, { status: 403 });
     if (sent.length <= 3) return new Response(null, { status: [401, 403, 402][sent.length - 1] });
     if (sent.length === 4) return new Response(null, { status: 429 });
@@ -553,11 +553,14 @@ test('quick tests review lead order, submit once, play back and remove history w
   for (const [i, code] of ['401', '403', '402'].entries()) {
     await page.click('[data-testid=suggest-shot]');
     await page.waitForFunction(value => document.querySelector('.lr-test [role=alert]')?.textContent?.includes(value), {}, code);
+    assert.doesNotMatch(await page.$eval('.lr-test', el => el.textContent), /additional approval/);
     if (code === '403') {
       await page.click('.text-diagnostics summary');
       await page.waitForSelector('.text-diagnostics pre');
       const details = await page.$eval('.text-diagnostics', el => el.textContent);
       assert.match(details, /permission_denied/);
+      assert.match(details, /未经验证/);
+      assert.match(details, /Access requires additional approval from your organization\./);
       assert.match(details, /响应正文JSON/);
       assert.doesNotMatch(details, /PRIVATE|fixture/);
       assert.ok(details.includes(initial.trim()));
