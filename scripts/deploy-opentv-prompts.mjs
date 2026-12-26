@@ -8,6 +8,7 @@ import { existsSync, statSync, mkdirSync, readFileSync, renameSync, writeFileSyn
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import ts from 'typescript';
+import { flLoraModules, flLoraWeb } from './production-bundles.mjs';
 import { draftModules, draftServer, draftWeb, loraModules, loraServer, loraWeb, independentModules, independentServer, independentWeb, freeformServer, freeformWeb, freeformModules, timedServer, timedWeb, timedModules, recoveryServer, recoveryWeb, recoveryModules, historyServer, historyWeb, historyModules, openingServer, openingWeb, openingModules, labModules, labServer, labWeb, integrationBase, h3Server, h3Web, previousServer, previousModules, productionServer, productionWeb, promptChanges, promptModules, storyboardServer, storyboardWeb, storyboardModules } from './production-bundles.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -115,9 +116,10 @@ export function patchBundle(input, file, prompts, fingerprint) {
 export function plan() {
   const sidecar = join(installed, 'app-server');
   const server = hash(readFileSync(join(sidecar, 'server/index.mjs')));
+  const webHash = hash(readFileSync(join(sidecar, 'web/dist/index.html')));
   const bundle = new Map([
     [draftServer, [draftWeb, draftModules]],
-    [productionServer, [productionWeb, promptModules]],
+    [productionServer, webHash === flLoraWeb ? [flLoraWeb, flLoraModules] : [productionWeb, promptModules]],
     [loraServer, [loraWeb, loraModules]],
     [independentServer, [independentWeb, independentModules]],
     [freeformServer, [freeformWeb, freeformModules]],
@@ -133,7 +135,7 @@ export function plan() {
   if (bundle) {
     const [web, modules] = bundle;
     if (hash(readFileSync(join(installed, 'app.asar'))) !== '1949f4a539534b1035388cea65baa66bd04ba9a3d350e1b746a02bfd7f5c3155' ||
-        hash(readFileSync(join(sidecar, 'web/dist/index.html'))) !== web) {
+        webHash !== web) {
       throw Error('Unrecognized production desktop');
     }
     return promptChanges(sidecar, compileSources(integrationBase), modules).filter(c => c.before !== c.after);
