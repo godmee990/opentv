@@ -86,12 +86,13 @@ export function saveCombo(root: string, name: string, stack: LoraSlot[]) {
 }
 
 export function checkStack(files: LoraEntry[], stack: LoraSlot[]) {
-  for (const slot of activeStack(stack)) {
+  return activeStack(stack).map(slot => {
     const file = files.find(f => f.id === slot.id);
     const saved = file && slotFor(file);
-    if (!saved || saved.name !== slot.name || saved.revision !== slot.revision || saved.sha256 !== slot.sha256 ||
+    if (!file || !saved || saved.name !== slot.name || saved.revision !== slot.revision || saved.sha256 !== slot.sha256 ||
         JSON.stringify(saved.triggers) !== JSON.stringify(slot.triggers)) throw Error('Refresh LoRA selection');
-  }
+    return { ...file, installed: saved.name };
+  });
 }
 
 export function recordResult(root: string, result: LoraResult) {

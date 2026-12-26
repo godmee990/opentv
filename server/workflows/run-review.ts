@@ -211,7 +211,7 @@ export async function reviewRun(store: ProjectStore, projectId: string, canvasId
       rows[i].state = 'confirm';
       rows[i].references = referenceReview(model, { ...provider, apiKey: key }, images, {
         videos, audio, links: node.data.referenceLinks ?? [],
-      });
+      }, node.data);
     } else if (rows[i].state === 'confirm' && node.type === 'video') {
       const local = await localizeTemplateInputs(store, project, canvas, node, planned, canAccessProject);
       const refs = collectConsumedNodeMediaRefs(local, node, { entities: project.entities, plannedUpstreamNodeIds: planned });

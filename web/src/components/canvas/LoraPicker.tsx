@@ -1,7 +1,8 @@
 import { Button } from 'open-design-ui/button';
 import { useEffect, useRef, useState } from 'react';
 import { activeStack, loraPrompt, slotFor, type LoraCatalog, type LoraSlot } from '@shared/lora';
-import { storyboardPlan, storyboardPreview } from '@shared/storyboard-plan';
+import { h3Opening } from '@shared/h3-opening';
+import { storyboardPlan, storyboardPreview, sensitiveFraming } from '@shared/storyboard-plan';
 import type { CanvasNode } from '@shared/types';
 import { api, loraLibrary } from '../../api/client';
 import { matchesLora } from '../../api/lora';
@@ -60,7 +61,9 @@ export default function LoraPicker({ node }: { node: CanvasNode }) {
   }
   const active = slots.filter(s => s.enabled);
   const stale = active.some(s => !files.some(f => f.id === s.id && f.revision === s.revision && f.installed === s.name));
-  const preview = plan ? storyboardPreview(plan, false) : data.prompt ?? '';
+  const base = plan ? storyboardPreview(plan, false) : (h3Opening(canvas, node)?.prefix ?? '') + (data.prompt?.trim() ?? '');
+  const preview = loraPrompt(base, active) + (data.videoTreatment === 'sensitive' ? '\n' + sensitiveFraming : '');
+  const compared = history[takes[0]]?.lora;
   const close = () => { dialog.current?.close(); setOpen(false); confirm(false); };
   return <>
     <Button variant="plain" type="button" className="otv-dock-add-ref-btn" data-testid="lora-picker" onClick={() => setOpen(true)}>
@@ -112,7 +115,7 @@ export default function LoraPicker({ node }: { node: CanvasNode }) {
       </div>
       <p role="status">{error || (library && !library.podReady ? t.config : stale ? t.stale : !supported ? t.readonly : '')}</p>
       <h3>{t.preview} · {t.seed} {data.seed}</h3>
-      <pre>{loraPrompt(preview, active)}{'\n'}Turbo × 1 {active.map(s => ' + ' + s.name + ' × ' + s.strength)}</pre>
+      <pre>{preview}{'\n'}Turbo × 1 {active.map(s => ' + ' + s.name + ' × ' + s.strength)}</pre>
       <p>{t.arms}</p>
       {!manual && <p>{t.manual}</p>}
       <label><input type="checkbox" checked={approve} onChange={() => confirm(!approve)} /> {t.jobs.replace('{seconds}', String(2 * seconds))}</label>
@@ -130,7 +133,8 @@ export default function LoraPicker({ node }: { node: CanvasNode }) {
         })}</div>
         <Button variant="plain" onClick={() => videos.current.forEach(v => { if (v) { v.currentTime = 0; void v.play().catch(() => setError(t.error)); } })}>{t.play}</Button>
         <Button variant="plain" onClick={() => videos.current.forEach(v => v?.pause())}>{t.pause}</Button>
-        <pre>{history[takes[0]]?.lora?.prompt}</pre>
+        <pre>{compared?.prompt}{'\n'}{t.seed} {compared?.seed}{'\n'}
+          {compared?.stack.map(slot => slot.name + ' ? ' + slot.strength).join(' + ')}</pre>
       </>}
     </dialog>}
   </>;

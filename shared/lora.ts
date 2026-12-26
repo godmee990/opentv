@@ -74,7 +74,7 @@ export const digest = /^[a-f0-9]{64}$/;
 
 export function activeStack(slots: LoraSlot[] = []) {
   if (!Array.isArray(slots) || slots.length > 8 || slots.some(s => !s || typeof s.id !== 'string' ||
-      !digest.test(s.id) || !digest.test(s.sha256) || !safeName.test(s.name) || s.name.toLowerCase() === turbo ||
+      !digest.test(s.id) || typeof s.sha256 !== 'string' || !digest.test(s.sha256) || typeof s.name !== 'string' || !safeName.test(s.name) || s.name.toLowerCase() === turbo ||
       !Number.isFinite(s.strength) || s.strength < -2 || s.strength > 2 ||
       typeof s.enabled !== 'boolean' || typeof s.insert !== 'boolean' || typeof s.revision !== 'string' ||
       !Array.isArray(s.triggers) || s.triggers.some((t: unknown) => typeof t !== 'string' || t.length > 512))) {

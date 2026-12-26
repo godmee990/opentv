@@ -79,6 +79,16 @@ test('a verified pod, volume, digest, size and ComfyUI registration are required
   const library = catalog(root, 'demo/disk');
   const slot = slotFor(library.files[0]);
   checkStack(library.files, [slot]);
+  const { approvedWeight } = await import(new URL('../scripts/local-h3/ref2va.mjs', import.meta.url).href);
+  const config = join(root, 'config.json');
+  const base = 'https://demo-8188.proxy.runpod.net';
+  assert.equal(approvedWeight(config, base, slot), true);
+  assert.ok(!approvedWeight(config, base, { ...slot, sha256: 'f'.repeat(64) }));
+  assert.ok(!approvedWeight(config, 'https://other-8188.proxy.runpod.net', slot));
+  await verifyWeight(pod, files[0], async (args, input) => {
+    assert.ok(!Buffer.from(input.split(' ')[1], 'base64').toString().includes('/resolve/'));
+    return mock(args, input);
+  }, info, name);
   assert.throws(() => checkStack(catalog(root, 'demo/other').files, [slot]));
   assert.throws(() => checkStack(library.files, [{ ...slot, sha256: 'c'.repeat(64) }]));
   syncFiles(root, files.slice(1));

@@ -62,10 +62,11 @@ export async function validateVideoRequest(model: ModelDescriptor, provider: Pro
   if (req.referenceReview?.protocol === 'h3-companion' && !local) {
     throw new NodeValidationError('Review the Ref2VA mode and destination again.');
   }
+  const settings = req.lora && { loras: req.lora.stack, seed: req.lora.seed };
   const agentRef = activeCharge.getStore() && model.id === 'local/minimax-h3-ref2va';
   if (agentRef || selfContained || req.referenceReview || (!local && hasReferenceMedia(req.references))) {
     const { checkReferenceReview } = await import('./reference-inputs.ts');
-    checkReferenceReview(model, provider, req.referenceImages?.length ?? 0, req.references, req.referenceReview);
+    checkReferenceReview(model, provider, req.referenceImages?.length ?? 0, req.references, req.referenceReview, settings);
   }
   if (!edit) await generationStep('read', async () => {
     if (req.image) await validateProviderMediaInput(req.image, 'image', { signal: req.signal });
@@ -85,7 +86,7 @@ export async function validateVideoRequest(model: ModelDescriptor, provider: Pro
       const live = (await currentProviders?.())?.find(p => p.id === provider.id);
       if (!live) throw new NodeValidationError('Review the H3 destination again.');
       const { checkReferenceReview } = await import('./reference-inputs.ts');
-      checkReferenceReview(model, live, req.referenceImages?.length ?? 0, req.references, req.referenceReview);
+      checkReferenceReview(model, live, req.referenceImages?.length ?? 0, req.references, req.referenceReview, settings);
     } else if (await currentKey() !== provider.apiKey?.trim()) throw new NodeValidationError('Review the destination again.');
     await req.beforeDispatch?.(submission, spec);
   };

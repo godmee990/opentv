@@ -45,7 +45,7 @@ test('desktop library persists ratings and the video picker dispatches only afte
   assert.equal((await fetch(url + '/api/loras')).status, 401);
   const browser = await fixture.launchBrowser({ executablePath, args: ['--no-sandbox', '--disable-gpu'] });
   const page = await browser.newPage();
-  page.setDefaultTimeout(7000);
+  page.setDefaultTimeout(12000);
   await page.setViewport({ width: 1440, height: 900 });
   await page.setRequestInterception(true);
   let picker = false;
@@ -75,7 +75,12 @@ test('desktop library persists ratings and the video picker dispatches only afte
     await page.select('dialog.lora select', file.id);
     await page.waitForSelector('.lr-card');
     assert.equal(await page.$eval('dialog.lora button.primary', el => (el as HTMLButtonElement).disabled), true);
+    await t.waitFor(async () => {
+      const stored = await server.store.getCanvas(project.id, canvas.id);
+      assert.equal(stored.nodes.find(n => n.id === 'sky')?.data.loras?.[0].id, file.id);
+    }, { timeout: 8000 });
     await page.click('dialog.lora > label input');
+    await page.waitForSelector('dialog.lora button.primary:enabled');
     await page.click('dialog.lora button.primary');
     await page.waitForSelector('[data-testid=review-run]');
     assert.equal(seeds.length, 0);

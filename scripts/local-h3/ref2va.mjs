@@ -1,7 +1,9 @@
 import { createServer } from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { parseArgs } from 'node:util';
 
 const turbo = 'pika_h3_flex_turbo_8step_hd_ref2va.safetensors';
@@ -53,6 +55,20 @@ export function buildGraph(workflow, prompt, references, loras, id) {
 }
 
 const formats = { image: /\.(png|jpe?g|webp)$/i, video: /\.(mp4|mov|webm|mkv)$/i, audio: /\.(mp3|wav|flac|m4a|ogg)$/i };
+
+export function approvedWeight(configPath, base, { id, name, sha256, revision }) {
+  const pod = JSON.parse(readFileSync(join(dirname(configPath), 'lora-runpod.json'), 'utf8'));
+  if (base !== 'https://' + pod.pod + '-8188.proxy.runpod.net' || !/^[a-f0-9]{64}$/.test(sha256)) return false;
+  const db = new DatabaseSync(join(pod.projectsRoot, '.lora.sqlite'), { readOnly: true });
+  try {
+    const row = db.prepare("SELECT source FROM installs JOIN files USING(id) WHERE available AND id=? AND name=? AND pod=?")
+      .get(id, name, pod.pod + '/' + pod.volume);
+    const file = row && JSON.parse(row.source);
+    return file?.compatible && file.sha256 === sha256 && file.revision === revision;
+  } finally {
+    db.close();
+  }
+}
 
 export function validate(form, allowed) {
   const prompt = form.get('prompt');

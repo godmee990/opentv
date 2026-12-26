@@ -1573,7 +1573,11 @@ export async function createServer(
     const { review, models } = await checkRun(c, projectId, canvasId, scope, revision);
     const canvas = await store.getCanvas(projectId, canvasId);
     if (canvas.revision !== revision) throw new NodeValidationError('The canvas changed. Review it again.');
-    return confirmRun(review, confirmation, canvas, models, await store.getProject(projectId));
+    const selection = confirmRun(review, confirmation, canvas, models, await store.getProject(projectId));
+    if (!apiToken && canvas.nodes.some(n => selection.referenceReviews.has(n.id) && n.data.loras?.some(s => s.enabled))) {
+      throw new NodeValidationError('LoRA generation requires a desktop session.');
+    }
+    return selection;
   }
 
   api.post('/projects/:id/canvases/:cid/run-review', async c => {

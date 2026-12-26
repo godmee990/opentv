@@ -63,7 +63,7 @@ export async function importH3(request = fetch) {
         path.split('/').some(p => !p || p === '.' || p === '..') || names.has(path)) throw Error('Invalid path');
     names.add(path);
     if (!/\.safetensors$/i.test(path)) continue;
-    if (!Number.isSafeInteger(size) || size < 1 || !lfs || !digest.test(lfs.sha256) ||
+    if (!Number.isSafeInteger(size) || size < 1 || !lfs || typeof lfs.sha256 !== 'string' || !digest.test(lfs.sha256) ||
       (lfs.size !== undefined && lfs.size !== size)) throw Error('Invalid LFS metadata');
     const [model, version] = path.split('/');
     weights.push({ model, version, path, size, sha256: lfs.sha256, id: fileId(path, lfs.sha256), revision: sha, ...readCard('') });
@@ -76,9 +76,9 @@ export async function importH3(request = fetch) {
       const file = weights[next++];
       const dir = file.path.slice(0, file.path.lastIndexOf('/') + 1);
       const stem = file.path.slice(0, -12);
-      const card = [stem + '_README.md', dir + 'README.md', dir + file.version + '_README.md',
-        ...[...names].filter(n => n.startsWith(dir) && !n.slice(dir.length).includes('/') && /_README\.md$/i.test(n))
-          .filter((_, i, arr) => arr.length === 1)].find(n => names.has(n));
+      const candidates = [...names].filter(n => n.startsWith(dir) && !n.slice(dir.length).includes('/') && /_README\.md$/i.test(n));
+      const card = [stem + '_README.md', dir + 'README.md', dir + file.version + '_README.md'].find(n => names.has(n))
+        ?? (candidates.length === 1 ? candidates[0] : undefined);
       if (!card) continue;
       if (!cards.has(card)) cards.set(card, read('https://huggingface.co/Sentinel7/h3/raw/' + sha + '/' + encodedPath(card), request, 512_000).then(readCard));
       Object.assign(file, await cards.get(card));

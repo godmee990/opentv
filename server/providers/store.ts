@@ -3087,10 +3087,8 @@ export class ProviderService {
 
     if (provider.kind === 'local-video') {
       if (req.lora) {
-        const { binding, getPod } = await import('../lora-pod.ts');
-        const { checkStack, catalog } = await import('../lora-library.ts');
-        const pod = await getPod(this.configPath, [provider]);
-        checkStack(catalog(pod.projectsRoot, binding(pod)).files, req.lora.stack);
+        const { verifyInstalled } = await import('../lora-pod.ts');
+        await verifyInstalled(this.configPath, provider, req.lora.stack, req.signal);
       }
       const res = await (companion ? generateRef2va : generateLocalVideo)({
         lora: req.lora, references: req.references, generateAudio: req.generateAudio,

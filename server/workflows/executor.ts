@@ -43,7 +43,7 @@ import { repairOnce } from '../remake/retake.ts';
 import { captureEnding, filmSequence, noteEnding, priorState, productionSequence, reviewFilm, shootingSchedule } from '../remake/production-review.ts';
 import type { TakeReviewer } from '../remake/take-observer.ts';
 import { reviewKeyframes, type FrameReview, type FrameReviewer } from '../remake/keyframe-review.ts';
-import { ExecutionReceipt, ExecutionRevision, isGuarded, type ExecutionOptions } from './execution-guard.ts'; import { clearFailedVideoReceipt } from './receipt-protection.ts';
+import { renderReceiptKey, ExecutionReceipt, ExecutionRevision, isGuarded, type ExecutionOptions } from './execution-guard.ts'; import { clearFailedVideoReceipt } from './receipt-protection.ts';
 import { MissingProviderCredentialsError, pendingVideoStopsQueue, VideoPendingError } from '../providers/errors.ts';
 import { editReplacement, isVideoEditOrder, outstandingVideoOrder, recoveringJobId, restoreOnlyVideoOrder, videoOrderInputKey, videoOrderInputsChanged } from './video-orders.ts';
 import { bindExecutionProvider, requireUpscaleReview, validateBindings, validateInputMedia, type GeneratedMediaOutput, type NodeModelValidationContext, type WorkflowVideoInput } from './execution-provider.ts';
@@ -2184,9 +2184,8 @@ export class WorkflowExecutor {
     let rejectedImage = targetNode.data.rejectedImage;
     const jobId = options.jobId ?? `job-${randomUUID()}`;
     const nodeExecKey = this.nodeExecutionKey(project.id, canvas.id, nodeId);
-    const receiptKey = options.idempotencyKey?.trim();
-    const receipt = new ExecutionReceipt(project.rootDir, canvas.id, nodeId, receiptKey && stack.length
-      ? receiptKey + ':' + createHash('sha256').update(JSON.stringify([stack, effectiveNode.data.seed, compare])).digest('hex') : receiptKey);
+    const receipt = new ExecutionReceipt(project.rootDir, canvas.id, nodeId,
+      renderReceiptKey(options.idempotencyKey?.trim(), effectiveNode.data));
     const priorPending = guarded ? undefined : await receipt.pendingJob();
     const preRegisteredOwned = Boolean(options.preRegistered && this.activeNodeJobs.get(nodeExecKey) === jobId);
     if (!preRegisteredOwned && this.cancelledJobs.has(jobId)) throw new Error('Job cancelled');
@@ -2700,9 +2699,10 @@ export class WorkflowExecutor {
         const segmentKey = parts && !options.idempotencyKey
           ? [project.id, canvas.id, nodeId, targetNode.data.takeHistory?.at(-1)?.id ?? 'first'].join(':')
           : executionIdempotencyKey;
+        if (compare && !reviewInputs) throw new NodeValidationError('Verify comparison references before running.');
         const comparisonId = compare ? createHash('sha256').update(JSON.stringify([
           project.id, canvas.id, nodeId, videoPrompt, stack, effectiveNode.data.seed, durationSec,
-          aspectRatio, resolvedTakeResolution, effectiveNode.data.generateAudio, reviewInputs?.files, validationContext.referenceReview,
+          aspectRatio, resolvedTakeResolution, effectiveNode.data.generateAudio, reviewInputs?.files, validationContext.videoInputs?.references?.soundtracks, validationContext.referenceReview,
         ])).digest('hex') : undefined;
         const batchCount = compare ? 2 : parts?.length ?? (supersededOrder ? 1 : Math.max(1, Math.min(4, Math.round(effectiveNode.data.batchCount ?? 1))));
         const savedRefs: AssetRef[] = [];
@@ -3841,7 +3841,8 @@ export class WorkflowExecutor {
       if (guarded) {
         const key = options.idempotencyKey?.trim();
         const order = outstandingVideoOrder(project, initialCanvas.id, id);
-        await new ExecutionReceipt(project.rootDir, initialCanvas.id, id, key ? `${key}:${id}` : undefined)
+        const data = initialCanvas.nodes.find(n => n.id === id)!.data;
+        await new ExecutionReceipt(project.rootDir, initialCanvas.id, id, renderReceiptKey(key ? `${key}:${id}` : undefined, data))
           .check(recoveringJobId(order));
       }
     }

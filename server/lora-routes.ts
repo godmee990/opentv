@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import type { ProviderService } from './providers/store.ts';
-import { binding, getPod, verifyWeight } from './lora-pod.ts';
+import { binding, getPod, verifyWeight, type Pod } from './lora-pod.ts';
 import { fileId, importH3, readCard } from './lora-source.ts';
 import { catalog, checkStack, recordInstall, saveCombo, saveNotes, syncFiles } from './lora-library.ts';
 
@@ -10,11 +10,15 @@ export function loraRoutes(providers: Pick<ProviderService, 'configPath' | 'list
   let syncing = false;
   const pod = async () => getPod(providers.configPath, await providers.listProviders(), root);
   const library = async () => {
-    const destination = desktop && await pod().then(binding, error => {
-      if (error instanceof Error) return undefined;
-      throw error;
-    });
-    return { ...catalog(root, destination || ''), podReady: !!destination };
+    if (!desktop) return { ...catalog(root), podReady: false };
+    let target: Pod;
+    try {
+      target = await pod();
+    } catch (error) {
+      if (!(error instanceof Error)) throw error;
+      return { ...catalog(root), podReady: false };
+    }
+    return { ...catalog(root, binding(target)), podReady: true };
   };
   app.onError((_, c) => c.json({ error: 'LoRA operation failed' }, 400));
   app.get('/', async c => c.json(await library()));

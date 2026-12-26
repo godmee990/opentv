@@ -2,7 +2,8 @@ import { readFileSync, renameSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { CanvasDocument } from '../../shared/types.ts';
+import { activeStack } from '../../shared/lora.ts';
+import type { CanvasDocument, CanvasNodeData } from '../../shared/types.ts';
 import { CanvasRevisionConflictError } from '../projects/store.ts';
 
 export interface ExecutionOptions {
@@ -89,6 +90,11 @@ export class ExecutionRevision {
       return result;
     });
   }
+}
+
+export function renderReceiptKey(key: string | undefined, data: CanvasNodeData) {
+  const stack = activeStack(data.loras);
+  return key && stack.length ? fingerprint(key, JSON.stringify([stack, data.seed])) : key;
 }
 
 function fingerprint(...parts: string[]) {

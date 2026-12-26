@@ -1,3 +1,4 @@
+import { activeStack, type LoraSlot } from '../../shared/lora.ts';
 import { usesRef2vaCompanion, localReferenceRequest } from './local-ref2va.ts';
 import { isIP } from 'node:net';
 import { Agent, buildConnector, Dispatcher1Wrapper, EnvHttpProxyAgent } from 'undici';
@@ -22,15 +23,17 @@ function invalid(code: 'FFMPEG_UNAVAILABLE' | 'UNSAFE_URL' | 'DOWNLOAD_FAILED' |
   throw new NodeValidationError(validationMessage(code, 'en-US'), code);
 }
 
-export function referenceReview(model: ModelDescriptor, provider: ProviderConfig, images: number, refs: VideoReferences): ReferenceReview {
+export function referenceReview(model: ModelDescriptor, provider: ProviderConfig, images: number, refs: VideoReferences,
+  settings?: { loras?: LoraSlot[]; seed?: number }): ReferenceReview {
   if (usesRef2vaCompanion(provider, model.id)) {
     const url = URL.parse(provider.baseUrl ?? '');
     const counts = referenceCounts(images, refs);
     if (!provider.enabled || model.providerId !== provider.id || !url || !['https:', 'http:'].includes(url.protocol) ||
         url.username || url.password || url.search || url.hash || !images && !counts.videos && !counts.audio) invalid();
     localReferenceRequest(provider, model.id, 'reference-to-video', refs, images);
+    const stack = activeStack(settings?.loras);
     const binding = createHash('sha256').update(JSON.stringify([
-      provider.id, provider.kind, url.href, provider.notes, model.id, counts,
+      provider.id, provider.kind, url.href, provider.notes, model.id, counts, ...(stack.length ? [stack, settings?.seed] : []),
     ])).digest('hex');
     return { protocol: 'h3-companion', host: url.host, channel: provider.name, binding, ...counts };
   }
@@ -50,8 +53,8 @@ export function referenceReview(model: ModelDescriptor, provider: ProviderConfig
 }
 
 export function checkReferenceReview(model: ModelDescriptor, provider: ProviderConfig, images: number,
-  refs?: VideoReferences, reviewed?: ReferenceReview) {
-  if (!refs || !reviewed || reviewed.binding !== referenceReview(model, provider, images, refs).binding) {
+  refs?: VideoReferences, reviewed?: ReferenceReview, settings?: { loras?: LoraSlot[]; seed?: number }) {
+  if (!refs || !reviewed || reviewed.binding !== referenceReview(model, provider, images, refs, settings).binding) {
     throw new NodeValidationError('Review the references and destination before running.');
   }
 }
@@ -59,7 +62,7 @@ export function checkReferenceReview(model: ModelDescriptor, provider: ProviderC
 export async function preflightReferences(model: ModelDescriptor, provider: ProviderConfig, data: CanvasNodeData,
   context: ResolveModelContext, workflow: boolean, signal?: AbortSignal) {
   const { referenceImages = [], references } = context.videoInputs ?? {};
-  checkReferenceReview(model, provider, referenceImages.length, references, context.referenceReview);
+  checkReferenceReview(model, provider, referenceImages.length, references, context.referenceReview, data);
   if (context.referenceReview?.protocol === 'h3-companion') {
     if (context.mode !== 'reference-to-video') invalid('video_ref_unsupported');
     return;

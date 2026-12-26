@@ -135,7 +135,10 @@ function Details({ file, act, busy, ready }: { file: LoraEntry; act: Action; bus
     {file.results.map(r => <div className="lr-row" key={r.take}>
       <video src={api.getAssetFileUrl(r.project, r.asset)} controls preload="none" />
       <small>{r.render.comparison?.arm} · {r.render.seed} · {(r.elapsed / 1000).toFixed(1)}s {r.chosen && t.chosen}</small>
-      <Button variant="plain" onClick={() => patch({ cover: r.take })}>{t.cover}</Button>
+      <Button variant="plain" onClick={() => {
+        patch({ cover: r.take });
+        void act('notes', { id: file.id, personal: { ...personal, cover: r.take } });
+      }}>{t.cover}</Button>
     </div>)}
   </>;
 }
