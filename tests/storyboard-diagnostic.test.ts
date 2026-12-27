@@ -110,8 +110,10 @@ test('script and director record the actual manual and automatic writer requests
         const { messages } = JSON.parse(String(init?.body));
         assert.deepEqual(messages[0], { role: 'system', content: systemPrompt });
         assert.deepEqual(messages[1], { role: 'user', content: input.prompt });
-        if (systemPrompt?.startsWith('Direct wide.')) assert.match(messages[0].content, /Return JSON.*totalDurationSec.*durationSec/);
-        if (systemPrompt?.startsWith('Direct close.')) assert.match(messages[0].content, /plotPreserved[\s\S]*storyEvent/);
+        const submitted = messages[0].content;
+        assert.ok(typeof submitted === 'string');
+        if (submitted.startsWith('Direct wide.')) assert.match(submitted, /Return JSON.*totalDurationSec.*durationSec/);
+        if (submitted.startsWith('Direct close.')) assert.match(submitted, /plotPreserved[\s\S]*storyEvent/);
         return Response.json({ id: 'gen-fixture', model: 'actual', provider: 'mock',
           choices: [{ finish_reason: 'stop', native_finish_reason: 'end_turn', message: {
             content: input.providerId === 'openrouter' || input.providerId === 'alternate'
