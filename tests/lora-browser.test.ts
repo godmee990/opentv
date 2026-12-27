@@ -1,4 +1,4 @@
-import { checkDirectorConflict, composeDirectorShot } from './helpers/director-library.ts';
+import { checkDirectorConflict, composeDirectorShot, checkDirectorTools, checkStoryboardVideo } from './helpers/director-library.ts';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mockPod, workflow } from './fixtures/fl-lora.ts';
@@ -684,7 +684,8 @@ test('quick tests review lead order, submit once, play back and remove history w
 test('homepage director center persists settings and quick tests display the exact system used', async t => {
   const executablePath = resolveChromeBinary();
   if (!executablePath || !existsSync('web/dist/index.html')) return t.skip('Requires Chrome and web build');
-  const { root, fixture, server, providerId } = await setupH3(t);
+  const scenario = await setupH3(t);
+  const { root, fixture, server, providerId } = scenario;
   await writeFile(join(root, 'lora-runpod.json'), JSON.stringify({
     pod: 'test', volume: 'disk', login: 'test-user', identity: join(root, 'key'), projectsRoot: root,
   }));
@@ -708,8 +709,10 @@ test('homepage director center persists settings and quick tests display the exa
     if (String(target).endsWith('/models')) return Response.json({ data: [{ id: model, name: 'Flash',
       supported_parameters: ['max_tokens'], architecture: { input_modalities: ['text'], output_modalities: ['text'] } }] });
     assert.equal(String(target), 'https://openrouter.ai/api/v1/chat/completions');
-    calls.push(JSON.parse(String(init.body)).messages);
-    return Response.json({ model, choices: [{ finish_reason: 'stop', message: { content: 'Quiet lake.' } }] });
+    const body = JSON.parse(String(init.body));
+    calls.push(body.messages);
+    const content = body.response_format ? JSON.stringify({ shots: [{ scene: 'Lake', durationSec: 3 }] }) : 'Quiet lake.';
+    return Response.json({ model, choices: [{ finish_reason: 'stop', message: { content } }] });
   });
   const click = async (name: string) => {
     const selector = '[data-testid="' + name + '"]';
@@ -730,6 +733,7 @@ test('homepage director center persists settings and quick tests display the exa
   const original = await read();
   assert.match(original, /Act as a cinematographer/);
   if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, 'director.png') });
+  await checkDirectorTools(page, click, calls);
   const composed = await composeDirectorShot(page, original, click);
   assert.equal(calls.length, 0);
   await page.evaluate(async () => {
@@ -787,4 +791,5 @@ test('homepage director center persists settings and quick tests display the exa
   if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, 'narrow.png') });
   assert.ok(await page.$eval('.dc-page', el => el.scrollWidth <= el.clientWidth + 1));
   await checkDirectorConflict(page, click);
+  await checkStoryboardVideo(t, page, url, scenario);
 });

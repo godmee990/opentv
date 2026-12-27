@@ -15,7 +15,7 @@ export function RunReviewDialog() {
 }
 
 function Review({ review, notices, finish }: NonNullable<AppState['runReview']>) {
-  const { app, upscale: copy, videoUpscale, videoReferences } = useI18n();
+  const { app, upscale: copy, videoUpscale, videoReferences, videoTreatment } = useI18n();
   const { h3, locked } = useI18n().lora;
   const zh = useAppStore(s => s.locale === 'zh-CN');
   const [selections, setSelections] = useState<Record<string, number>>({});
@@ -73,7 +73,9 @@ function Review({ review, notices, finish }: NonNullable<AppState['runReview']>)
                       {row.h3.loras.map(slot => <div key={slot.name}>{slot.name} × {slot.strength}</div>)}
                       <div>Turbo × 1.0 · {locked}</div>
                       <strong>{row.h3.pending ? h3.pending : h3.final}</strong>
+                      {row.h3.alternative && <strong>{videoTreatment.normal}</strong>}
                       <div data-testid="h3-prompt">{row.h3.prompt}</div>
+                      {row.h3.alternative && <><strong>{videoTreatment.sensitive}</strong><div>{row.h3.alternative}</div></>}
                     </details>}
                     {row.upscale && (
                       <>

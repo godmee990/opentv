@@ -421,7 +421,10 @@ export async function runWorkflow(
   }
   if ('nodeIds' in scope) {
     try {
-      scope = { nodeIds: pendingStoryboardNodes(canvas, scope.nodeIds) };
+      const settings = scope.nodeIds.some(id => id.startsWith('story-clip-'))
+        ? await (await import('../api/director-center')).localH3(ctx.signal) : undefined;
+      if (!stillOnCanvas(canvas)) return;
+      scope = { nodeIds: pendingStoryboardNodes(canvas, scope.nodeIds, settings?.profiles) };
     } catch (error) {
       get().pushToast(formatUserError(error, locale), 'error');
       return;

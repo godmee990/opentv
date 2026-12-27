@@ -65,7 +65,7 @@
   gap: var(--od-space-12);
   overflow-wrap: anywhere;
 }
-.dc-library input, .dc-library select {
+.dc-sections input, .dc-output select, .dc-library input, .dc-library select {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
@@ -95,3 +95,12 @@
   .dc-workspace { grid-template-columns: minmax(0, 1fr); }
   .dc-note { grid-template-columns: minmax(0, 1fr); }
 }
+
+.dc-page > .dc-row { margin-bottom: var(--od-space-12); }
+.dc-output fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.dc-output fieldset > label { display: block; margin-top: var(--od-space-12); }
+.dc-output pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; user-select: text; }
+.dc-output { overflow-wrap: anywhere; }
+.dc-sections { display: grid; gap: var(--od-space-16); }
+.dc-sections button { margin-left: auto; padding: var(--od-space-4) var(--od-space-8); }
+.dc-sections input, .dc-output select, .dc-output textarea { margin-top: var(--od-space-4); }

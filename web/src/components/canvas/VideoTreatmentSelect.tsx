@@ -1,8 +1,9 @@
+import { useStoryboardPreview } from './useStoryboardPreview';
 import { storyboardSource } from '@shared/storyboard-source';
 import { h3Opening } from '@shared/h3-opening';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
-import { storyboardPlan, storyboardPreview } from '@shared/storyboard-plan';
+import { storyboardPlan } from '@shared/storyboard-plan';
 import { resolveTreatment, resolveSensitiveWriter, sensitiveWriter } from '@shared/treatment';
 import { isModelAvailable } from '@shared/model-capabilities';
 import type { CanvasNode, ModelDescriptor } from '@shared/types';
@@ -68,6 +69,8 @@ export function VideoTreatmentSelect({ node, disabled, treatment }: { treatment:
   const autoLabel = treatment.inherited ? copy.inherited : treatment.sensitive && treatment.treatment === 'auto' ? copy.resolved : copy.auto;
   const canvas = useAppStore(s => s.getActiveCanvas());
   const plan = storyboardPlan(canvas, node);
+  const [open, setOpen] = useState(false);
+  const story = useStoryboardPreview(node, plan, open);
   const opening = h3Opening(canvas, node);
   const title = opening ? copy.h3Preview : copy.preview;
   return <>
@@ -94,8 +97,8 @@ export function VideoTreatmentSelect({ node, disabled, treatment }: { treatment:
     </select>}
     {(opening || (plan?.local && !plan.error)) && <>
       <Button type="button" size="xs" variant="plain" data-testid="storyboard-preview-open"
-        style={{ whiteSpace: 'nowrap' }} onClick={() => preview.current?.showModal()}>{title}</Button>
-      <dialog ref={preview} data-testid="storyboard-preview" aria-label={title}
+        style={{ whiteSpace: 'nowrap' }} onClick={() => { setOpen(true); preview.current?.showModal(); }}>{title}</Button>
+      <dialog ref={preview} onClose={() => setOpen(false)} data-testid="storyboard-preview" aria-label={title}
         className="nowheel nodrag" style={{ width: 'min(680px, 88vw)', color: 'var(--otv-text-1)', background: 'var(--otv-surface-1)' }}>
         <Button type="button" size="xs" variant="plain" onClick={() => preview.current?.close()}>{app.close}</Button>
         {opening?.entries.map(({ source, asset }, i) => <div key={source.id}>
@@ -105,7 +108,7 @@ export function VideoTreatmentSelect({ node, disabled, treatment }: { treatment:
           {ref.label} {ref.kind === 'video' && ref.soundtrack} {ref.input.name}
         </div>)}
         <pre style={{ maxHeight: '65vh', overflow: 'auto', whiteSpace: 'pre-wrap', userSelect: 'text', lineHeight: 1.6 }}>
-          {plan ? storyboardPreview(plan, treatment.treatment === 'sensitive') : (opening?.prefix ?? '') + (node.data.prompt?.trim() ?? '')}
+          {plan ? story : (opening?.prefix ?? '') + (node.data.prompt?.trim() ?? '')}
         </pre>
       </dialog>
     </>}

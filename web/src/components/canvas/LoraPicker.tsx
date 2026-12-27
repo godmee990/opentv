@@ -1,8 +1,9 @@
+import { useStoryboardPreview } from './useStoryboardPreview';
 import { Button } from 'open-design-ui/button';
 import { useEffect, useRef, useState } from 'react';
 import { activeStack, flFrameCount, loraPrompt, slotFor, type LoraCatalog, type LoraSlot } from '@shared/lora';
 import { h3Opening, h3Role } from '@shared/h3-opening';
-import { storyboardPlan, storyboardPreview, sensitiveFraming } from '@shared/storyboard-plan';
+import { storyboardPlan, sensitiveFraming } from '@shared/storyboard-plan';
 import type { CanvasNode } from '@shared/types';
 import { api } from '../../api/client';
 import { loraLibrary, matchesLora } from '../../api/lora';
@@ -66,8 +67,9 @@ export default function LoraPicker({ node }: { node: CanvasNode }) {
   }
   const active = slots.filter(s => s.enabled);
   const stale = active.some(s => !files.some(f => f.id === s.id && f.revision === s.revision && f.sha256 === s.sha256 && (f.installed === s.name || f.legacyName === s.name)));
-  const base = plan ? storyboardPreview(plan, false) : (h3Opening(canvas, node)?.prefix ?? '') + (data.prompt?.trim() ?? '');
-  const preview = loraPrompt(base, active) + (data.videoTreatment === 'sensitive' ? '\n' + sensitiveFraming : '');
+  const story = useStoryboardPreview(node, plan, open);
+  const base = (h3Opening(canvas, node)?.prefix ?? '') + (data.prompt?.trim() ?? '');
+  const preview = plan ? story : loraPrompt(base, active) + (data.videoTreatment === 'sensitive' ? '\n' + sensitiveFraming : '');
   const images = reference && !plan && canvas ? [
     ...canvas.nodes.flatMap(source => {
       if (!canvas.edges.some(e => e.source === source.id && e.target === node.id)) return [];

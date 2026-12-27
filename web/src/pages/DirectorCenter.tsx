@@ -7,6 +7,7 @@ import { directorCopy } from '../i18n/director-center';
 import { useI18n } from '../store/useI18n';
 import { useAppStore } from '../store/useAppStore';
 import { DirectorLibrary } from './DirectorLibrary';
+import { DirectorBench, H3Editor } from './DirectorTools';
 import './director-center.css';
 
 export default function DirectorCenter() {
@@ -17,11 +18,13 @@ export default function DirectorCenter() {
     <h1 className="otv-page-title">{title}</h1>
     <p>{t.intro}</p>
     <div className="dc-tabs">
-      {(['director', 'scripts'] as const).map(id => <Button key={id} variant="plain" aria-pressed={tab === id}
+      {(['director', 'scripts', 'h3', 'bench'] as const).map(id => <Button key={id} variant="plain" aria-pressed={tab === id}
         data-testid={'center-' + id} onClick={() => setTab(id)}>{t[id]}</Button>)}
     </div>
     <PromptEditor profiles={directorProfiles} scripts={false} active={tab === 'director'} />
     <PromptEditor profiles={['general', 'sensitive'] as const} scripts active={tab === 'scripts'} />
+    <H3Editor active={tab === 'h3'} />
+    {tab === 'bench' && <DirectorBench />}
   </section>;
 }
 

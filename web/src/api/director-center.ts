@@ -1,6 +1,7 @@
-import type { DirectorProfile, DirectorSettings, PresetChange, PresetLibrary } from '@shared/director-center';
+import type { H3Settings } from '@shared/h3-sections';
+import type { BenchInput, BenchResult, DirectorProfile, DirectorSettings, PresetChange, PresetLibrary } from '@shared/director-center';
 import { ApiError } from './job-poll';
-import { apiFetch } from './transport';
+import { apiFetch, isApiMounted } from './transport';
 
 export async function loadDirectorSettings<K extends DirectorProfile>(signal: AbortSignal, scripts: boolean): Promise<DirectorSettings<K>> {
   const response = await apiFetch(scripts ? '/director-center/scripts' : '/director-center', { cache: 'no-store', signal });
@@ -22,4 +23,25 @@ export async function directorPresets(scripts: boolean, change?: PresetChange, s
   } : { cache: 'no-store', signal });
   if (!response.ok) throw new ApiError('Director presets', response.status);
   return response.json();
+}
+
+export async function directorH3(settings?: H3Settings, signal?: AbortSignal): Promise<H3Settings> {
+  const response = await apiFetch('/director-center/h3', settings ? {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings), signal,
+  } : { cache: 'no-store', signal });
+  if (!response.ok) throw new ApiError('H3 settings', response.status);
+  return response.json();
+}
+
+export async function directorBench(input: BenchInput, generate: boolean, signal: AbortSignal): Promise<BenchResult> {
+  const response = await apiFetch(generate ? '/director-center/generate' : '/director-center/preview', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal,
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data;
+}
+
+export function localH3(signal: AbortSignal) {
+  return isApiMounted() ? undefined : directorH3(undefined, signal);
 }
