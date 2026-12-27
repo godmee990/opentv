@@ -22,7 +22,8 @@ import { resolveStageActors } from '@/utils/stage3dActors';
 import { api } from '@/api/client';
 import { useAppStore } from '@/store/useAppStore';
 import { trackUiClick } from '@/tracking/tracert';
-import './Stage3DNode.css';
+import stageCss from '@/components/canvas/nodes/stageStyles';
+import { LazyStyle } from '../../common/LazyStyle';
 import { NodeFrame } from './NodeFrame';
 
 const PRESET_SHORT_LABELS: Record<string, { zh: string; en: string }> = {
@@ -277,6 +278,7 @@ export const Stage3DNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   return (
     <div className="otv-stage3d-wrap">
+      {stageCss && <LazyStyle id="stage3d" css={stageCss} />}
       <NodeFrame id={id} nodeType="stage3d" data={nodeData} selected={selected} wide widthOverride={380}>
         {/* Connected Upstream Briefs & Ref Images */}
         {(upstreamPrompt || upstreamRefImages.length > 0) && (

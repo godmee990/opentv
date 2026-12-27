@@ -14,6 +14,7 @@ export default defineConfig({
   resolve: {
     alias: {
       // Library mode bundles static CSS into the entry. Keep settings, voice companion & home toast in their lazy chunks.
+      '@/components/canvas/nodes/stageStyles': resolve(import.meta.dirname, '../../web/src/components/canvas/nodes/Stage3DNode.css') + '?inline',
       '@/components/settings/settingsStyles': resolve(import.meta.dirname, '../../web/src/components/settings/settings-center.css') + '?inline',
       '@/components/voice/voiceStyles': resolve(import.meta.dirname, '../../web/src/components/voice/voice-companion.css') + '?inline',
       '@/components/home/homeToastStyles': resolve(import.meta.dirname, '../../web/src/components/home/home-toast.css') + '?inline',
