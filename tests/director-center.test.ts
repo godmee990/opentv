@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -80,7 +81,7 @@ test('preset changes are profile scoped, survive old settings writes and leave a
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
   const create = { revision: 0, action: 'create', name: 'Wide   Angle', profile: 'shot', prompt: 'Hold still' };
-  for (const invalid of [{ name: ' ' }, { name: 'a'.repeat(61) }, { prompt: ' ' }, { prompt: '\0' },
+  for (const invalid of [{ name: ' ' }, { name: '\u200b' }, { name: 'a\t' }, { name: 'a'.repeat(60) + ' ' }, { name: 'a'.repeat(61) }, { prompt: ' ' }, { prompt: '\0' },
     { prompt: 'a'.repeat(8001) }, { profile: 'script' }, { revision: -1 }, { id: 'builtin' }]) {
     assert.equal((await edit({ ...create, ...invalid })).status, 400);
   }
@@ -90,7 +91,9 @@ test('preset changes are profile scoped, survive old settings writes and leave a
   assert.equal((await edit(create)).status, 409);
   assert.equal((await edit({ ...create, name: ' wide angle ', revision: 1 })).status, 400);
   assert.equal((await edit({ ...create, profile: 'general', revision: 1 })).status, 200);
-  assert.equal((await edit({ action: 'delete', id, profile: 'general', revision: 2 })).status, 404);
+  for (const op of [{ action: 'delete' }, { action: 'rename', name: 'Other' }, { action: 'update', prompt: 'Other' }]) {
+    assert.equal((await edit({ ...op, id, profile: 'general', revision: 2 })).status, 404);
+  }
   assert.equal((await edit({ action: 'rename', id, profile: 'shot', revision: 2, name: 'Detail' })).status, 200);
   const updated = await (await edit({ action: 'update', id, profile: 'shot', revision: 3, prompt: 'Pan' })).json();
   assert.deepEqual(updated.items[0], { id, profile: 'shot', name: 'Detail', prompt: 'Pan' });
@@ -103,4 +106,27 @@ test('preset changes are profile scoped, survive old settings writes and leave a
   assert.equal((await app.request('/presets')).status, 500);
   assert.equal((await edit(create)).status, 500);
   assert.equal(directorSettings(root).prompts.shot, 'Legacy shot');
+});
+
+test('rejects invalid requests and allows updates at the per-profile limit', async t => {
+  const { app, root } = await fixture(t);
+  const send = (body: string, type = 'application/json') => app.request('/presets', {
+    method: 'POST', headers: { 'Content-Type': type }, body,
+  });
+  assert.equal((await send('{')).status, 400);
+  assert.equal((await send('{}', 'text/plain')).status, 415);
+  assert.equal((await send('x'.repeat(165000))).status, 413);
+  const items = ['shot', 'general', 'sensitive'].flatMap(profile => Array.from({ length: 50 }, (_, i) => ({
+    id: randomUUID(), profile, name: String(i), prompt: 'Wide',
+  })));
+  const path = join(root, '.director-presets.json');
+  await writeFile(path, JSON.stringify({ revision: 8, items }));
+  const create = { action: 'create', profile: 'shot', revision: 8, name: 'Extra', prompt: 'Close' };
+  assert.deepEqual(await (await send(JSON.stringify(create))).json(), { error: 'limit' });
+  const updated = await send(JSON.stringify({ action: 'update', profile: 'shot', revision: 8, id: items[0].id, prompt: 'Close' }));
+  assert.equal((await updated.json()).revision, 9);
+  items[50].profile = 'shot';
+  items[50].name = 'Extra';
+  await writeFile(path, JSON.stringify({ revision: 9, items }));
+  assert.equal((await app.request('/presets')).status, 500);
 });

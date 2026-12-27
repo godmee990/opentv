@@ -12,5 +12,8 @@ export type PresetChange = { revision: number; profile: DirectorProfile } & (
   | { action: 'update'; id: string; prompt: string }
   | { action: 'delete'; id: string }
 );
+export const presetLimit = 50;
 export const presetNameLimit = 60;
 export const presetNameKey = (name: string) => name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+export const validPresetName = (name: string) =>
+  name.length <= presetNameLimit && !/[\p{Cc}\p{Cf}]/u.test(name) && !!presetNameKey(name);

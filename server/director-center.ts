@@ -5,11 +5,11 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import * as z from 'zod';
 import { shotSystem } from '../shared/lora.ts';
-import { directorLimit, directorProfiles, presetNameKey, presetNameLimit, type PresetLibrary, type DirectorPrompts, type DirectorSettings } from '../shared/director-center.ts';
+import { directorLimit, directorProfiles, presetLimit, presetNameKey, validPresetName, type PresetLibrary, type DirectorPrompts, type DirectorSettings } from '../shared/director-center.ts';
 
 const direction = 'Direct a compact storyboard. Default to Chinese unless requested otherwise.';
 const defaults: DirectorPrompts = { shot: shotSystem, general: direction, sensitive: direction };
-const text = z.string().trim().min(1).max(directorLimit).refine(value => !value.includes('\0'));
+const text = z.string().max(directorLimit).trim().min(1).refine(value => !value.includes('\0'));
 const schema = z.strictObject({
   revision: z.number().int().nonnegative(),
   prompts: z.strictObject({ shot: text, general: text, sensitive: text }),
@@ -31,8 +31,8 @@ function persist(root: string, filename: string, saved: unknown) {
 const presetsFile = '.director-presets.json';
 const profile = z.enum(directorProfiles);
 const id = z.uuid();
-const name = z.string().trim().min(1).max(presetNameLimit).refine(value => !/\p{Cc}/u.test(value) && !!presetNameKey(value));
-const prompt = z.string().max(directorLimit).pipe(text);
+const name = z.string().refine(validPresetName).transform(value => value.trim());
+const prompt = text;
 const revision = schema.shape.revision;
 const change = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('create'), revision, profile, name, prompt }),
@@ -41,8 +41,9 @@ const change = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('delete'), revision, profile, id }),
 ]);
 const library = z.strictObject({
-  revision, items: z.array(z.strictObject({ profile, id, name, prompt })),
+  revision, items: z.array(z.strictObject({ profile, id, name, prompt })).max(presetLimit * directorProfiles.length),
 }).refine(({ items }) => new Set(items.map(item => item.id)).size === items.length &&
+  directorProfiles.every(key => items.filter(item => item.profile === key).length <= presetLimit) &&
   new Set(items.map(item => item.profile + ':' + presetNameKey(item.name))).size === items.length);
 
 function readLibrary(root: string): PresetLibrary {
@@ -74,7 +75,7 @@ export function directorSystem(root: string, route: 'general' | 'sensitive', gui
 }
 
 export function directorRoutes(root: string) {
-  const app = new Hono();
+  const app = new Hono<{ Variables: { body: unknown } }>();
   app.use('*', async (c, next) => {
     c.header('Cache-Control', 'no-store');
     await next();
@@ -82,23 +83,24 @@ export function directorRoutes(root: string) {
   app.onError((_error, c) => c.json({ error: 'storage' }, 500));
   app.get('/', c => c.json(directorSettings(root)));
   app.get('/presets', c => c.json(readLibrary(root)));
-  app.post('*', bodyLimit({ maxSize: 160 * 1024 }), async (c, next) => {
+  app.post('*', bodyLimit({ maxSize: 160 * 1024, onError: c => c.json({ error: 'invalid' }, 413) }), async (c, next) => {
     if (c.req.header('Content-Type')?.split(';')[0] !== 'application/json') return c.json({ error: 'invalid' }, 415);
     try {
-      await c.req.json();
+      c.set('body', await c.req.json());
     } catch {
       return c.json({ error: 'invalid' }, 400);
     }
     await next();
   });
-  app.post('/presets', async c => {
-    const parsed = change.safeParse(await c.req.json());
+  app.post('/presets', c => {
+    const parsed = change.safeParse(c.get('body'));
     if (!parsed.success) return c.json({ error: 'invalid' }, 400);
     const edit = parsed.data;
     const current = readLibrary(root);
     if (current.revision !== edit.revision) return c.json({ error: 'conflict' }, 409);
     const { items } = current;
     if (edit.action === 'create') {
+      if (items.filter(item => item.profile === edit.profile).length >= presetLimit) return c.json({ error: 'limit' }, 400);
       items.push({ id: randomUUID(), profile: edit.profile, name: edit.name, prompt: edit.prompt });
     } else {
       const index = items.findIndex(item => item.profile === edit.profile && item.id === edit.id);
@@ -112,8 +114,8 @@ export function directorRoutes(root: string) {
     persist(root, presetsFile, next.data);
     return c.json(next.data);
   });
-  app.post('/', async c => {
-    const body = schema.safeParse(await c.req.json());
+  app.post('/', c => {
+    const body = schema.safeParse(c.get('body'));
     if (!body.success) return c.json({ error: 'invalid' }, 400);
     const { revision, prompts } = body.data;
     if (revision !== directorSettings(root).revision) return c.json({ error: 'conflict' }, 409);

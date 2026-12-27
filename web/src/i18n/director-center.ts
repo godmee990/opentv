@@ -1,4 +1,5 @@
 const zh = {
+  invalidName: '名称限 60 个字符，不能留空或含控制符、格式字符。', limit: '此标签已存满 50 个预设，可更新或删除已有预设。',
   preset: '导演预设', style: '影视风格', action: '动作库', mine: '我的预设', stock: '内置预设',
   motion: '移动与进出', acting: '表情与反应', pair: '双人互动', blocking: '调度与连续性',
   all: '全部分类', search: '搜索动作、标签或镜头词', none: '没有匹配的动作。请切换分类或搜索词。',
@@ -37,6 +38,7 @@ const zh = {
   ],
 };
 const en: typeof zh = {
+  invalidName: 'Use 1–60 visible characters without control or formatting codes.', limit: 'This tab has 50 presets. Update or delete an existing preset.',
   preset: 'Presets', style: 'Styles', action: 'Actions', mine: 'My presets', stock: 'Built-in presets',
   motion: 'Movement and entrances', acting: 'Expression and reaction', pair: 'Two people', blocking: 'Blocking and continuity',
   all: 'All categories', search: 'Search actions, tags or camera terms', none: 'No actions found. Try another category or term.',

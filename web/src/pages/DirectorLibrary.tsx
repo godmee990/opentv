@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Button } from 'open-design-ui/button';
-import { directorLimit, presetNameKey, presetNameLimit, type DirectorProfile, type PresetChange, type PresetLibrary } from '@shared/director-center';
+import { directorLimit, presetLimit, presetNameKey, validPresetName, type DirectorProfile, type PresetChange, type PresetLibrary } from '@shared/director-center';
 import { directorPresets } from '../api/director-center';
 import { ApiError } from '../api/job-poll';
 import { directorCopy } from '../i18n/director-center';
@@ -55,7 +55,8 @@ export function DirectorLibrary({ profile, draft, builtin, busy, apply }: Props)
   const preview = custom?.prompt ?? (full ? builtin + '\n' + stock.note : stock?.note);
   const next = full || !draft ? preview : draft + (draft.endsWith('\n') ? '' : '\n') + preview;
   const warning = !full && preview && draft.includes(preview) ? t.included : next?.length > directorLimit ? t.overflow : '';
-  const key = presetNameKey(name);
+  const atLimit = personal.length >= presetLimit;
+  const key = validPresetName(name) ? presetNameKey(name) : '';
   const duplicate = !!key && (personal.some(item =>
     (form !== 'rename' || item.id !== selection) && presetNameKey(item.name) === key) ||
     directorCatalog[locale].some(item => item.category === 'preset' && presetNameKey(item.label) === key));
@@ -115,21 +116,23 @@ export function DirectorLibrary({ profile, draft, builtin, busy, apply }: Props)
         setStatus('loading');
         refresh(v => v + 1);
       }}>{t.retry}</Button></div>}
+      {atLimit && <small role="status">{t.limit}</small>}
       {library && (form ? <form className="dc-row" onSubmit={event => {
         event.preventDefault();
         if (locked || duplicate || !key) return;
         const revision = library.revision;
-        if (form === 'create' && valid) void save({ action: 'create', revision, profile, name, prompt: draft });
+        if (form === 'create' && valid && !atLimit) void save({ action: 'create', revision, profile, name, prompt: draft });
         if (form === 'rename' && custom) void save({ action: 'rename', revision, profile, name, id: custom.id });
       }}>
-        <input autoFocus aria-label={t.name} placeholder={t.name} value={name} maxLength={presetNameLimit}
+        <input autoFocus aria-label={t.name} placeholder={t.name} value={name}
           disabled={locked} onChange={e => setName(e.target.value)} />
+        {name && !key && <small role="alert">{t.invalidName}</small>}
         {duplicate && <small role="alert">{t.duplicate}</small>}
         <Button variant="plain" type="submit" disabled={locked || duplicate || !key ||
-          (form === 'create' ? !valid : !custom || custom.name === name.trim())}>{t[form]}</Button>
+          (form === 'create' ? !valid || atLimit : !custom || custom.name === name.trim())}>{t[form]}</Button>
         <Button variant="plain" type="button" disabled={status === 'saving'} onClick={() => setForm(undefined)}>{t.close}</Button>
       </form> : <div className="dc-row">
-        <Button variant="plain" data-testid="preset-create" disabled={locked || !valid}
+        <Button variant="plain" data-testid="preset-create" disabled={locked || !valid || atLimit}
           onClick={() => { setName(''); setForm('create'); }}>{t.snapshot}</Button>
         {custom && <>
           <Button variant="plain" data-testid="preset-rename" disabled={locked}
