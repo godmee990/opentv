@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
-import { sectionKeys, sectionLimit, validNote, type H3Settings, type H3Treatment, type SectionNotes } from '@shared/h3-sections';
+import { sectionKeys, validNote, type H3Settings, type H3Treatment, type SectionNotes } from '@shared/h3-sections';
 import { sensitiveFraming, storyboardDirections, storySegments } from '@shared/storyboard-plan';
 import { suggestionModel } from '@shared/lora';
 import { sensitiveWriter } from '@shared/treatment';
@@ -12,11 +12,11 @@ import { useAppStore } from '../store/useAppStore';
 
 const useCopy = () => useAppStore(state => directorCopy[state.locale]);
 
-function Treatment({ value, select }: { value: H3Treatment; select: (choice: H3Treatment) => void }) {
+function Treatment({ value, select, dirty }: { dirty?: (id: H3Treatment) => boolean; value: H3Treatment; select: (choice: H3Treatment) => void }) {
   const t = useCopy();
   return <div className="dc-row">{(['normal', 'sensitive'] as const).map(id =>
     <Button key={id} variant="plain" aria-pressed={id === value} data-testid={'treatment-' + id}
-      onClick={() => select(id)}>{t[id]}</Button>)}</div>;
+      onClick={() => select(id)}>{t[id]}{dirty?.(id) && ' · ' + t.changed}</Button>)}</div>;
 }
 
 function Preview({ treatment, notes, result }: { treatment: H3Treatment; notes: SectionNotes; result?: BenchResult['result'] }) {
@@ -78,7 +78,8 @@ export function H3Editor({ active }: { active: boolean }) {
   }
   return <>
     <div className="dc-row">
-      <Treatment value={choice} select={select} />
+      <Treatment value={choice} select={select}
+        dirty={id => JSON.stringify(saved?.profiles[id]) !== JSON.stringify(draft?.profiles[id])} />
       <span role={blocked || status === 'failed' ? 'alert' : 'status'}>{t[status === 'changed' && !dirty ? 'saved' : status]}</span>
       {blocked && <Button variant="plain" onClick={() => {
         if (dirty && !window.confirm(t.confirm)) return;
@@ -93,7 +94,7 @@ export function H3Editor({ active }: { active: boolean }) {
         {sectionKeys.map((key, i) => <div key={key}>
           <div className="dc-row"><label htmlFor={key}>{i + 1} · {t.sections[i]}</label>
             <Button variant="plain" disabled={busy || !notes[key]} onClick={() => change(key, '')}>{t.reset}</Button></div>
-          <input id={key} value={notes[key] ?? ''} placeholder={key} disabled={busy} maxLength={sectionLimit}
+          <input id={key} value={notes[key] ?? ''} placeholder={t.examples[i]} disabled={busy} aria-invalid={!!notes[key] && !validNote(notes[key])}
             onChange={e => change(key, e.target.value)} />
         </div>)}
         {!valid && <p role="alert">{t.noteError}</p>}
@@ -103,7 +104,7 @@ export function H3Editor({ active }: { active: boolean }) {
   </>;
 }
 
-export function DirectorBench() {
+export function DirectorBench({ active }: { active: boolean }) {
   const t = useCopy();
   const [input, setInput] = useState<BenchInput>({ writer: 'director', treatment: 'normal', story: t.sample, model: suggestionModel });
   const [result, setResult] = useState<BenchResult>();
@@ -124,7 +125,7 @@ export function DirectorBench() {
     setError('');
     setResult(undefined);
     try {
-      const data = await directorBench(input, generate, controller.signal);
+      const data = await directorBench(generate ? { ...input, signature: result?.signature } : input, generate, controller.signal);
       if (!controller.signal.aborted) setResult(data);
     } catch (reason) {
       const code = reason instanceof Error ? reason.message : '';
@@ -134,6 +135,8 @@ export function DirectorBench() {
       setBusy(false);
     }
   }
+  if (!active) return null;
+  const invalid = !input.story.trim() || input.story.length > 6000;
   return <div className="dc-workspace">
     <div className="dc-card dc-output">
       <fieldset disabled={busy}>
@@ -145,11 +148,12 @@ export function DirectorBench() {
         <label>{t.model}<select value={input.model} onChange={e => change({ model: e.target.value })}>
           {[suggestionModel, sensitiveWriter.model].map(id => <option value={id} key={id}>OpenRouter · {id}</option>)}
         </select></label>
-        <label>{t.story}<textarea data-testid="bench-story" maxLength={6000} value={input.story} onChange={e => change({ story: e.target.value })} /></label>
+        <label>{t.story}<textarea data-testid="bench-story" value={input.story} onChange={e => change({ story: e.target.value })} /></label>
         <p>{t.fee}</p>
+        <span role="status">{input.story.length} / 6000 · {t.review}</span>
         <div className="dc-row">
-          <Button variant="plain" data-testid="bench-preview" disabled={!input.story.trim()} onClick={() => run(false)}>{t.previewMessages}</Button>
-          <Button className="dc-save" data-testid="bench-generate" disabled={!input.story.trim()} onClick={() => run(true)}>{busy ? t.working : t.generate}</Button>
+          <Button variant="plain" data-testid="bench-preview" disabled={invalid} onClick={() => run(false)}>{t.previewMessages}</Button>
+          <Button className="dc-save" data-testid="bench-generate" disabled={invalid || !result || !!result.result} onClick={() => run(true)}>{busy ? t.working : t.generate}</Button>
         </div>
       </fieldset>
       {error && <p role="alert">{error}</p>}

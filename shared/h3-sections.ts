@@ -8,8 +8,9 @@ export type H3Treatment = 'normal' | 'sensitive';
 export type H3Profiles = Record<H3Treatment, SectionNotes>;
 export type H3Settings = { revision: number; profiles: H3Profiles };
 export const sectionLimit = 1000;
+const header = new RegExp('(?:^|\\s)(?:' + sectionKeys.join('|') + ')(?:\\s*[:：]|\\s*$)', 'i');
 export const validNote = (value: string) => !!value.trim() && value.length <= sectionLimit &&
-  !/[<>\p{Cc}\p{Cf}]|@\[|\{\{|\}\}/u.test(value) && !sectionKeys.some(key => value.toLowerCase().includes(key));
+  !/[<>{}\p{Cc}\p{Cf}]|@\[|[\u2028\u2029]/u.test(value) && !header.test(value);
 
 export function effectiveNotes(notes: SectionNotes, silent: boolean): SectionNotes {
   const result: SectionNotes = {};

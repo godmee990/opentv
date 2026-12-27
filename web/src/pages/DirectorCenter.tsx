@@ -24,7 +24,7 @@ export default function DirectorCenter() {
     <PromptEditor profiles={directorProfiles} scripts={false} active={tab === 'director'} />
     <PromptEditor profiles={['general', 'sensitive'] as const} scripts active={tab === 'scripts'} />
     <H3Editor active={tab === 'h3'} />
-    {tab === 'bench' && <DirectorBench />}
+    <DirectorBench active={tab === 'bench'} />
   </section>;
 }
 

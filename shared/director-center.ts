@@ -27,6 +27,7 @@ export interface BenchInput {
   model: string;
 }
 export interface BenchResult {
+  signature: string;
   systemPrompt: string;
   prompt: string;
   model: string;

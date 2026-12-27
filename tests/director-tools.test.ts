@@ -28,13 +28,13 @@ async function fixture(t: TestContext) {
 test('local preview and the only paid call use the same selected model and production messages', async t => {
   const { post, keys } = await fixture(t);
   const model = suggestionModel;
-  const input = { story: 'A boat docks.', writer: 'script', treatment: 'sensitive', model };
+  const input = { signature: undefined as string | undefined, story: 'A boat docks.', writer: 'script', treatment: 'sensitive', model };
   const sent: { messages: unknown; model: string }[] = [];
   let content = JSON.stringify({ plotPreserved: true, shots: [{ scene: 'Boat', storyEvent: input.story, durationSec: 4 }] });
   let returned = model;
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     if (String(url).endsWith('/models')) return Response.json({ data: [{ id: model, name: 'Flash',
-      architecture: { input_modalities: ['text'], output_modalities: ['text'] } }] });
+      supported_parameters: ['response_format'], architecture: { input_modalities: ['text'], output_modalities: ['text'] } }] });
     sent.push(JSON.parse(String(init.body)));
     return Response.json({ model: returned, choices: [{ finish_reason: 'stop', message: { content } }] });
   });
@@ -45,6 +45,10 @@ test('local preview and the only paid call use the same selected model and produ
   assert.equal(keys(), 0);
   assert.equal(sent.length, 0);
   assert.equal((await post('/generate', { ...input, model: 'other' })).status, 400);
+  assert.deepEqual(await (await post('/generate', input)).json(), { error: 'stale' });
+  input.signature = preview.signature;
+  assert.deepEqual(await (await post('/generate', { ...input, story: 'New' })).json(), { error: 'stale' });
+  assert.equal(keys(), 0);
   const requests = await Promise.all([post('/generate', input), post('/generate', input)]);
   assert.deepEqual(requests.map(r => r.status).sort(), [200, 409]);
   const output = await requests.find(r => r.ok)!.json();
@@ -64,7 +68,8 @@ test('local preview and the only paid call use the same selected model and produ
 
 test('bench configuration errors and timeouts are private and never retried', async t => {
   const { root, post } = await fixture(t);
-  const body = { story: 'Dock', writer: 'director', treatment: 'normal', model: suggestionModel };
+  const request = { story: 'Dock', writer: 'director', treatment: 'normal', model: suggestionModel };
+  const body = { ...request, signature: (await (await post('/preview', request)).json()).signature };
   const missing = directorRoutes(root, { getAgentProviderApiKey: async () => { throw Error('private failure'); } });
   let attempts = 0;
   t.mock.method(globalThis, 'fetch', async () => {
@@ -80,9 +85,29 @@ test('bench configuration errors and timeouts are private and never retried', as
   assert.equal(attempts, 1);
 });
 
+test('catalog errors, unsupported JSON and edits during catalog lookup prevent dispatch', async t => {
+  const { post } = await fixture(t);
+  const input = { writer: 'director', treatment: 'normal', story: 'Lake', model: suggestionModel };
+  const { signature } = await (await post('/preview', input)).json();
+  let count = 0;
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    assert.ok(String(url).endsWith('/models'));
+    count++;
+    if (count === 1) throw Error('private');
+    if (count === 3) await post('/h3', { revision: 0, profiles: { normal: { summary: 'Day' }, sensitive: {} } });
+    return Response.json({ data: [{ id: suggestionModel, name: 'Flash', supported_parameters: count === 2 ? [] : ['response_format'],
+      architecture: { input_modalities: ['text'], output_modalities: ['text'] } }] });
+  });
+  for (const error of ['network', 'unsupported', 'stale']) {
+    assert.deepEqual(await (await post('/generate', { ...input, signature })).json(), { error });
+  }
+  assert.equal(count, 3);
+});
+
 const shot = { id: 'boat', index: 1, title: 'Dock', scene: 'Lake', visualPrompt: 'Mist', durationSec: 10 };
 test('stock H3 bytes, protected silence and validated overrides', async t => {
   const { post } = await fixture(t);
+  assert.equal((await post('/h3', { revision: 0, profiles: { normal: { summary: 'Keep summary tight' }, sensitive: {} } })).status, 200);
   const segment = storySegments([shot]).segments[0];
   const stock = [
     'subject_definitions\nUse the subjects described in the shots.',
@@ -95,7 +120,7 @@ test('stock H3 bytes, protected silence and validated overrides', async t => {
   assert.equal(storyboardDirections(segment, [], true), stock);
   assert.equal(storyboardDirections(segment, [], true, '', { overall_soundscape: 'Wind', non_diegetic_music: 'Jazz' }), stock);
   for (const normal of [{ fake: 'field' }, { summary: '' }, { summary: '<Video 2>' }, { summary: '{{duration}}' },
-    { summary: 'x\nsummary' }, { summary: 'x'.repeat(1001) }]) {
+    { summary: 'summary: Fake' }, { summary: '{token}' }, { summary: 'x\nsummary' }, { summary: 'x'.repeat(1001) }]) {
     assert.equal((await post('/h3', { revision: 0, profiles: { normal, sensitive: {} } })).status, 400);
   }
 });

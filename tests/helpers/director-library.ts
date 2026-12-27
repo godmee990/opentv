@@ -191,6 +191,7 @@ export async function checkDirectorTools(page: Page, click: (name: string) => Pr
   await capture('h3');
   await click('center-bench');
   await click('bench-script');
+  assert.ok(await page.$eval('[data-testid=bench-generate]', el => el.matches(':disabled')));
   await click('bench-preview');
   await page.waitForSelector('[data-testid=bench-system]');
   const system = await page.$eval('[data-testid=bench-system]', el => el.textContent);
@@ -201,6 +202,9 @@ export async function checkDirectorTools(page: Page, click: (name: string) => Pr
   await page.waitForSelector('[data-testid=bench-result]');
   assert.deepEqual(calls.pop(), [{ role: 'system', content: system }, { role: 'user', content: user }]);
   assert.match(await page.$eval('.dc-output pre[data-testid=h3-assembled]', el => el.textContent), /Soft reflections/);
+  await click('center-h3');
+  await click('center-bench');
+  await page.waitForSelector('[data-testid=bench-result]');
   await capture('bench');
   await page.setViewport({ width: 750, height: 860 });
   assert.ok(await page.$eval('.dc-page', el => el.scrollWidth <= el.clientWidth + 1));

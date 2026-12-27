@@ -33,7 +33,7 @@ export async function directorH3(settings?: H3Settings, signal?: AbortSignal): P
   return response.json();
 }
 
-export async function directorBench(input: BenchInput, generate: boolean, signal: AbortSignal): Promise<BenchResult> {
+export async function directorBench(input: BenchInput & { signature?: string }, generate: boolean, signal: AbortSignal): Promise<BenchResult> {
   const response = await apiFetch(generate ? '/director-center/generate' : '/director-center/preview', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input), signal,
   });

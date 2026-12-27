@@ -707,7 +707,7 @@ test('homepage director center persists settings and quick tests display the exa
   t.mock.method(server.providers, 'getAgentProviderApiKey', async () => 'fixture');
   t.mock.method(globalThis, 'fetch', async (target: string, init: RequestInit) => {
     if (String(target).endsWith('/models')) return Response.json({ data: [{ id: model, name: 'Flash',
-      supported_parameters: ['max_tokens'], architecture: { input_modalities: ['text'], output_modalities: ['text'] } }] });
+      supported_parameters: ['max_tokens', 'response_format'], architecture: { input_modalities: ['text'], output_modalities: ['text'] } }] });
     assert.equal(String(target), 'https://openrouter.ai/api/v1/chat/completions');
     const body = JSON.parse(String(init.body));
     calls.push(body.messages);
