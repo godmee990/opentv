@@ -4,6 +4,7 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ExecutionReceipt, renderReceiptKey } from '../server/workflows/execution-guard.ts';
+import { reviewRun } from '../server/workflows/run-review.ts';
 import { flReview } from '../server/providers/fl-lora.ts';
 import { createServer } from './fixtures/server.ts';
 import { manageOpenDesignFixture } from './opendesign-fixture.ts';
@@ -39,6 +40,19 @@ test('reviewed FL2VA applies ordered weights to text and frames and rejects chan
   const stack = catalog(root, 'test/disk').files.map((file, i) => ({ ...slotFor(file), strength: i ? -0.25 : 0.75 }));
   const { model: descriptor, provider } = await server.providers.resolveModel(model, 'video', providerId);
   const seed = 42;
+  const { project, canvas } = await server.store.createProject({ name: 'Lake' });
+  const ids = [project.id, canvas.id] as const;
+  await server.store.addNode(...ids, { type: 'script', id: 'board', data: {
+    scriptShots: [{ id: 'shot', index: 1, title: 'Lake', durationSec: 3, scene: 'Mist', visualPrompt: 'Sky' }],
+  } });
+  await server.store.addNode(...ids, { type: 'video', id: 'clip', data: {
+    providerId, model, mode: 'text-to-video', videoTreatment: 'normal', prompt: 'Lake', loras: stack, seed,
+  } });
+  await server.store.connectNodes(...ids, { source: 'board', target: 'clip' });
+  const current = await server.store.getCanvas(...ids);
+  const review = await reviewRun(server.store, ...ids, { nodeIds: ['clip'] }, current.revision!, [descriptor], () => true, server.providers);
+  assert.match(review.rows[0].h3!.prompt, /Mist/);
+  assert.equal(review.rows[0].h3!.pending, false);
   const prompt = 'Lake';
   const lora = { stack, prompt, seed };
   for (const changed of [{ baseUrl: 'https://other-8188.proxy.runpod.net' }, { notes: 'engine=freevideo' }, { enabled: false }]) {

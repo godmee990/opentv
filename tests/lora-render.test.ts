@@ -49,7 +49,7 @@ test('multipart binds digest, strength and arm while keeping the same prompt and
   assert.throws(() => activeStack([{ ...slot, strength: Infinity }]));
 });
 
-test('A/B saves an unfinished pair, retries B only and selects a result without a writer call', async t => {
+for (const storyboard of [false, true]) test('storyboard=' + storyboard + ' A/B saves an unfinished pair, retries B only and selects a result without a writer call', async t => {
   const root = await mkdtemp(join(tmpdir(), 'lora-pair-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const store = new ProjectStore(root);
@@ -61,12 +61,23 @@ test('A/B saves an unfinished pair, retries B only and selects a result without 
     model: 'local/minimax-h3-ref2va', providerId: 'local-minimax-h3', mode: 'reference-to-video', videoTreatment: 'normal',
     inputAssets: [{ ...image, role: 'reference' }], outputAssets: [prior], prompt: 'Blue', loras: [slot], seed, durationSec: 3,
   } });
+  if (storyboard) {
+    await writeFile(join(root, '.director-h3.json'), JSON.stringify({ revision: 1, profiles: { normal: { summary: 'Sunrise' }, sensitive: {} } }));
+    await store.addNode(project.id, canvas.id, { type: 'script', id: 'board', data: {
+      scriptShots: [{ id: 'shot', index: 1, title: 'Lake', durationSec: 3, scene: 'Mist', visualPrompt: 'Sky' }],
+    } });
+    await store.connectNodes(project.id, canvas.id, { source: 'board', target: 'video' });
+  }
   const calls: LoraRender[] = [];
   const unexpected = async (): Promise<never> => { throw Error('Unexpected generation'); };
   const executor = new WorkflowExecutor(store, { generateImage: unexpected, generateText: unexpected, decideWriting: unexpected,
     generateAudio: unexpected, async generateVideo(input) {
       assert.equal(input.seed, seed);
-      assert.equal(input.prompt, prompt);
+      if (storyboard) {
+        assert.match(input.prompt, /Sunrise/);
+        assert.match(input.prompt, /Cloud/);
+        assert.equal(input.prompt, input.lora?.prompt);
+      } else assert.equal(input.prompt, prompt);
       assert.equal(input.durationSec, 3);
       calls.push(input.lora!);
       if (calls.length === 2) throw Error('test interruption');
@@ -82,6 +93,7 @@ test('A/B saves an unfinished pair, retries B only and selects a result without 
   assert.equal(node.data.outputAssets?.[0].id, prior.id);
   const takes = node.data.takeHistory!;
   assert.equal(takes.length, 2);
+  if (storyboard) assert.deepEqual(takes.map(take => take.prompt), [calls[0].prompt, calls[2].prompt]);
   assert.equal(takes[0].lora?.comparison?.id, takes[1].lora?.comparison?.id);
   const a = await store.resolveAssetAbsolutePath(project.id, takes[0].outputAssets![0].relativePath);
   await writeFile(a, 'changed');

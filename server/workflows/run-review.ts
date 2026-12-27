@@ -231,6 +231,11 @@ export async function reviewRun(store: ProjectStore, projectId: string, canvasId
       }
       const { flReview } = await import('../providers/fl-lora.ts');
       rows[i].references = await flReview(providers.configPath, model, provider, node.data, store.projectsRoot);
+      if (plan?.local) {
+        const { WorkflowExecutor } = await import('./executor.ts');
+        const { createWorkflowProviderAdapter } = await import('../providers/store.ts');
+        rows[i].h3 = await new WorkflowExecutor(store, createWorkflowProviderAdapter(providers)).previewH3(project, local, node, planned, canAccessProject);
+      }
     } else if (reference && rows[i].state !== 'reuse' && !rows[i].aspectRatios) {
       const local = await localizeTemplateInputs(store, project, canvas, node, planned, canAccessProject);
       const refs = collectConsumedNodeMediaRefs(local, node, { entities: project.entities, plannedUpstreamNodeIds: planned });

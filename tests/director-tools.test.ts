@@ -158,6 +158,10 @@ test('automatic H3 uses one decision and the same custom profile on both sides o
     await writeFile(opts.outputPath, 'assembled');
     return { outputPath: opts.outputPath, durationSec: 20, width: 480, height: 854, hasAudio: false, sizeBytes: 9 };
   });
+  const resolved = { ...plan.video, data: { ...plan.video.data, videoTreatment: 'sensitive' as const } };
+  const preview = await executor.previewH3(project, live, resolved, new Set(), () => true);
+  assert.equal(preview.pending, false);
+  assert.equal(preview.prompt, storyboardPreview(plan, true, profiles.sensitive));
   await assert.rejects(executor.runNode(...ids, 'v', { storyboardSettings: new Map([['v', 'obsolete']]) }), /settings changed/);
   assert.equal(requests.length, 0);
   const { node } = await executor.runNode(...ids, 'v');

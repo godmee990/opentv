@@ -1862,7 +1862,7 @@ export class WorkflowExecutor {
       { ...node, data: { ...node.data, videoTreatment: treatment } }, canvas.nodes, upstream.referenceImagePaths.length);
     const alternative = treatment === 'auto' && submission.story ? submission.story.render('sensitive', stack).join('\n\n') : undefined;
     return { alternative, inputs: submission.inputs.map(({ aliases: _aliases, ...input }) => input), prompt, loras,
-      pending: treatment === 'auto' || !submission.inputs.length || (plan?.segments.length ?? 1) > 1 };
+      pending: treatment === 'auto' || (!submission.story && !submission.inputs.length) };
   }
 
   private async saveVideoOutputs(
@@ -2380,7 +2380,7 @@ export class WorkflowExecutor {
       const saveBatchTake = async (fields: Pick<NodeTake, 'costUsd' | 'outputAssets' | 'aspectRatio' | 'durationSec' | 'mode' | 'outputMetadataSource'>) => {
         const take: NodeTake = videoOrder ? { ...videoOrder.take, ...fields } : {
           id: `take-${randomUUID().slice(0, 6)}`, createdAt: new Date().toISOString(),
-          modelId: usedModel, providerId: usedProviderId, prompt: combinedPrompt,
+          modelId: usedModel, providerId: usedProviderId, prompt: storyboardPrompts?.[0] ?? combinedPrompt,
           ...(lora && { lora, durationMs: loraElapsed }),
           ...(resolvedTakeResolution !== undefined ? { resolution: resolvedTakeResolution } : {}),
           ...fields,
