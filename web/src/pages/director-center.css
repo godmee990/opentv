@@ -1,5 +1,7 @@
 .dc-page {
-  max-width: 920px;
+  width: 100%;
+  max-width: 1180px;
+  container-type: inline-size;
   margin: var(--od-space-24) auto;
   color: var(--otv-text-1);
   font-size: var(--od-text-body);
@@ -19,7 +21,7 @@
   font: inherit;
   cursor: pointer;
 }
-.dc-page button:hover:enabled { background: var(--otv-surface-3); }
+.dc-page button:hover:enabled:not([aria-pressed=true]):not(.dc-save) { background: var(--otv-surface-3); }
 .dc-page button:disabled { opacity: .5; cursor: default; }
 .dc-page button[aria-pressed=true], .dc-page .dc-save:enabled { color: var(--otv-text-inverse); background: var(--otv-text-1); }
 .dc-dot { display: inline-block; margin-left: var(--od-space-8); width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
@@ -49,3 +51,47 @@
 .dc-note { display: grid; grid-template-columns: minmax(100px, auto) 1fr; gap: var(--od-space-12); align-items: center; margin-top: var(--od-space-8); }
 .dc-actions { padding-top: var(--od-space-16); border-top: 1px solid var(--otv-border); }
 .dc-save { margin-left: auto; }
+
+.dc-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(320px, 1fr);
+  align-items: start;
+  gap: var(--od-space-16);
+}
+.dc-workspace > * { min-width: 0; }
+.dc-library {
+  display: flex;
+  flex-direction: column;
+  gap: var(--od-space-12);
+  overflow-wrap: anywhere;
+}
+.dc-library input, .dc-library select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: var(--od-space-8);
+  color: inherit;
+  background: var(--otv-surface-2);
+  border: 1px solid var(--otv-border);
+  border-radius: var(--od-radius-lg);
+  font: inherit;
+}
+.dc-library button { padding: var(--od-space-8); }
+.dc-library > .dc-row button { flex: 1; }
+.dc-preview {
+  background: var(--otv-surface-2);
+  padding: var(--od-space-12);
+  border-radius: var(--od-radius-lg);
+}
+.dc-preview div {
+  margin-top: var(--od-space-8);
+  white-space: pre-wrap;
+  max-height: 12em;
+  overflow: auto;
+}
+.dc-library-actions { border-top: 1px solid var(--otv-border); padding-top: var(--od-space-12); }
+.dc-library-actions > small { display: block; margin-top: var(--od-space-8); }
+@container (max-width: 780px) {
+  .dc-workspace { grid-template-columns: minmax(0, 1fr); }
+  .dc-note { grid-template-columns: minmax(0, 1fr); }
+}

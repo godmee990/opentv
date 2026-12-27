@@ -1,3 +1,4 @@
+import { checkDirectorConflict, composeDirectorShot } from './helpers/director-library.ts';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mockPod, workflow } from './fixtures/fl-lora.ts';
@@ -728,11 +729,15 @@ test('homepage director center persists settings and quick tests display the exa
   const original = await read();
   assert.match(original, /Act as a cinematographer/);
   if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, 'director.png') });
-  await page.focus('#director-input');
-  await page.keyboard.down('Control');
-  await page.keyboard.press('a');
-  await page.keyboard.up('Control');
-  await page.keyboard.type('Use a wide shot.');
+  const composed = await composeDirectorShot(page, original, click);
+  assert.equal(calls.length, 0);
+  await page.evaluate(async () => {
+    const response = await fetch('/api/loras/draft/suggest', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: 'Lake' }),
+    });
+    if (!response.ok) throw new Error(String(response.status));
+  });
+  assert.deepEqual(calls.pop(), [{ role: 'system', content: original }, { role: 'user', content: 'Lake' }]);
   await click('profile-sensitive');
   await page.click('.dc-notes summary');
   await page.click('.dc-note button');
@@ -742,11 +747,11 @@ test('homepage director center persists settings and quick tests display the exa
   await click('profile-general');
   assert.ok(!(await read()).includes('\n'));
   await click('profile-shot');
-  assert.equal(await read(), 'Use a wide shot.');
+  assert.equal(await read(), composed);
   await save();
   await page.reload({ waitUntil: 'networkidle2' });
   await page.waitForSelector('#director-input');
-  assert.equal(await read(), 'Use a wide shot.');
+  assert.equal(await read(), composed);
   await click('profile-sensitive');
   assert.equal(await read(), sensitive);
   assert.equal(calls.length, 0);
@@ -757,10 +762,10 @@ test('homepage director center persists settings and quick tests display the exa
   await page.waitForSelector('.lr-test fieldset:enabled');
   await click('suggest-shot');
   await page.waitForSelector('.lr-suggestion');
-  assert.deepEqual(calls, [[{ role: 'system', content: 'Use a wide shot.' }, { role: 'user', content: 'Lake' }]]);
+  assert.deepEqual(calls, [[{ role: 'system', content: composed }, { role: 'user', content: 'Lake' }]]);
   await page.click('.text-diagnostics summary');
   await page.waitForSelector('.text-diagnostics pre');
-  assert.match(await page.$eval('.text-diagnostics', el => el.textContent), /Use a wide shot/);
+  assert.ok(await page.$eval('.text-diagnostics', el => el.textContent.includes('Hold.')));
   await page.click('.lr-test header button');
   await click('nav-director-center');
   await page.waitForSelector('#director-input');
@@ -770,6 +775,15 @@ test('homepage director center persists settings and quick tests display the exa
   await page.reload({ waitUntil: 'networkidle2' });
   await page.waitForSelector('#director-input');
   assert.equal(await read(), original);
+  await page.goto(url + '/?lang=en-US', { waitUntil: 'networkidle2' });
+  await click('nav-director-center');
+  await click('library-style');
+  await page.evaluate(() => document.documentElement.dataset.theme = 'light');
+  assert.equal(await page.$eval('[data-testid=library-apply]', el => el.textContent.trim()), 'Append to draft');
+  if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, 'styles-en.png') });
   await page.setViewport({ width: 390, height: 840 });
+  await click('library-action');
+  if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, 'narrow.png') });
   assert.ok(await page.$eval('.dc-page', el => el.scrollWidth <= el.clientWidth + 1));
+  await checkDirectorConflict(page, click);
 });

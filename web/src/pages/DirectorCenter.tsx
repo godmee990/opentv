@@ -6,6 +6,7 @@ import { loadDirectorSettings, saveDirectorSettings } from '../api/director-cent
 import { directorCopy } from '../i18n/director-center';
 import { useI18n } from '../store/useI18n';
 import { useAppStore } from '../store/useAppStore';
+import { DirectorLibrary } from './DirectorLibrary';
 import './director-center.css';
 
 export default function DirectorCenter() {
@@ -15,6 +16,7 @@ export default function DirectorCenter() {
   const [saved, setSaved] = useState<DirectorSettings>();
   const [draft, setDraft] = useState<DirectorPrompts>();
   const [status, setStatus] = useState<'loading' | 'load' | 'ready' | 'saving' | 'saved' | 'failed' | 'conflict'>('loading');
+  const [history, setHistory] = useState<Partial<Record<DirectorProfile, { before: string; after: string }[]>>>({});
   const [version, reload] = useState(0);
 
   useEffect(() => {
@@ -23,6 +25,7 @@ export default function DirectorCenter() {
       if (controller.signal.aborted) return;
       setSaved(result);
       setDraft(result.prompts);
+      setHistory({});
       setStatus('ready');
     }).catch(() => {
       if (!controller.signal.aborted) setStatus('load');
@@ -38,6 +41,13 @@ export default function DirectorCenter() {
     if (!draft || busy) return;
     setDraft({ ...draft, [key]: value });
     if (status !== 'conflict' && status !== 'load') setStatus('ready');
+  };
+  const steps = history[key] ?? [];
+  const previous = steps.at(-1);
+  const apply = (after: string) => {
+    if (!draft || busy) return;
+    setHistory({ ...history, [key]: [...steps, { before: draft[key], after }] });
+    change(after);
   };
   const save = async () => {
     if (!saved || !draft || !valid || busy) return;
@@ -69,36 +79,46 @@ export default function DirectorCenter() {
         reload(v => v + 1);
       }}>{t.reload}</Button>
     </div>}
-    {saved && draft && <div className="dc-card">
-      <div className="dc-row">
-        <label htmlFor="director-input">{key === 'shot' ? t.edit : t.direction}</label>
-        <span className="dc-state">{changed(key) ? t.changed : saved.defaults[key] === draft[key] ? t.builtin : t.custom}</span>
+    {saved && draft && <div className="dc-workspace">
+      <div className="dc-card">
+        <div className="dc-row">
+          <label htmlFor="director-input">{key === 'shot' ? t.edit : t.direction}</label>
+          <span className="dc-state">{changed(key) ? t.changed : saved.defaults[key] === draft[key] ? t.builtin : t.custom}</span>
+        </div>
+        <p>{t.hints[key]}</p>
+        <textarea key={key} id="director-input" value={draft[key]} spellCheck={false} disabled={busy}
+          maxLength={directorLimit} onChange={e => change(e.target.value)} />
+        <div className="dc-info">
+          <small>{draft[key].trim() ? t.notes[key] : t.empty}</small>
+          <small>{draft[key].length} / {directorLimit}</small>
+        </div>
+        <details className="dc-notes">
+          <summary>{t.toolbox}</summary>
+          <p>{t.append}</p>
+          {t.examples.map(([name, note]) => <div className="dc-note" key={name}>
+            <Button variant="plain" disabled={busy || draft[key].includes(note) || draft[key].length + note.length + 1 > directorLimit}
+              onClick={() => apply([draft[key], note].filter(Boolean).join('\n'))}>{'+ ' + name}</Button>
+            <span>{note}</span>
+          </div>)}
+        </details>
+        <div className="dc-row dc-actions">
+          <Button variant="plain" disabled={busy || draft[key] === saved.defaults[key]} data-testid="director-reset"
+            onClick={() => { if (!changed(key) || window.confirm(t.discardConfirm)) apply(saved.defaults[key]); }}>{t.reset}</Button>
+          <Button variant="plain" disabled={busy || !changed(key)} onClick={() => {
+            if (window.confirm(t.discardConfirm)) apply(saved.prompts[key]);
+          }}>{t.cancel}</Button>
+          {previous && <Button variant="plain" data-testid="director-undo" disabled={busy} onClick={() => {
+            if (previous.after !== draft[key] && !window.confirm(t.undoConfirm)) return;
+            setHistory({ ...history, [key]: steps.slice(0, -1) });
+            change(previous.before);
+          }}>{t.undo}</Button>}
+          {status === 'saved' && <span role="status">{t.saved}</span>}
+          {status === 'failed' && <span role="alert">{t.failed}</span>}
+          <Button className="dc-save" data-testid="director-save" disabled={!dirty || !valid || blocked || busy}
+            onClick={save}>{status === 'saving' ? t.saving : t.save}</Button>
+        </div>
       </div>
-      <p>{t.hints[key]}</p>
-      <textarea key={key} id="director-input" value={draft[key]} spellCheck={false} disabled={busy}
-        maxLength={directorLimit} onChange={e => change(e.target.value)} />
-      <div className="dc-info">
-        <small>{draft[key].trim() ? t.notes[key] : t.empty}</small>
-        <small>{draft[key].length} / {directorLimit}</small>
-      </div>
-      <details className="dc-notes">
-        <summary>{t.toolbox}</summary>
-        <p>{t.append}</p>
-        {t.examples.map(([name, note]) => <div className="dc-note" key={name}>
-          <Button variant="plain" disabled={busy || draft[key].includes(note) || draft[key].length + note.length + 1 > directorLimit}
-            onClick={() => change([draft[key].trimEnd(), note].filter(Boolean).join('\n'))}>{'+ ' + name}</Button>
-          <span>{note}</span>
-        </div>)}
-      </details>
-      <div className="dc-row dc-actions">
-        <Button variant="plain" disabled={busy || draft[key] === saved.defaults[key]} data-testid="director-reset"
-          onClick={() => change(saved.defaults[key])}>{t.reset}</Button>
-        <Button variant="plain" disabled={busy || !changed(key)} onClick={() => change(saved.prompts[key])}>{t.cancel}</Button>
-        {status === 'saved' && <span role="status">{t.saved}</span>}
-        {status === 'failed' && <span role="alert">{t.failed}</span>}
-        <Button className="dc-save" data-testid="director-save" disabled={!dirty || !valid || blocked || busy}
-          onClick={save}>{status === 'saving' ? t.saving : t.save}</Button>
-      </div>
+      <DirectorLibrary key={key} profile={key} draft={draft[key]} builtin={saved.defaults[key]} busy={busy} apply={apply} />
     </div>}
   </section>;
 }

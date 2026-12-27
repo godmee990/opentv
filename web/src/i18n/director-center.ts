@@ -1,4 +1,16 @@
 const zh = {
+  preset: '导演预设', style: '影视风格', action: '动作库', mine: '我的预设', stock: '内置预设',
+  motion: '移动与进出', acting: '表情与反应', pair: '双人互动', blocking: '调度与连续性',
+  all: '全部分类', search: '搜索动作、标签或镜头词', none: '没有匹配的动作。请切换分类或搜索词。',
+  preview: '预览', replace: '替换当前草稿', add: '追加到草稿', undo: '撤销上一步', included: '草稿已包含此片段',
+  overflow: '追加后将超过 8000 字符，请先缩短草稿。', replaceConfirm: '替换当前标签的整段草稿？其他标签不受影响。',
+  discardConfirm: '放弃当前标签未保存的修改？', undoConfirm: '恢复上一步之前的草稿？之后手动输入的内容会丢失。',
+  snapshot: '将草稿另存为预设', name: '预设名称', create: '另存', close: '取消', rename: '重命名', remove: '删除',
+  update: '用草稿更新', updateConfirm: '用当前草稿覆盖此预设？', deleteConfirm: '删除此预设？当前指令和草稿会保留。',
+  duplicate: '当前标签已使用此名称。', libraryHint: '预设仅保存在当前标签。替换草稿后，点「保存全部修改」才会生效。',
+  libraryError: '无法读取或保存预设，请检查文件和目录权限。草稿已保留。', stale: '预设已在其他窗口修改，请刷新预设。草稿已保留。',
+  retry: '刷新预设', stored: '预设库已更新', noteHint: '仅按场景需要追加。单个镜头内完成，不增加人物、道具或剪辑。',
+
   intro: '在这里设置本机所有项目共用的创作指令。保存后从下一次请求生效。',
   titles: { shot: 'LoRA 分镜建议', general: 'AI 导演 · 正常', sensitive: 'AI 导演 · 敏感' },
   hints: {
@@ -25,6 +37,18 @@ const zh = {
   ],
 };
 const en: typeof zh = {
+  preset: 'Presets', style: 'Styles', action: 'Actions', mine: 'My presets', stock: 'Built-in presets',
+  motion: 'Movement and entrances', acting: 'Expression and reaction', pair: 'Two people', blocking: 'Blocking and continuity',
+  all: 'All categories', search: 'Search actions, tags or camera terms', none: 'No actions found. Try another category or term.',
+  preview: 'Preview', replace: 'Replace draft', add: 'Append to draft', undo: 'Undo last change', included: 'Already in this draft',
+  overflow: 'This note would exceed 8,000 characters. Shorten the draft first.', replaceConfirm: 'Replace the full draft in this tab?',
+  discardConfirm: 'Discard unsaved changes in this tab?', undoConfirm: 'Undo the last change and discard subsequent typing?',
+  snapshot: 'Save draft as preset', name: 'Preset name', create: 'Save as new', close: 'Cancel', rename: 'Rename', remove: 'Delete',
+  update: 'Update from draft', updateConfirm: 'Overwrite this preset with the current draft?', deleteConfirm: 'Delete this preset? Your draft and active instructions will stay unchanged.',
+  duplicate: 'This tab already has a preset with that name.', libraryHint: 'Presets belong to this tab. After replacing a draft, choose Save all changes to activate it.',
+  libraryError: 'Cannot read or save presets. Check file permissions. Your draft is safe.', stale: 'Presets changed in another window. Refresh presets to continue. Your draft is safe.',
+  retry: 'Refresh presets', stored: 'Preset library updated', noteHint: 'Use only when relevant. Keep one continuous shot with the existing subjects and props.',
+
   intro: 'These instructions apply to all local projects starting with the next request after you save.',
   titles: { shot: 'LoRA shot suggestion', general: 'Director · Normal', sensitive: 'Director · Sensitive' },
   hints: {
