@@ -4,19 +4,32 @@ import { join } from 'node:path';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import * as z from 'zod';
+import script from './script-writer.json' with { type: 'json' };
 import { shotSystem } from '../shared/lora.ts';
 import { directorLimit, directorProfiles, presetLimit, presetNameKey, validPresetName, type PresetLibrary, type DirectorPrompts, type DirectorSettings } from '../shared/director-center.ts';
 
 const direction = 'Direct a compact storyboard. Default to Chinese unless requested otherwise.';
 const defaults: DirectorPrompts = { shot: shotSystem, general: direction, sensitive: direction };
 const text = z.string().max(directorLimit).trim().min(1).refine(value => !value.includes('\0'));
-const schema = z.strictObject({
-  revision: z.number().int().nonnegative(),
-  prompts: z.strictObject({ shot: text, general: text, sensitive: text }),
-});
-const file = '.director-center.json';
+const revision = z.number().int().nonnegative();
 
-function persist(root: string, filename: string, saved: unknown) {
+const scriptDefaults = { general: script.system, sensitive: script.system };
+const file = '.director-center.json';
+const scriptFile = '.director-scripts.json';
+const schema = z.strictObject({ revision, prompts: z.strictObject({ shot: text, general: text, sensitive: text }) });
+const scriptSchema = z.strictObject({ revision, prompts: z.strictObject({ general: text, sensitive: text }) });
+
+export function readDirectorFile<T>(root: string, filename: string, shape: z.ZodType<T>, fallback: T): T {
+  if (!root) return fallback;
+  try {
+    return shape.parse(JSON.parse(readFileSync(join(root, filename), 'utf8')));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    return fallback;
+  }
+}
+
+export function persist(root: string, filename: string, saved: unknown) {
   mkdirSync(root, { recursive: true });
   const temp = join(root, filename + '.' + randomUUID());
   writeFileSync(temp, JSON.stringify(saved), { flag: 'wx', mode: 0o600 });
@@ -28,12 +41,11 @@ function persist(root: string, filename: string, saved: unknown) {
   }
 }
 
-const presetsFile = '.director-presets.json';
 const profile = z.enum(directorProfiles);
 const id = z.uuid();
 const name = z.string().refine(validPresetName).transform(value => value.trim());
 const prompt = text;
-const revision = schema.shape.revision;
+
 const change = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('create'), revision, profile, name, prompt }),
   z.strictObject({ action: z.literal('rename'), revision, profile, id, name }),
@@ -46,25 +58,22 @@ const library = z.strictObject({
   directorProfiles.every(key => items.filter(item => item.profile === key).length <= presetLimit) &&
   new Set(items.map(item => item.profile + ':' + presetNameKey(item.name))).size === items.length);
 
-function readLibrary(root: string): PresetLibrary {
-  try {
-    return library.parse(JSON.parse(readFileSync(join(root, presetsFile), 'utf8')));
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    return { revision: 0, items: [] };
-  }
+export function directorSettings(root: string): DirectorSettings {
+  return { ...readDirectorFile(root, file, schema, { revision: 0, prompts: defaults }), defaults };
 }
 
-export function directorSettings(root: string): DirectorSettings {
-  if (root) {
-    try {
-      const saved = schema.parse(JSON.parse(readFileSync(join(root, file), 'utf8')));
-      return { ...saved, defaults };
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    }
-  }
-  return { revision: 0, prompts: defaults, defaults };
+export function scriptSettings(root: string) {
+  return { ...readDirectorFile(root, scriptFile, scriptSchema, { revision: 0, prompts: scriptDefaults }), defaults: scriptDefaults };
+}
+
+export function writerMessages(root: string, director: boolean,
+  writing: { route: 'general' | 'sensitive'; guidance: string; prompt: string }, refNote = '') {
+  const sensitive = writing.route === 'sensitive';
+  return {
+    prompt: director ? writing.prompt + refNote : script.lead + writing.prompt + (sensitive ? '' : script.format),
+    systemPrompt: director ? directorSystem(root, writing.route, writing.guidance)
+      : scriptSettings(root).prompts[writing.route] + writing.guidance,
+  };
 }
 
 export function directorSystem(root: string, route: 'general' | 'sensitive', guidance: string) {
@@ -82,7 +91,7 @@ export function directorRoutes(root: string) {
   });
   app.onError((_error, c) => c.json({ error: 'storage' }, 500));
   app.get('/', c => c.json(directorSettings(root)));
-  app.get('/presets', c => c.json(readLibrary(root)));
+  app.get('/scripts', c => c.json(scriptSettings(root)));
   app.post('*', bodyLimit({ maxSize: 160 * 1024, onError: c => c.json({ error: 'invalid' }, 413) }), async (c, next) => {
     if (c.req.header('Content-Type')?.split(';')[0] !== 'application/json') return c.json({ error: 'invalid' }, 415);
     try {
@@ -92,27 +101,43 @@ export function directorRoutes(root: string) {
     }
     await next();
   });
-  app.post('/presets', c => {
-    const parsed = change.safeParse(c.get('body'));
-    if (!parsed.success) return c.json({ error: 'invalid' }, 400);
-    const edit = parsed.data;
-    const current = readLibrary(root);
-    if (current.revision !== edit.revision) return c.json({ error: 'conflict' }, 409);
-    const { items } = current;
-    if (edit.action === 'create') {
-      if (items.filter(item => item.profile === edit.profile).length >= presetLimit) return c.json({ error: 'limit' }, 400);
-      items.push({ id: randomUUID(), profile: edit.profile, name: edit.name, prompt: edit.prompt });
-    } else {
-      const index = items.findIndex(item => item.profile === edit.profile && item.id === edit.id);
-      if (index < 0) return c.json({ error: 'missing' }, 404);
-      if (edit.action === 'delete') items.splice(index, 1);
-      else if (edit.action === 'rename') items[index].name = edit.name;
-      else items[index].prompt = edit.prompt;
-    }
-    const next = library.safeParse({ revision: current.revision + 1, items });
-    if (!next.success) return c.json({ error: 'duplicate' }, 400);
-    persist(root, presetsFile, next.data);
-    return c.json(next.data);
+  for (const scripts of [false, true]) {
+    const path = scripts ? '/scripts/presets' : '/presets';
+    const presetsFile = scripts ? '.director-script-presets.json' : '.director-presets.json';
+    const readLibrary = (): PresetLibrary => readDirectorFile(root, presetsFile, library, { revision: 0, items: [] });
+    app.get(path, c => c.json(readLibrary()));
+    app.post(path, c => {
+      const parsed = change.safeParse(c.get('body'));
+      if (!parsed.success) return c.json({ error: 'invalid' }, 400);
+      const edit = parsed.data;
+      if (scripts && edit.profile === 'shot') return c.json({ error: 'invalid' }, 400);
+      const current = readLibrary();
+      if (current.revision !== edit.revision) return c.json({ error: 'conflict' }, 409);
+      const { items } = current;
+      if (edit.action === 'create') {
+        if (items.filter(item => item.profile === edit.profile).length >= presetLimit) return c.json({ error: 'limit' }, 400);
+        items.push({ id: randomUUID(), profile: edit.profile, name: edit.name, prompt: edit.prompt });
+      } else {
+        const index = items.findIndex(item => item.profile === edit.profile && item.id === edit.id);
+        if (index < 0) return c.json({ error: 'missing' }, 404);
+        if (edit.action === 'delete') items.splice(index, 1);
+        else if (edit.action === 'rename') items[index].name = edit.name;
+        else items[index].prompt = edit.prompt;
+      }
+      const next = library.safeParse({ revision: current.revision + 1, items });
+      if (!next.success) return c.json({ error: 'duplicate' }, 400);
+      persist(root, presetsFile, next.data);
+      return c.json(next.data);
+    });
+  }
+  app.post('/scripts', c => {
+    const body = scriptSchema.safeParse(c.get('body'));
+    if (!body.success) return c.json({ error: 'invalid' }, 400);
+    const { revision, prompts } = body.data;
+    if (revision !== scriptSettings(root).revision) return c.json({ error: 'conflict' }, 409);
+    const saved = { revision: revision + 1, prompts };
+    persist(root, scriptFile, saved);
+    return c.json({ ...saved, defaults: scriptDefaults });
   });
   app.post('/', c => {
     const body = schema.safeParse(c.get('body'));

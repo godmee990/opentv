@@ -8,6 +8,7 @@ import { directorCatalog } from '../i18n/director-library';
 import { useAppStore } from '../store/useAppStore';
 
 type Props = {
+  scripts: boolean;
   profile: DirectorProfile;
   draft: string;
   builtin: string;
@@ -17,7 +18,7 @@ type Props = {
 const modes = ['preset', 'style', 'action'] as const;
 const categories = ['all', 'motion', 'acting', 'pair', 'blocking'] as const;
 
-export function DirectorLibrary({ profile, draft, builtin, busy, apply }: Props) {
+export function DirectorLibrary({ scripts, profile, draft, builtin, busy, apply }: Props) {
   const locale = useAppStore(state => state.locale);
   const t = directorCopy[locale];
   const [mode, setMode] = useState<typeof modes[number]>('preset');
@@ -32,7 +33,7 @@ export function DirectorLibrary({ profile, draft, builtin, busy, apply }: Props)
 
   useEffect(() => {
     const controller = new AbortController();
-    directorPresets(undefined, controller.signal).then(result => {
+    directorPresets(scripts, undefined, controller.signal).then(result => {
       if (controller.signal.aborted) return;
       setLibrary(result);
       setStatus('ready');
@@ -40,7 +41,7 @@ export function DirectorLibrary({ profile, draft, builtin, busy, apply }: Props)
       if (!controller.signal.aborted) setStatus('libraryError');
     });
     return () => controller.abort();
-  }, [version]);
+  }, [version, scripts]);
 
   const personal = library?.items.filter(item => item.profile === profile) ?? [];
   const entries = directorCatalog[locale].filter(item => {
@@ -68,7 +69,7 @@ export function DirectorLibrary({ profile, draft, builtin, busy, apply }: Props)
     if (locked) return;
     setStatus('saving');
     try {
-      const result = await directorPresets(edit);
+      const result = await directorPresets(scripts, edit);
       setLibrary(result);
       select(edit.action === 'create' ? result.items.at(-1)!.id : edit.action === 'delete' ? '' : edit.id);
       setMode('preset');

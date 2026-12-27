@@ -87,6 +87,11 @@ test('script and director record the actual manual and automatic writer requests
     body: JSON.stringify({ revision: 0, prompts: { general: 'Direct wide.', sensitive: 'Direct close.', shot: 'Test shot.' } }),
   });
   assert.equal(settings.status, 200);
+  const scripts = await directorRoutes(store.projectsRoot).request('/scripts', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ revision: 0, prompts: { general: 'Script wide.', sensitive: 'Script close.' } }),
+  });
+  assert.equal(scripts.status, 200);
   const unexpected = async () => { throw Error('Unexpected generation'); };
   let systemPrompt: string | undefined;
   const providers: ProviderGatewayLike = {
@@ -137,6 +142,12 @@ test('script and director record the actual manual and automatic writer requests
     const record = JSON.parse(raw);
     assert.equal(record.systemPromptHash, createHash('sha256').update(systemPrompt!).digest('hex'));
     assert.equal(systemPrompt?.startsWith('Direct wide.'), type === 'director');
+    if (type === 'script') {
+      assert.match(systemPrompt!, /^Script wide\./);
+      await store.updateNode(...ids, type, { data: { scriptTreatment: 'auto' } });
+      await executor.runNode(...ids, type, { jobId: 'auto-script', autoCreateWorkflow: false });
+      assert.match(systemPrompt!, /^Script wide\./);
+    }
     assert.equal(record.nodeId, type);
     assert.equal(record.mode, type === 'script' ? 'manual' : 'auto');
     assert.equal(record.route, 'general');
@@ -148,6 +159,7 @@ test('script and director record the actual manual and automatic writer requests
     await executor.runNode(...ids, type, { jobId, autoCreateWorkflow: false });
     const sensitive = JSON.parse(await readFile(join(dir, 'storyboard-' + jobId + '.json'), 'utf8'));
     assert.equal(systemPrompt?.startsWith('Direct close.'), type === 'director');
+    if (type === 'script') assert.match(systemPrompt!, /^Script close\./);
     assert.equal(sensitive.requestedProvider, 'openrouter');
     assert.equal(sensitive.requestedModel, 'google/gemini-3-flash-preview');
     assert.equal(sensitive.cause, 'success');

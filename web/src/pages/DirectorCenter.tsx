@@ -12,16 +12,37 @@ import './director-center.css';
 export default function DirectorCenter() {
   const title = useI18n().lora.directorCenter;
   const t = useAppStore(state => directorCopy[state.locale]);
-  const [key, select] = useState<DirectorProfile>('shot');
-  const [saved, setSaved] = useState<DirectorSettings>();
-  const [draft, setDraft] = useState<DirectorPrompts>();
+  const [tab, setTab] = useState('director');
+  return <section className="dc-page" data-testid="director-center">
+    <h1 className="otv-page-title">{title}</h1>
+    <p>{t.intro}</p>
+    <div className="dc-tabs">
+      {(['director', 'scripts'] as const).map(id => <Button key={id} variant="plain" aria-pressed={tab === id}
+        data-testid={'center-' + id} onClick={() => setTab(id)}>{t[id]}</Button>)}
+    </div>
+    <PromptEditor profiles={directorProfiles} scripts={false} active={tab === 'director'} />
+    <PromptEditor profiles={['general', 'sensitive'] as const} scripts active={tab === 'scripts'} />
+  </section>;
+}
+
+function PromptEditor<K extends DirectorProfile>({ profiles, scripts, active }: {
+  profiles: readonly K[]; scripts: boolean; active: boolean;
+}) {
+  const copy = useAppStore(state => directorCopy[state.locale]);
+  const t = scripts ? {
+    ...copy, titles: { ...copy.titles, ...copy.scriptCopy.titles },
+    hints: { ...copy.hints, ...copy.scriptCopy.hints }, notes: { ...copy.notes, ...copy.scriptCopy.notes },
+  } : copy;
+  const [key, select] = useState<K>(profiles[0]);
+  const [saved, setSaved] = useState<DirectorSettings<K>>();
+  const [draft, setDraft] = useState<DirectorPrompts<K>>();
   const [status, setStatus] = useState<'loading' | 'load' | 'ready' | 'saving' | 'saved' | 'failed' | 'conflict'>('loading');
   const [history, setHistory] = useState<Partial<Record<DirectorProfile, { before: string; after: string }[]>>>({});
   const [version, reload] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
-    loadDirectorSettings(controller.signal).then(result => {
+    loadDirectorSettings<K>(controller.signal, scripts).then(result => {
       if (controller.signal.aborted) return;
       setSaved(result);
       setDraft(result.prompts);
@@ -31,12 +52,12 @@ export default function DirectorCenter() {
       if (!controller.signal.aborted) setStatus('load');
     });
     return () => controller.abort();
-  }, [version]);
+  }, [version, scripts]);
 
   const busy = status === 'saving' || status === 'loading';
-  const changed = (id: DirectorProfile) => draft?.[id] !== saved?.prompts[id];
-  const dirty = directorProfiles.some(changed);
-  const valid = directorProfiles.every(id => draft && validDirection(draft[id]));
+  const changed = (id: K) => draft?.[id] !== saved?.prompts[id];
+  const dirty = profiles.some(changed);
+  const valid = profiles.every(id => draft && validDirection(draft[id]));
   const change = (value: string) => {
     if (!draft || busy) return;
     setDraft({ ...draft, [key]: value });
@@ -53,7 +74,7 @@ export default function DirectorCenter() {
     if (!saved || !draft || !valid || busy) return;
     setStatus('saving');
     try {
-      const result = await saveDirectorSettings({ revision: saved.revision, prompts: draft });
+      const result = await saveDirectorSettings({ revision: saved.revision, prompts: draft }, scripts);
       setSaved(result);
       setDraft(result.prompts);
       setHistory({});
@@ -62,12 +83,11 @@ export default function DirectorCenter() {
       setStatus(error instanceof ApiError && error.status === 409 ? 'conflict' : 'failed');
     }
   };
+  if (!active) return null;
   const blocked = status === 'load' || status === 'conflict';
-  return <section className="dc-page" data-testid="director-center">
-    <h1 className="otv-page-title">{title}</h1>
-    <p>{t.intro}</p>
-    <div className="dc-tabs">
-      {directorProfiles.map(id => <Button key={id} variant="plain" aria-pressed={key === id}
+  return <>
+    <div className="dc-row">
+      {profiles.map(id => <Button key={id} variant="plain" aria-pressed={key === id}
         data-testid={'profile-' + id} onClick={() => select(id)}>
         {t.titles[id]}{changed(id) && <span className="dc-dot" aria-label={t.changed} />}
       </Button>)}
@@ -119,7 +139,7 @@ export default function DirectorCenter() {
             onClick={save}>{status === 'saving' ? t.saving : t.save}</Button>
         </div>
       </div>
-      <DirectorLibrary key={key} profile={key} draft={draft[key]} builtin={saved.defaults[key]} busy={busy} apply={apply} />
+      <DirectorLibrary scripts={scripts} key={key} profile={key} draft={draft[key]} builtin={saved.defaults[key]} busy={busy} apply={apply} />
     </div>}
-  </section>;
+  </>;
 }

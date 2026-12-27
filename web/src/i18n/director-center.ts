@@ -13,6 +13,12 @@ const zh = {
   libraryError: '无法读取或保存预设，请检查文件和目录权限。草稿已保留。', stale: '预设已在其他窗口修改，请刷新预设。草稿已保留。',
   retry: '刷新预设', stored: '预设库已更新', noteHint: '仅按场景需要追加。单个镜头内完成，不增加人物、道具或剪辑。',
 
+  director: 'AI 导演与 LoRA', scripts: '分镜脚本',
+  scriptCopy: {
+    titles: { general: '分镜脚本 · 正常', sensitive: '分镜脚本 · 敏感' },
+    hints: { general: '用于分镜脚本节点的正常请求，含自动判定。可调整节奏、镜头和表演。', sensitive: '用于分镜脚本节点的敏感请求，含自动判定。可调整非露骨的调度和镜头语言。' },
+    notes: { general: '程序会保留 JSON 格式、时长和字段语言要求。', sensitive: '程序会保留原文、对白、素材编号、时长和安全要求。' },
+  },
   intro: '在这里设置本机所有项目共用的创作指令。保存后从下一次请求生效。',
   titles: { shot: 'LoRA 分镜建议', general: 'AI 导演 · 正常', sensitive: 'AI 导演 · 敏感' },
   hints: {
@@ -53,6 +59,12 @@ const en: typeof zh = {
   libraryError: 'Cannot read or save presets. Check file permissions. Your draft is safe.', stale: 'Presets changed in another window. Refresh presets to continue. Your draft is safe.',
   retry: 'Refresh presets', stored: 'Preset library updated', noteHint: 'Use only when relevant. Keep one continuous shot with the existing subjects and props.',
 
+  director: 'AI Director & LoRA', scripts: 'Storyboard script',
+  scriptCopy: {
+    titles: { general: 'Script · Normal', sensitive: 'Script · Sensitive' },
+    hints: { general: 'Direct pacing, framing and performance for normal script requests, including automatic routing.', sensitive: 'Direct non-explicit staging and camera work for sensitive script requests, including automatic routing.' },
+    notes: { general: 'JSON format, timing and field languages are added automatically.', sensitive: 'Source binding, dialogue, media slots, timing and safety rules remain in effect.' },
+  },
   intro: 'These instructions apply to all local projects starting with the next request after you save.',
   titles: { shot: 'LoRA shot suggestion', general: 'Director · Normal', sensitive: 'Director · Sensitive' },
   hints: {

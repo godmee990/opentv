@@ -1,7 +1,7 @@
 export const directorProfiles = ['shot', 'general', 'sensitive'] as const;
 export type DirectorProfile = typeof directorProfiles[number];
-export type DirectorPrompts = Record<DirectorProfile, string>;
-export type DirectorSettings = { revision: number; prompts: DirectorPrompts; defaults: DirectorPrompts };
+export type DirectorPrompts<K extends DirectorProfile = DirectorProfile> = Record<K, string>;
+export type DirectorSettings<K extends DirectorProfile = DirectorProfile> = { revision: number; prompts: DirectorPrompts<K>; defaults: DirectorPrompts<K> };
 export const directorLimit = 8000;
 export const validDirection = (value: string) => !!value.trim() && value.length <= directorLimit && !value.includes('\0');
 export const appendDirection = (draft: string, note: string) => [draft.trimEnd(), note].filter(Boolean).join('\n');

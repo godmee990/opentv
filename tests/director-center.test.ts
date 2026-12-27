@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -129,4 +129,32 @@ test('rejects invalid requests and allows updates at the per-profile limit', asy
   items[50].name = 'Extra';
   await writeFile(path, JSON.stringify({ revision: 9, items }));
   assert.equal((await app.request('/presets')).status, 500);
+});
+
+test('script profiles survive rollback and never rewrite v1 settings or snapshots', async t => {
+  const { root, app } = await fixture(t);
+  const legacy = JSON.stringify({ revision: 3, prompts: { general: 'one', sensitive: 'two', shot: 'three' } });
+  const snapshots = JSON.stringify({ revision: 6, items: ['general', 'sensitive', 'shot'].flatMap(profile =>
+    ['one', 'two'].map(name => ({ profile, name, id: randomUUID(), prompt: name }))) });
+  await writeFile(join(root, '.director-center.json'), legacy);
+  await writeFile(join(root, '.director-presets.json'), snapshots);
+  const send = (body: unknown, path = '/scripts') => app.request(path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const stock = await (await app.request('/scripts')).json();
+  assert.equal(stock.prompts.general, '你是专业短剧与漫剧分镜编剧。只输出合法 JSON，不要多余解释。');
+  assert.equal(stock.prompts.sensitive, stock.prompts.general);
+  const prompts = { general: 'Light', sensitive: 'Shade' };
+  assert.equal((await send({ revision: 0, prompts: { ...prompts, general: '' } })).status, 400);
+  assert.equal((await send({ revision: 0, prompts })).status, 200);
+  assert.equal((await send({ revision: 0, prompts })).status, 409);
+  const preset = { revision: 0, profile: 'general', action: 'create', name: 'one', prompt: prompts.general };
+  const created = await (await send(preset, '/scripts/presets')).json();
+  assert.equal(created.items.length, 1);
+  assert.equal((await send(preset, '/scripts/presets')).status, 409);
+  assert.equal(await readFile(join(root, '.director-center.json'), 'utf8'), legacy);
+  assert.equal(await readFile(join(root, '.director-presets.json'), 'utf8'), snapshots);
+  assert.equal((await send(JSON.parse(legacy), '/')).status, 200);
+  assert.deepEqual((await (await directorRoutes(root).request('/scripts')).json()).prompts, prompts);
+  assert.equal((await (await app.request('/presets')).json()).items.length, 6);
 });
