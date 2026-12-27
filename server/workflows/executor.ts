@@ -13,6 +13,7 @@ import { incompleteEdit, independentStoryboard, shotTreatment } from '../../shar
 import { storyboardPlan, storyboardNode, storyboardDirections } from '../../shared/storyboard-plan.ts';
 import { decisionKey, resolveTreatment, resolveSensitiveWriter } from '../../shared/treatment.ts';
 import { parseShotsFromLlm } from '../storyboard-parser.ts';
+import { directorSystem } from '../director-center.ts';
 import { storyboardWriting } from '../storyboard.ts';
 import { videoGenerationPrompt } from '../video-treatment.ts';
 import { requestsWriting, writingGuidance, type CreativeWriter } from '../creative-decision.ts';
@@ -2472,8 +2473,7 @@ export class WorkflowExecutor {
             }),
             prompt: director ? writing.prompt + refNote : `请把以下故事或创意按要求的镜数和时长拆解为分镜 JSON（未指定时建议 3-5 镜）：\n\n${writing.prompt}` +
                 (sensitive ? '' : '\n\n严格返回 JSON 格式：{"title":"剧名","totalDurationSec":2,"shots":[{"index":1,"title":"镜头标题","scene":"中文场景描述","camera":"运镜","visualPrompt":"detailed English visual prompt for keyframe image generation","motionPrompt":"camera and subject motion prompt for I2V","dialogue":"中文台词","durationSec":2}]}'),
-            systemPrompt: director ? 'Direct a compact storyboard. Default to Chinese unless requested otherwise.' +
-              (sensitive ? '' : ' Return JSON with title, totalDurationSec, shots containing index, title, scene, camera, visualPrompt, motionPrompt, dialogue and durationSec.') + writing.guidance
+            systemPrompt: director ? directorSystem(this.store.hosted ? '' : this.store.projectsRoot, writing.route, writing.guidance)
               : '你是专业短剧与漫剧分镜编剧。只输出合法 JSON，不要多余解释。' + writing.guidance,
             responseFormatJson: true, signal,
           }));

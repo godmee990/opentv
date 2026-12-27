@@ -148,10 +148,9 @@ import { ProjectWatcher } from './projects/watcher.ts';
 import { cancelLocalH3, getLocalH3LaunchStatus, setLocalH3InstallPolicy, startLocalH3, stopLocalH3 } from './providers/h3-install.ts';
 import { connectLocalH3Provider, type ConnectLocalH3Input } from './providers/h3-connect.ts';
 import { runLocalH3Doctor } from './providers/local-video.ts';
-import {
-  createWorkflowProviderAdapter, getProviderService, loadLocalEnvOnce, MissingProviderCredentialsError, ProviderService,
-} from './providers/store.ts';
+import { createWorkflowProviderAdapter, getProviderService, loadLocalEnvOnce, MissingProviderCredentialsError, ProviderService } from './providers/store.ts';
 import { isModelAvailable } from '../shared/model-capabilities.ts';
+import { directorRoutes } from './director-center.ts';
 import { loraRoutes } from './lora-routes.ts';
 import { modelLabRoutes } from './model-lab.ts';
 import { currentTextTarget } from './agents/text-target.ts';
@@ -2393,6 +2392,7 @@ export async function createServer(
   });
 
   api.route('/file-transcription', fileTranscriptionRoutes(providers));
+  if (!options.canAccessProject) api.route('/director-center', directorRoutes(store.projectsRoot));
   if (!options.canAccessProject) api.route('/loras', loraRoutes(providers, store, !!apiToken));
   if (!options.canAccessProject) api.route('/model-lab', modelLabRoutes(providers, store.projectsRoot));
   api.get('/providers/:id/text-target', async (c) => {

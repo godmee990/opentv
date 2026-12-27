@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import * as z from 'zod';
+import { directorSettings } from './director-center.ts';
 import { digest, draftModel, shotSystem, suggestionModel, suggestionModelId, type LoraDraftResult, type LoraFile } from '../shared/lora.ts';
 import { currentSource } from './lora-library.ts';
 import { cardDescription } from './lora-source.ts';
@@ -144,6 +145,8 @@ export function draftRoutes(providers: Pick<ProviderService, 'getAgentProviderAp
     active.add('suggest');
     const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(45000)]);
     try {
+      const system = directorSettings(root).prompts.shot;
+      const snapshot = system !== shotSystem ? { system } : {};
       const catalog = await openRouterTextModels(signal, true);
       const selected = catalog.find(row => row.id === input.model);
       if (!selected || !suggestionModelId(input.model)) return c.json({ error: 'unsupported' }, 409);
@@ -152,26 +155,26 @@ export function draftRoutes(providers: Pick<ProviderService, 'getAgentProviderAp
       const { diagnostics, envelope, upstreamMessage, denialEvidence } = await openRouterText({
         source: 'shot', showDenial: input.showDenial, apiKey: credential.key, signal, model: selected.id, maxTokens: 1400,
         requireParameters: selected.parameters.includes('max_tokens'),
-        messages: [{ role: 'system', content: shotSystem }, { role: 'user', content: input.prompt }],
+        messages: [{ role: 'system', content: system }, { role: 'user', content: input.prompt }],
       });
       if (diagnostics.reason) {
         const error = shotError(diagnostics.reason);
         const status = error === 'rate' ? 429 : error === 'timeout' ? 504
           : ['network', 'refused', 'invalid'].includes(error) ? 502 : 409;
-        return c.json({ error, diagnostics, upstreamMessage, denialEvidence }, status);
+        return c.json({ ...snapshot, error, diagnostics, upstreamMessage, denialEvidence }, status);
       }
       const data = completion.extend({
         model: z.string().refine(id => id === selected.id || id === selected.canonical),
         usage: z.object({ cost: z.number().nonnegative().nullish() }).nullish(),
       }).safeParse(envelope).data;
-      if (!data) return c.json({ error: 'invalid', diagnostics: { ...diagnostics, reason: 'invalid' } }, 502);
+      if (!data) return c.json({ ...snapshot, error: 'invalid', diagnostics: { ...diagnostics, reason: 'invalid' } }, 502);
       const { message, finish_reason } = data.choices[0];
       const suggestion = message.content?.trim();
       const tokens = (text: string) => JSON.stringify([...new Set(text.match(/@\[[^\]]+\]|<(?:Picture|Video|Audio) [^>]+>/gi))].sort());
       if (!suggestion || suggestion.length > 10000 || finish_reason !== 'stop' || tokens(input.prompt) !== tokens(suggestion)) {
-        return c.json({ error: 'invalid', diagnostics: { ...diagnostics, reason: 'invalid' } }, 502);
+        return c.json({ ...snapshot, error: 'invalid', diagnostics: { ...diagnostics, reason: 'invalid' } }, 502);
       }
-      return c.json({ suggestion, diagnostics, model: data.model, cost: data.usage?.cost ?? undefined });
+      return c.json({ ...snapshot, suggestion, diagnostics, model: data.model, cost: data.usage?.cost ?? undefined });
     } catch (error) {
       if (signal.aborted || (error instanceof Error && error.name === 'TimeoutError')) return c.json({ error: 'timeout' }, 504);
       return c.json({ error: error instanceof SyntaxError || error instanceof z.ZodError ? 'invalid' : 'network' }, 502);

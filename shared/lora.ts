@@ -148,7 +148,7 @@ export type DenialEvidence = {
   reasons?: string[];
   status?: import('./openrouter-text.ts').TextDiagnostics['providerStatus'];
 };
-export type LoraSuggestion = { diagnostics?: import('./openrouter-text.ts').TextDiagnostics } & ({ suggestion: string; model: string; cost?: number } | { error: LoraDraftError; upstreamMessage?: string; denialEvidence?: DenialEvidence });
+export type LoraSuggestion = { system?: string; diagnostics?: import('./openrouter-text.ts').TextDiagnostics } & ({ suggestion: string; model: string; cost?: number } | { error: LoraDraftError; upstreamMessage?: string; denialEvidence?: DenialEvidence });
 
 export const leadRoles = ['male', 'female'] as const;
 export type LeadRole = typeof leadRoles[number];

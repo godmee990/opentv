@@ -4,6 +4,7 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { directorRoutes } from '../server/director-center.ts';
 import { ProjectStore } from '../server/projects/store.ts';
 import { WorkflowExecutor, type ProviderGatewayLike } from '../server/workflows/executor.ts';
 import { generateCompatibleText } from '../server/providers/compatible.ts';
@@ -81,6 +82,11 @@ test('script and director record the actual manual and automatic writer requests
   const store = new ProjectStore(join(root, 'projects'));
   const { project, canvas } = await store.createProject({ name: 'Fixture' });
   const ids = [project.id, canvas.id] as const;
+  const settings = await directorRoutes(store.projectsRoot).request('/', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ revision: 0, prompts: { general: 'Direct wide.', sensitive: 'Direct close.', shot: 'Test shot.' } }),
+  });
+  assert.equal(settings.status, 200);
   const unexpected = async () => { throw Error('Unexpected generation'); };
   let systemPrompt: string | undefined;
   const providers: ProviderGatewayLike = {
@@ -119,6 +125,7 @@ test('script and director record the actual manual and automatic writer requests
     assert.doesNotMatch(raw, /private brief/);
     const record = JSON.parse(raw);
     assert.equal(record.systemPromptHash, createHash('sha256').update(systemPrompt!).digest('hex'));
+    assert.equal(systemPrompt?.startsWith('Direct wide.'), type === 'director');
     assert.equal(record.nodeId, type);
     assert.equal(record.mode, type === 'script' ? 'manual' : 'auto');
     assert.equal(record.route, 'general');
@@ -129,6 +136,7 @@ test('script and director record the actual manual and automatic writer requests
     const jobId = 'sensitive-' + type;
     await executor.runNode(...ids, type, { jobId, autoCreateWorkflow: false });
     const sensitive = JSON.parse(await readFile(join(dir, 'storyboard-' + jobId + '.json'), 'utf8'));
+    assert.equal(systemPrompt?.startsWith('Direct close.'), type === 'director');
     assert.equal(sensitive.requestedProvider, 'openrouter');
     assert.equal(sensitive.requestedModel, 'google/gemini-3-flash-preview');
     assert.equal(sensitive.cause, 'success');
