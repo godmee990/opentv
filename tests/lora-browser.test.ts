@@ -722,6 +722,7 @@ test('homepage director center persists settings and quick tests display the exa
     await click('director-save');
     assert.equal((await result).status(), 200);
     await page.waitForSelector('.dc-actions [role=status]');
+    assert.equal(await page.$('[data-testid=director-undo]'), null);
   };
   await page.goto(url + '/?lang=zh-CN', { waitUntil: 'networkidle2' });
   await click('nav-director-center');

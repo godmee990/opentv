@@ -3,6 +3,8 @@ export type DirectorProfile = typeof directorProfiles[number];
 export type DirectorPrompts = Record<DirectorProfile, string>;
 export type DirectorSettings = { revision: number; prompts: DirectorPrompts; defaults: DirectorPrompts };
 export const directorLimit = 8000;
+export const validDirection = (value: string) => !!value.trim() && value.length <= directorLimit && !value.includes('\0');
+export const appendDirection = (draft: string, note: string) => [draft.trimEnd(), note].filter(Boolean).join('\n');
 
 export type DirectorPreset = { id: string; profile: DirectorProfile; name: string; prompt: string };
 export type PresetLibrary = { revision: number; items: DirectorPreset[] };

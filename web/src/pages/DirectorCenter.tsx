@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Button } from 'open-design-ui/button';
-import { directorLimit, directorProfiles, type DirectorProfile, type DirectorPrompts, type DirectorSettings } from '@shared/director-center';
+import { appendDirection, directorLimit, directorProfiles, validDirection, type DirectorProfile, type DirectorPrompts, type DirectorSettings } from '@shared/director-center';
 import { ApiError } from '../api/job-poll';
 import { loadDirectorSettings, saveDirectorSettings } from '../api/director-center';
 import { directorCopy } from '../i18n/director-center';
@@ -36,7 +36,7 @@ export default function DirectorCenter() {
   const busy = status === 'saving' || status === 'loading';
   const changed = (id: DirectorProfile) => draft?.[id] !== saved?.prompts[id];
   const dirty = directorProfiles.some(changed);
-  const valid = directorProfiles.every(id => draft?.[id].trim() && draft[id].length <= directorLimit);
+  const valid = directorProfiles.every(id => draft && validDirection(draft[id]));
   const change = (value: string) => {
     if (!draft || busy) return;
     setDraft({ ...draft, [key]: value });
@@ -56,6 +56,7 @@ export default function DirectorCenter() {
       const result = await saveDirectorSettings({ revision: saved.revision, prompts: draft });
       setSaved(result);
       setDraft(result.prompts);
+      setHistory({});
       setStatus('saved');
     } catch (error) {
       setStatus(error instanceof ApiError && error.status === 409 ? 'conflict' : 'failed');
@@ -87,17 +88,17 @@ export default function DirectorCenter() {
         </div>
         <p>{t.hints[key]}</p>
         <textarea key={key} id="director-input" value={draft[key]} spellCheck={false} disabled={busy}
-          maxLength={directorLimit} onChange={e => change(e.target.value)} />
+          aria-invalid={!validDirection(draft[key])} onChange={e => change(e.target.value)} />
         <div className="dc-info">
-          <small>{draft[key].trim() ? t.notes[key] : t.empty}</small>
+          <small>{!draft[key].trim() ? t.empty : validDirection(draft[key]) ? t.notes[key] : t.invalidDraft}</small>
           <small>{draft[key].length} / {directorLimit}</small>
         </div>
         <details className="dc-notes">
           <summary>{t.toolbox}</summary>
           <p>{t.append}</p>
           {t.examples.map(([name, note]) => <div className="dc-note" key={name}>
-            <Button variant="plain" disabled={busy || draft[key].includes(note) || draft[key].length + note.length + 1 > directorLimit}
-              onClick={() => apply([draft[key], note].filter(Boolean).join('\n'))}>{'+ ' + name}</Button>
+            <Button variant="plain" disabled={busy || draft[key].includes(note) || draft[key].length > directorLimit || !validDirection(appendDirection(draft[key], note))}
+              onClick={() => apply(appendDirection(draft[key], note))}>{'+ ' + name}</Button>
             <span>{note}</span>
           </div>)}
         </details>

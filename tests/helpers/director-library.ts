@@ -35,7 +35,11 @@ export async function composeDirectorShot(page: Page, original: string, click: (
   await click('library-apply');
   assert.equal(await read(), full);
   await click('library-style');
-  await page.select(choice, 'animation');
+  const label = await page.$eval('option[value=animation]', el => el.textContent);
+  await page.type('.dc-library input[type=search]', label);
+  await page.waitForSelector('[data-testid=library-choice] option:only-child');
+  assert.equal(await page.$eval(choice, el => (el as HTMLSelectElement).value), 'animation');
+  await capture('styles');
   const style = await preview();
   await click('library-apply');
   assert.equal(await read(), full + '\n' + style);
@@ -44,11 +48,11 @@ export async function composeDirectorShot(page: Page, original: string, click: (
   await click('library-apply');
   await click('library-action');
   await page.select('.dc-library select', 'pair');
-  const term = await page.$eval('option[value=exchange]', el => el.textContent.slice(-2));
+  const term = await page.$eval('option[value=exchange]', el => el.textContent);
   await page.type('.dc-library input[type=search]', term);
   await page.waitForSelector('[data-testid=library-choice] option:only-child');
   const note = await preview();
-  assert.match(note, /握稳/);
+  assert.match(note, /握稳|receiver grips/);
   assert.equal(await read(), full + '\n' + style);
   await capture('actions');
   await click('library-apply');
@@ -94,6 +98,28 @@ export async function checkDirectorConflict(page: Page, click: (id: string) => P
   await page.keyboard.press('a');
   await page.keyboard.up('Control');
   const draft = 'x'.repeat(8000);
+  await page.keyboard.sendCharacter(draft + ' ');
+  assert.equal(await page.$eval('#director-input', el => (el as HTMLTextAreaElement).value.length), 8001);
+  for (const id of ['director-save', 'library-apply', 'preset-create']) assert.ok(await page.$('[data-testid=' + id + ']:disabled'));
+  await page.$eval('#director-input', el => {
+    const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
+    set.call(el, 'Null\0test');
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.waitForSelector('#director-input[aria-invalid=true]');
+  assert.ok(await page.$('[data-testid=director-save]:disabled'));
+  assert.ok(await page.$('[data-testid=library-apply]:disabled'));
+  await page.keyboard.down('Control');
+  await page.keyboard.press('a');
+  await page.keyboard.up('Control');
+  await page.keyboard.sendCharacter('Wide \n  ');
+  const note = await page.$eval('.dc-preview div', el => el.textContent);
+  await click('library-apply');
+  assert.equal(await page.$eval('#director-input', el => (el as HTMLTextAreaElement).value), 'Wide\n' + note);
+  await page.focus('#director-input');
+  await page.keyboard.down('Control');
+  await page.keyboard.press('a');
+  await page.keyboard.up('Control');
   await page.keyboard.sendCharacter(draft);
   assert.ok(await page.$('[data-testid=library-apply]:disabled'));
   await page.evaluate(async () => {
@@ -106,6 +132,9 @@ export async function checkDirectorConflict(page: Page, click: (id: string) => P
     if (!response.ok) throw new Error(String(response.status));
   });
   await click('preset-create');
+  await page.type('.dc-library form input', '\u200b');
+  assert.ok(await page.$('.dc-library form button[type=submit]:disabled'));
+  await page.keyboard.press('Backspace');
   await page.type('.dc-library form input', 'Mine');
   await page.click('.dc-library form button[type=submit]');
   await page.waitForSelector('.dc-library [role=alert] button');
@@ -116,5 +145,22 @@ export async function checkDirectorConflict(page: Page, click: (id: string) => P
   await page.waitForSelector('[data-testid=preset-delete]');
   assert.equal(await page.$eval('#director-input', el => (el as HTMLTextAreaElement).value), draft);
   assert.equal(await page.$eval('.dc-preview div', el => el.textContent), draft);
+  await click('preset-rename');
+  await page.type('.dc-library form input', ' unsaved');
+  await page.evaluate(async () => {
+    const path = '/api/director-center/presets';
+    const { revision, items } = await (await fetch(path)).json();
+    const response = await fetch(path, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision, action: 'delete', profile: 'shot', id: items.at(-1).id }),
+    });
+    if (!response.ok) throw new Error(String(response.status));
+  });
+  await page.click('.dc-library form button[type=submit]');
+  await page.waitForSelector('.dc-library [role=alert] button');
+  await page.click('.dc-library [role=alert] button');
+  await page.waitForSelector('[data-testid=preset-create]:enabled');
+  assert.equal(await page.$('.dc-library form'), null);
+  assert.equal(await page.$eval('#director-input', el => (el as HTMLTextAreaElement).value), draft);
   assert.ok(await page.$eval('.dc-page', el => el.scrollWidth <= el.clientWidth + 1));
 }

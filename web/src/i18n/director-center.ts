@@ -1,8 +1,9 @@
 const zh = {
+  invalidDraft: '请移除空字符，并将指令缩短至 8000 字符以内。', results: '匹配结果',
   invalidName: '名称限 60 个字符，不能留空或含控制符、格式字符。', limit: '此标签已存满 50 个预设，可更新或删除已有预设。',
   preset: '导演预设', style: '影视风格', action: '动作库', mine: '我的预设', stock: '内置预设',
   motion: '移动与进出', acting: '表情与反应', pair: '双人互动', blocking: '调度与连续性',
-  all: '全部分类', search: '搜索动作、标签或镜头词', none: '没有匹配的动作。请切换分类或搜索词。',
+  all: '全部分类', search: '搜索风格、动作或镜头词', none: '没有匹配的结果。请切换分类或搜索词。',
   preview: '预览', replace: '替换当前草稿', add: '追加到草稿', undo: '撤销上一步', included: '草稿已包含此片段',
   overflow: '追加后将超过 8000 字符，请先缩短草稿。', replaceConfirm: '替换当前标签的整段草稿？其他标签不受影响。',
   discardConfirm: '放弃当前标签未保存的修改？', undoConfirm: '恢复上一步之前的草稿？之后手动输入的内容会丢失。',
@@ -38,10 +39,11 @@ const zh = {
   ],
 };
 const en: typeof zh = {
+  invalidDraft: 'Remove null characters and keep instructions within 8,000 characters.', results: 'Matches',
   invalidName: 'Use 1–60 visible characters without control or formatting codes.', limit: 'This tab has 50 presets. Update or delete an existing preset.',
   preset: 'Presets', style: 'Styles', action: 'Actions', mine: 'My presets', stock: 'Built-in presets',
   motion: 'Movement and entrances', acting: 'Expression and reaction', pair: 'Two people', blocking: 'Blocking and continuity',
-  all: 'All categories', search: 'Search actions, tags or camera terms', none: 'No actions found. Try another category or term.',
+  all: 'All categories', search: 'Search styles, actions or camera terms', none: 'No matches found. Try another category or term.',
   preview: 'Preview', replace: 'Replace draft', add: 'Append to draft', undo: 'Undo last change', included: 'Already in this draft',
   overflow: 'This note would exceed 8,000 characters. Shorten the draft first.', replaceConfirm: 'Replace the full draft in this tab?',
   discardConfirm: 'Discard unsaved changes in this tab?', undoConfirm: 'Undo the last change and discard subsequent typing?',

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Button } from 'open-design-ui/button';
-import { directorLimit, presetLimit, presetNameKey, validPresetName, type DirectorProfile, type PresetChange, type PresetLibrary } from '@shared/director-center';
+import { appendDirection, directorLimit, validDirection, presetLimit, presetNameKey, validPresetName, type DirectorProfile, type PresetChange, type PresetLibrary } from '@shared/director-center';
 import { directorPresets } from '../api/director-center';
 import { ApiError } from '../api/job-poll';
 import { directorCopy } from '../i18n/director-center';
@@ -44,17 +44,17 @@ export function DirectorLibrary({ profile, draft, builtin, busy, apply }: Props)
 
   const personal = library?.items.filter(item => item.profile === profile) ?? [];
   const entries = directorCatalog[locale].filter(item => {
-    if (mode !== 'action') return item.category === mode;
-    if (item.category === 'preset' || item.category === 'style') return false;
+    if (mode === 'preset') return item.category === mode;
+    if (item.category === 'preset' || (mode === 'style') !== (item.category === 'style')) return false;
     const words = [item.label, item.tags, item.note, t[item.category]].join(' ').toLowerCase();
-    return (category === 'all' || category === item.category) && query.trim().toLowerCase().split(/\s+/).every(word => words.includes(word));
+    return (mode === 'style' || category === 'all' || category === item.category) && query.trim().toLowerCase().split(/\s+/).every(word => words.includes(word));
   });
   const full = mode === 'preset';
   const custom = full ? personal.find(item => item.id === selection) : undefined;
   const stock = entries.find(item => item.id === selection) ?? entries[0];
   const preview = custom?.prompt ?? (full ? builtin + '\n' + stock.note : stock?.note);
-  const next = full || !draft ? preview : draft + (draft.endsWith('\n') ? '' : '\n') + preview;
-  const warning = !full && preview && draft.includes(preview) ? t.included : next?.length > directorLimit ? t.overflow : '';
+  const next = full ? preview : appendDirection(draft, preview);
+  const warning = !full && preview && draft.includes(preview) ? t.included : !full && draft.length > directorLimit ? t.invalidDraft : next?.length > directorLimit ? t.overflow : '';
   const atLimit = personal.length >= presetLimit;
   const key = validPresetName(name) ? presetNameKey(name) : '';
   const duplicate = !!key && (personal.some(item =>
@@ -62,7 +62,7 @@ export function DirectorLibrary({ profile, draft, builtin, busy, apply }: Props)
     directorCatalog[locale].some(item => item.category === 'preset' && presetNameKey(item.label) === key));
   const failed = status === 'libraryError' || status === 'stale';
   const locked = busy || failed || status === 'loading' || status === 'saving';
-  const valid = !!draft.trim() && draft.length <= directorLimit && !draft.includes('\0');
+  const valid = validDirection(draft);
 
   async function save(edit: PresetChange) {
     if (locked) return;
@@ -82,14 +82,15 @@ export function DirectorLibrary({ profile, draft, builtin, busy, apply }: Props)
   return <aside className="dc-library dc-card">
     <div className="dc-row">
       {modes.map(id => <Button key={id} variant="plain" aria-pressed={mode === id} data-testid={'library-' + id}
-        disabled={!!form || status === 'saving'} onClick={() => { setMode(id); select(''); }}>{t[id]}</Button>)}
+        disabled={!!form || status === 'saving'} onClick={() => { setMode(id); search(''); select(''); }}>{t[id]}</Button>)}
     </div>
     <small>{full ? t.libraryHint : t.noteHint}</small>
-    {mode === 'action' && <>
+    {!full && <>
       <input type="search" aria-label={t.search} placeholder={t.search} value={query} onChange={e => search(e.target.value)} />
-      <select aria-label={t.all} value={category} onChange={e => setCategory(e.target.value)}>
+      <small role="status">{t.results} · {entries.length}</small>
+      {mode === 'action' && <select aria-label={t.all} value={category} onChange={e => setCategory(e.target.value)}>
         {categories.map(id => <option key={id} value={id}>{t[id]}</option>)}
-      </select>
+      </select>}
     </>}
     {preview ? <>
       <select data-testid="library-choice" aria-label={t[mode]} value={custom?.id ?? stock.id}
@@ -103,16 +104,18 @@ export function DirectorLibrary({ profile, draft, builtin, busy, apply }: Props)
       </select>
       <div className="dc-preview">
         <small>{t.preview} · {custom ? t.mine : stock.tags}</small>
+        {full && !custom && <p>{stock.note}</p>}
         <div tabIndex={0}>{preview}</div>
       </div>
       {warning && <small role="status">{warning}</small>}
-      <Button variant="plain" data-testid="library-apply" disabled={busy || (failed && !!custom) || !!form || !!warning || next === draft || status === 'saving'}
+      <Button variant="plain" data-testid="library-apply" disabled={busy || (failed && !!custom) || !!form || !!warning || !validDirection(next) || next === draft || status === 'saving'}
         onClick={() => { if (!full || !draft || window.confirm(t.replaceConfirm)) apply(next); }}>
         {full ? t.replace : t.add}
       </Button>
     </> : <small role="status">{t.none}</small>}
     <div className="dc-library-actions">
       {failed && <div role="alert">{t[status]} <Button variant="plain" onClick={() => {
+        if (form === 'rename') setForm(undefined);
         setStatus('loading');
         refresh(v => v + 1);
       }}>{t.retry}</Button></div>}
