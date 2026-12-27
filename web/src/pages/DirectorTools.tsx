@@ -94,7 +94,7 @@ export function H3Editor({ active }: { active: boolean }) {
         {sectionKeys.map((key, i) => <div key={key}>
           <div className="dc-row"><label htmlFor={key}>{i + 1} · {t.sections[i]}</label>
             <Button variant="plain" disabled={busy || !notes[key]} onClick={() => change(key, '')}>{t.reset}</Button></div>
-          <input id={key} value={notes[key] ?? ''} placeholder={t.examples[i]} disabled={busy} aria-invalid={!!notes[key] && !validNote(notes[key])}
+          <input id={key} value={notes[key] ?? ''} placeholder={t.sectionExamples[i]} disabled={busy} aria-invalid={!!notes[key] && !validNote(notes[key])}
             onChange={e => change(key, e.target.value)} />
         </div>)}
         {!valid && <p role="alert">{t.noteError}</p>}

@@ -15,8 +15,8 @@ const zh = {
 
   h3: 'H3 六段提示词', bench: '导演测试台', normal: '正常', sensitive: '敏感',
   sectionHint: '为本机 H3 分镜添加创作要求。留空使用内置内容。镜头时间、人物、引用与对白由程序保留。静音时忽略声音与配乐设置。',
-  review: '生成前请先预览当前设置',
-  examples: ['保持角色的蓝色外套', '突出清晨的宁静', '保持船只向右移动', '慢推至湖面倒影', '远处传来鸟鸣', '用轻柔弦乐收尾'],
+  review: '下方保留上次预览或生成时的设置。生成前请重新预览。',
+  sectionExamples: ['保持角色的蓝色外套', '突出清晨的宁静', '保持船只向右移动', '慢推至湖面倒影', '远处传来鸟鸣', '用轻柔弦乐收尾'],
   sections: ['主体 · 外观与服装', '概要 · 故事与情绪', '连续性 · 视线与空间', '镜头 · 动作与调度', '环境声 · 声场与距离', '配乐 · 节奏与乐器'],
   noteError: '每段最多 1000 字，限单行纯文本，不含引用、模板或段落标记。', example: '示例分镜 · 本地预览',
   story: '故事', sample: '清晨，邮递员推开木门，把一封蓝色信放在桌上。', writer: 'AI 导演',
@@ -72,8 +72,8 @@ const en: typeof zh = {
 
   h3: 'H3 prompt sections', bench: 'Director test bench', normal: 'Normal', sensitive: 'Sensitive',
   sectionHint: 'Add directions for local H3 storyboards. Leave a field blank for the default. Timing, subjects, references and dialogue stay in place. Silent clips ignore sound and music notes.',
-  review: 'Preview the current settings before generating.',
-  examples: ['Keep the blue coat', 'Emphasize the calm dawn', 'Keep the boat moving right', 'Push in on the reflection', 'Distant birdsong', 'End on soft strings'],
+  review: 'Results reflect the last preview. Preview again before generating.',
+  sectionExamples: ['Keep the blue coat', 'Emphasize the calm dawn', 'Keep the boat moving right', 'Push in on the reflection', 'Distant birdsong', 'End on soft strings'],
   sections: ['Subjects · appearance and clothing', 'Summary · story and mood', 'Continuity · eyelines and space', 'Shots · action and staging', 'Sound · ambience and distance', 'Music · rhythm and instruments'],
   noteError: 'Use up to 1,000 plain characters on one line. Omit references, templates and section headers.', example: 'Sample storyboard · local preview',
   story: 'Story', sample: 'At dawn, a courier opens a wooden door and sets a blue envelope on the table.', writer: 'AI Director',
