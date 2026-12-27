@@ -94,9 +94,10 @@ test('script and director record the actual manual and automatic writer requests
   assert.equal(scripts.status, 200);
   const unexpected = async () => { throw Error('Unexpected generation'); };
   let systemPrompt: string | undefined;
+  let decision: 'general' | 'sensitive' = 'general';
   const providers: ProviderGatewayLike = {
     generateImage: unexpected, generateVideo: unexpected, generateAudio: unexpected,
-    decideWriting: async () => ({ route: 'general', confidence: 1 }),
+    decideWriting: async () => ({ route: decision, confidence: 1 }),
     generateText: async input => {
       systemPrompt = input.systemPrompt;
       if (input.providerId === 'openrouter') {
@@ -147,6 +148,10 @@ test('script and director record the actual manual and automatic writer requests
       await store.updateNode(...ids, type, { data: { scriptTreatment: 'auto' } });
       await executor.runNode(...ids, type, { jobId: 'auto-script', autoCreateWorkflow: false });
       assert.match(systemPrompt!, /^Script wide\./);
+      decision = 'sensitive';
+      await executor.runNode(...ids, type, { jobId: 'auto-sensitive', autoCreateWorkflow: false });
+      assert.match(systemPrompt!, /^Script close\./);
+      decision = 'general';
     }
     assert.equal(record.nodeId, type);
     assert.equal(record.mode, type === 'script' ? 'manual' : 'auto');

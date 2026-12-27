@@ -21,10 +21,12 @@ export interface RunRow {
   upscale?: UpscaleReview;
   videoUpscale?: VideoUpscaleReview;
   references?: ReferenceReview;
+  storyboardSettings?: string;
   h3?: {
     inputs: { tag: string; soundtrack?: string; name: string; role: import('./h3-opening.ts').H3Role | 'audio';
       assetId?: string; sourceId?: string }[];
     prompt: string;
+    alternative?: string;
     pending: boolean;
     comparison?: boolean;
     loras: { name: string; strength: number }[];

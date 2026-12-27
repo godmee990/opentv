@@ -1,9 +1,11 @@
+import { storyboardInput } from '../../shared/independent-storyboard.ts';
+import { h3Settings } from '../director-center.ts';
 import { flFrameCount } from '../../shared/lora.ts';
 import { h3Opening } from '../../shared/h3-opening.ts';
 import { routeVideos } from '../../shared/h3-routing.ts';
 import { computeStructuralCanvasRevision } from '../agents/turn-guard.ts';
 import { bindExecutionProvider } from './execution-provider.ts';
-import { storyboardNode } from '../../shared/storyboard-plan.ts';
+import { storyboardNode, storyboardPlan } from '../../shared/storyboard-plan.ts';
 import { usesRef2vaCompanion } from '../providers/local-ref2va.ts';
 import { workflowEditOrders } from '../../shared/video-order-inputs.ts';
 import { fluxVideo, type VideoUpscaleReview } from '../../shared/video-upscale.ts';
@@ -42,6 +44,10 @@ export async function captureRunInputs(store: ProjectStore, project: ProjectMeta
   delete inputs.videoDecision;
   delete inputs.rejectedImage;
   delete inputs.batchWarning;
+  const plan = storyboardPlan(canvas, node);
+  if (plan?.local && !store.hosted) {
+    inputs.storyboard = [storyboardInput(canvas, node, plan, h3Settings(store.projectsRoot).profiles), plan.segments, plan.manifest];
+  }
   const opening = h3Opening(canvas, node);
   if (opening) inputs.h3Opening = [opening.prefix, ...opening.entries.map(i => [i.source.id, i.asset.id, i.role])];
   const incoming = canvas.edges.filter(edge => edge.target === node.id).map(edge => {
@@ -200,6 +206,10 @@ export async function reviewRun(store: ProjectStore, projectId: string, canvasId
       inputs.push(['recover', recovering.get(node.id)]);
       continue;
     }
+    const plan = storyboardPlan(canvas, node);
+    if (plan?.local && !store.hosted) {
+      rows[i].storyboardSettings = digest(storyboardInput(canvas, node, plan, h3Settings(store.projectsRoot).profiles));
+    }
     const model = reviewModel(node, models);
     const h3 = model?.id === 'local/minimax-h3-ref2va'
       ? (await providers.listProviders()).find(p => p.id === model.providerId && usesRef2vaCompanion(p, model.id))
@@ -312,5 +322,7 @@ export function confirmRun(review: RunReview, confirmation: RunConfirmation, can
   const recovering = workflowEditOrders(project, canvas.id, review.rows.length > 1 ? snapshot.nodes : []);
   const issue = validateCanvasWorkflowInputs(snapshot, nodeIds, 'zh-CN', project.entities, models, undefined, recovering);
   if (issue) throw new NodeValidationError(issue.message, issue.code);
-  return { nodeIds, overrides, snapshot, upscales, referenceReviews };
+  const storyboardSettings = new Map(review.rows.flatMap(row =>
+    row.storyboardSettings ? [[row.id, row.storyboardSettings] as const] : []));
+  return { nodeIds, overrides, snapshot, upscales, referenceReviews, storyboardSettings };
 }

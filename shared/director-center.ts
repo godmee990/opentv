@@ -19,3 +19,17 @@ export const presetNameLimit = 60;
 export const presetNameKey = (name: string) => name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 export const validPresetName = (name: string) =>
   name.length <= presetNameLimit && !/[\p{Cc}\p{Cf}]/u.test(name) && !!presetNameKey(name);
+
+export interface BenchInput {
+  writer: 'director' | 'script';
+  treatment: 'normal' | 'sensitive';
+  story: string;
+  model: string;
+}
+export interface BenchResult {
+  systemPrompt: string;
+  prompt: string;
+  model: string;
+  sections: import('./h3-sections.ts').SectionNotes;
+  result?: { title?: string; shots: import('./types.ts').ScriptShot[]; totalDurationSec?: number };
+}

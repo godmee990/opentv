@@ -7,6 +7,7 @@ import type { CanvasDocument, CanvasNodeData } from '../../shared/types.ts';
 import { CanvasRevisionConflictError } from '../projects/store.ts';
 
 export interface ExecutionOptions {
+  storyboardSettings?: ReadonlyMap<string, string>;
   referenceReviews?: ReadonlyMap<string, import('../../shared/video-references.ts').ReferenceReview>;
   upscales?: ReadonlyMap<string, import('../../shared/runway.ts').UpscaleReview | import('../../shared/video-upscale.ts').VideoUpscaleReview>;
   onRejected?: (revision: string, canvas?: CanvasDocument) => void;

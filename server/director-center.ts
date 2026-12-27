@@ -1,3 +1,5 @@
+import type { ProviderService } from './providers/store.ts';
+import { sectionKeys, validNote, type H3Settings } from '../shared/h3-sections.ts';
 import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
@@ -13,13 +15,14 @@ const defaults: DirectorPrompts = { shot: shotSystem, general: direction, sensit
 const text = z.string().max(directorLimit).trim().min(1).refine(value => !value.includes('\0'));
 const revision = z.number().int().nonnegative();
 
+export const shotName = script.shotName;
 const scriptDefaults = { general: script.system, sensitive: script.system };
 const file = '.director-center.json';
 const scriptFile = '.director-scripts.json';
 const schema = z.strictObject({ revision, prompts: z.strictObject({ shot: text, general: text, sensitive: text }) });
 const scriptSchema = z.strictObject({ revision, prompts: z.strictObject({ general: text, sensitive: text }) });
 
-export function readDirectorFile<T>(root: string, filename: string, shape: z.ZodType<T>, fallback: T): T {
+function readDirectorFile<T>(root: string, filename: string, shape: z.ZodType<T>, fallback: T): T {
   if (!root) return fallback;
   try {
     return shape.parse(JSON.parse(readFileSync(join(root, filename), 'utf8')));
@@ -29,7 +32,7 @@ export function readDirectorFile<T>(root: string, filename: string, shape: z.Zod
   }
 }
 
-export function persist(root: string, filename: string, saved: unknown) {
+function persist(root: string, filename: string, saved: unknown) {
   mkdirSync(root, { recursive: true });
   const temp = join(root, filename + '.' + randomUUID());
   writeFileSync(temp, JSON.stringify(saved), { flag: 'wx', mode: 0o600 });
@@ -83,7 +86,15 @@ export function directorSystem(root: string, route: 'general' | 'sensitive', gui
   return instruction + format + guidance;
 }
 
-export function directorRoutes(root: string) {
+const sections = z.partialRecord(z.enum(sectionKeys), z.string().refine(validNote).transform(value => value.trim()));
+const h3Schema = z.strictObject({ revision, profiles: z.strictObject({ normal: sections, sensitive: sections }) });
+const h3File = '.director-h3.json';
+
+export function h3Settings(root: string): H3Settings {
+  return readDirectorFile(root, h3File, h3Schema, { revision: 0, profiles: { normal: {}, sensitive: {} } });
+}
+
+export function directorRoutes(root: string, providers?: Pick<ProviderService, 'getAgentProviderApiKey'>) {
   const app = new Hono<{ Variables: { body: unknown } }>();
   app.use('*', async (c, next) => {
     c.header('Cache-Control', 'no-store');
@@ -91,6 +102,7 @@ export function directorRoutes(root: string) {
   });
   app.onError((_error, c) => c.json({ error: 'storage' }, 500));
   app.get('/', c => c.json(directorSettings(root)));
+  app.get('/h3', c => c.json(h3Settings(root)));
   app.get('/scripts', c => c.json(scriptSettings(root)));
   app.post('*', bodyLimit({ maxSize: 160 * 1024, onError: c => c.json({ error: 'invalid' }, 413) }), async (c, next) => {
     if (c.req.header('Content-Type')?.split(';')[0] !== 'application/json') return c.json({ error: 'invalid' }, 415);
@@ -101,6 +113,26 @@ export function directorRoutes(root: string) {
     }
     await next();
   });
+  let running = false;
+  if (providers) for (const path of ['/preview', '/generate']) {
+    app.post(path, async c => {
+      const generate = path === '/generate';
+      if (generate && running) return c.json({ error: 'pending' }, 409);
+      if (generate) running = true;
+      const signal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(60000)]);
+      try {
+        const { bench } = await import('./director-bench.ts');
+        const result = await bench(root, providers, c.get('body'), generate, signal);
+        signal.throwIfAborted();
+        return c.json(result, 'error' in result ? 400 : 200);
+      } catch (error) {
+        if (signal.aborted || error instanceof Error && error.name === 'TimeoutError') return c.json({ error: 'timeout' }, 504);
+        return c.json({ error: 'invalid' }, 400);
+      } finally {
+        if (generate) running = false;
+      }
+    });
+  }
   for (const scripts of [false, true]) {
     const path = scripts ? '/scripts/presets' : '/presets';
     const presetsFile = scripts ? '.director-script-presets.json' : '.director-presets.json';
@@ -130,6 +162,15 @@ export function directorRoutes(root: string) {
       return c.json(next.data);
     });
   }
+  app.post('/h3', c => {
+    const body = h3Schema.safeParse(c.get('body'));
+    if (!body.success) return c.json({ error: 'invalid' }, 400);
+    const { revision, profiles } = body.data;
+    if (revision !== h3Settings(root).revision) return c.json({ error: 'conflict' }, 409);
+    const saved = { revision: revision + 1, profiles };
+    persist(root, h3File, saved);
+    return c.json(saved);
+  });
   app.post('/scripts', c => {
     const body = scriptSchema.safeParse(c.get('body'));
     if (!body.success) return c.json({ error: 'invalid' }, 400);

@@ -1,5 +1,5 @@
 import { submissionPrompt } from './submission-prompt.ts';
-import { h3Submission, type InputMeta } from './h3-submission.ts';
+import type { InputMeta } from './h3-submission.ts';
 import { getOrderedIncomingEntries } from '../../shared/media-refs.ts';
 import { referenceImagesInOrder } from '../../shared/h3-opening.ts';
 import { h3Video, routeVideos } from '../../shared/h3-routing.ts';
@@ -9,11 +9,11 @@ import { diagnoseStoryboard, storyboardDirectory, storyboardRequest } from '../s
 import { resolveEditorShots, type EditorShot } from './editor-shots.ts';
 import { activeStack, flFrameCount, loraPrompt, type LoraRender } from '../../shared/lora.ts';
 import { recordResult } from '../lora-library.ts';
-import { incompleteEdit, independentStoryboard, shotTreatment } from '../../shared/independent-storyboard.ts';
-import { storyboardPlan, storyboardNode, storyboardDirections } from '../../shared/storyboard-plan.ts';
+import { incompleteEdit, independentStoryboard, storyboardTreatment } from '../../shared/independent-storyboard.ts';
+import { storyboardPlan, storyboardNode } from '../../shared/storyboard-plan.ts';
 import { decisionKey, resolveTreatment, resolveSensitiveWriter } from '../../shared/treatment.ts';
 import { parseShotsFromLlm } from '../storyboard-parser.ts';
-import { writerMessages } from '../director-center.ts';
+import { shotName, writerMessages } from '../director-center.ts';
 import { storyboardWriting } from '../storyboard.ts';
 import { videoGenerationPrompt } from '../video-treatment.ts';
 import { requestsWriting, writingGuidance, type CreativeWriter } from '../creative-decision.ts';
@@ -315,8 +315,6 @@ function extFromMime(mimeType: string | undefined, fallbackExt: string): string 
   if (lower.includes('ogg')) return '.ogg';
   return fallbackExt;
 }
-
-const shotName = '镜头';
 
 export { NodeValidationError };
 export class CancelledNodeRun extends Error {}
@@ -1796,7 +1794,7 @@ export class WorkflowExecutor {
       project, canvas, effectiveNode, plannedUpstreamNodeIds, canAccessProject, signal, implicit,
     );
     const plan = storyboardPlan(canvas, effectiveNode);
-    const { prompt: combinedPrompt } = await submissionPrompt(this.store, canvas, effectiveNode, upstream);
+    const { prompt: combinedPrompt, story } = await submissionPrompt(this.store, canvas, effectiveNode, upstream);
     const hasDirectOrMissingImage = upstream.directImagePaths.length > 0 || upstream.missingDirectImages.length > 0;
     const hasDirectOrMissingVideo = upstream.videoClipPaths.length > 0 || upstream.missingVideos.length > 0;
     const videoMode = effectiveNode.type === 'video'
@@ -1845,7 +1843,7 @@ export class WorkflowExecutor {
     if (issue) {
       throw new NodeValidationError(issue.message, issue.code);
     }
-    return { upstream, combinedPrompt, videoMode, firstFramePath, lastFramePath, context };
+    return { upstream, combinedPrompt, story, videoMode, firstFramePath, lastFramePath, context };
   }
 
   async previewH3(project: ProjectMetadata, canvas: CanvasDocument, node: CanvasNode, planned: Set<string>, access: ProjectAccess) {
@@ -1857,11 +1855,13 @@ export class WorkflowExecutor {
     const upstream = await this.collectUpstreamInputs(project, canvas, node, planned, access);
     const submission = await submissionPrompt(this.store, canvas, node, upstream);
     const plan = storyboardPlan(canvas, node);
-    const treatment = shotTreatment(canvas, node, plan, resolveTreatment(canvas, node).treatment);
+    const treatment = storyboardTreatment(canvas, node, plan);
     const base = loraPrompt(submission.prompt, stack);
-    const prompt = treatment === 'auto' ? base : await videoGenerationPrompt(this.providers, base, 'reference-to-video',
+    const prompt = submission.story ? submission.story.render(treatment === 'auto' ? 'normal' : treatment, stack).join('\n\n')
+      : treatment === 'auto' ? base : await videoGenerationPrompt(this.providers, base, 'reference-to-video',
       { ...node, data: { ...node.data, videoTreatment: treatment } }, canvas.nodes, upstream.referenceImagePaths.length);
-    return { inputs: submission.inputs.map(({ aliases: _aliases, ...input }) => input), prompt, loras,
+    const alternative = treatment === 'auto' && submission.story ? submission.story.render('sensitive', stack).join('\n\n') : undefined;
+    return { alternative, inputs: submission.inputs.map(({ aliases: _aliases, ...input }) => input), prompt, loras,
       pending: treatment === 'auto' || !submission.inputs.length || (plan?.segments.length ?? 1) > 1 };
   }
 
@@ -2130,6 +2130,8 @@ export class WorkflowExecutor {
       ? input => this.providers.reviewVideo!({ ...input, checkAccount: options.checkAccount }) : undefined;
     const state = reader && (effectiveNode.type === 'video' || effectiveNode.type === 'image')
       ? priorState(canvas, nodeId) : undefined;
+    inputs?.story?.verify(options.storyboardSettings?.get(nodeId));
+    let storyboardPrompts: string[] | undefined;
     const plannedPrompt = inputs?.combinedPrompt ?? accepted?.take.prompt ?? '';
     const combinedPrompt = state ? plannedPrompt + '\n' + state.prompt : plannedPrompt;
     const validationContext: NodeModelValidationContext = inputs?.context ?? {};
@@ -2142,13 +2144,12 @@ export class WorkflowExecutor {
       }
     } catch (error) { return preflightFailure(error); }
 
-    // Reuse only an unchanged target in this turn. Unrelated canvas edits can
-    // advance the revision, so return the current canvas with the original job.
+    // Unrelated canvas edits can advance the revision without changing this request.
     const videos = targetNode.type === 'video' ? options.videoRuns : undefined;
     const previous = videos?.get(nodeId);
     const fingerprint = (node: CanvasNode) => createHash('sha256').update(JSON.stringify([
       node.data, Object.entries(options.overrides ?? {}).sort(([a], [b]) => a.localeCompare(b)),
-      requiredProviderId, project.aspectRatio, combinedPrompt, inputs?.firstFramePath, inputs?.lastFramePath,
+      requiredProviderId, project.aspectRatio, combinedPrompt, inputs?.story?.input, inputs?.firstFramePath, inputs?.lastFramePath,
       inputs?.upstream.referenceImagePaths, inputs?.upstream.videoClipPaths.map(clip => clip.path), inputs?.upstream.audioTracks.map(track => track.path),
     ])).digest('hex');
     const recoveredFingerprint = (node: CanvasNode) => {
@@ -2670,15 +2671,18 @@ export class WorkflowExecutor {
         resolvedTakeAspectRatio = aspectRatio;
         resolvedTakeDurationSec = durationSec;
         if (!videoReview && !atlasUpscalerId('video', effectiveNode.data)) resolvedTakeResolution ??= '720p';
-        const treatment = shotTreatment(canvas, effectiveNode, plan, resolveTreatment(canvas, effectiveNode).treatment);
+        const treatment = storyboardTreatment(canvas, effectiveNode, plan);
         updatePatch.decisionKey = 'manual';
-        const videoPrompt = await videoGenerationPrompt(this.providers, loraPrompt(combinedPrompt, stack), videoMode,
+        const classifiedPrompt = await videoGenerationPrompt(this.providers, loraPrompt(combinedPrompt, stack), videoMode,
           { ...effectiveNode, data: { ...effectiveNode.data, videoTreatment: treatment } },
           canvas.nodes, upstream.referenceImagePaths.length, controller.signal, route => {
             updatePatch.videoDecision = route;
             updatePatch.decisionKey = decisionKey(canvas, effectiveNode);
           });
 
+        const route = treatment === 'auto' ? updatePatch.videoDecision === 'sensitive' ? 'sensitive' : 'normal' : treatment;
+        storyboardPrompts = inputs?.story?.render(route, stack, state ? '\n' + state.prompt : '');
+        const videoPrompt = storyboardPrompts?.[0] ?? classifiedPrompt;
         const inputKey = videoOrderInputKey(project, canvas, requestedNode, Boolean(editModel));
         const parts = plan && plan.segments.length > 1 ? plan.segments : undefined;
         const segmentKey = parts && !options.idempotencyKey
@@ -2711,15 +2715,11 @@ export class WorkflowExecutor {
           const armStart = Date.now();
           const orderId = batchIdx === batchCount - 1 ? jobId : `${jobId}-b${batchIdx}`;
           const part = parts?.[batchIdx];
-          let partPrompt = videoPrompt;
-          if (part && batchIdx) {
-            const text = storyboardDirections(part, plan!.manifest, !effectiveNode.data.generateAudio, effectiveNode.data.prompt);
-            const compiled = plan!.local && requestedModel === 'local/minimax-h3-ref2va'
-              ? h3Submission(canvas, effectiveNode, text, upstream, true, plan!.soundtracks).prompt : text;
-            partPrompt = compiled + videoPrompt.slice(combinedPrompt.length);
-          }
+          const partPrompt = storyboardPrompts?.[parts ? batchIdx : 0] ?? videoPrompt;
+          inputs?.story?.verify();
           const res = await this.providers.generateVideo({
             beforeDispatch: async (submission, spec) => {
+              inputs?.story?.verify();
               if (lora && reviewInputs) {
                 const latest = await captureRunInputs(this.store, project, canvas, effectiveNode, options.canAccessProject, undefined, editModel);
                 if (reviewFingerprint(latest) !== reviewFingerprint(reviewInputs)) throw new NodeValidationError('Review changed LoRA inputs.');
@@ -2827,7 +2827,7 @@ export class WorkflowExecutor {
               trace.videoReceipt(event);
               const take = {
                 id: `take-${orderId}`, createdAt: startedAt, modelId, providerId: task.compatible?.providerId ?? 'opendesign-account',
-                prompt: combinedPrompt, aspectRatio, durationSec: resolvedTakeDurationSec, resolution: resolvedTakeResolution,
+                prompt: storyboardPrompts ? partPrompt : combinedPrompt, aspectRatio, durationSec: resolvedTakeDurationSec, resolution: resolvedTakeResolution,
                 upscaleNeedsReview: task.compatible?.upscaleNeedsReview,
                 mode: validationContext.mode, outscale: videoReview?.outscale, costUsd: actualCostUsd ?? estimatedCostUsd,
               };
@@ -2890,7 +2890,7 @@ export class WorkflowExecutor {
           trace.move('save');
           // Retain the gateway duration for asset indexing if probing fails, but never label it as measured.
           const savedVideo = await this.saveVideoOutputs(project.id, canvas.id, nodeId,
-            { modelId: usedModel, prompt: combinedPrompt, durationSec: videoOrder?.take.durationSec },
+            { modelId: usedModel, prompt: storyboardPrompts ? partPrompt : combinedPrompt, durationSec: videoOrder?.take.durationSec },
             res.outputs,
           );
           videoMetadataSource = savedVideo.outputMetadataSource;
@@ -3189,10 +3189,8 @@ export class WorkflowExecutor {
         resolvedTakeDurationSec !== undefined
           ? { durationSec: resolvedTakeDurationSec }
           : {}),
-        prompt: plan && plan.segments.length > 1
-          ? plan.segments.map(part => storyboardDirections(part, plan.manifest,
-            !effectiveNode.data.generateAudio, effectiveNode.data.prompt)).join('\n\n')
-          : combinedPrompt,
+        prompt: storyboardPrompts?.join('\n\n') ?? combinedPrompt,
+        ...(inputs?.story && plan?.mode === 'bound' && { storyboardInput: inputs.story.evidence }),
         costUsd: videoOrder ? videoOrder.take.costUsd : savedBatchTake ? Math.max(0, costUsd - savedTakeCost) : costUsd,
         durationMs: lora ? loraElapsed : durationMs,
         ...(updatePatch.outputText !== undefined
@@ -4242,6 +4240,7 @@ export class WorkflowExecutor {
               {
                 guarded, editSources,
                 canAccessProject: options.canAccessProject,
+                storyboardSettings: options.storyboardSettings,
                 referenceReviews: options.referenceReviews,
                 upscales: options.upscales,
                 expectedVideoSpecs: options.expectedVideoSpecs,

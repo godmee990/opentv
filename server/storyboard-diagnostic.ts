@@ -117,7 +117,7 @@ export function storyboardResponse(json: {
 export function storyboardFailure(cause: Cause, message: string) {
   const record = scope.getStore();
   if (record && record.cause !== 'provider_refusal' && record.cause !== 'structured_refusal') record.cause = cause;
-  return new Error(message);
+  return Object.assign(new Error(message), { storyboardCause: cause });
 }
 
 export function storyboardRoute(route: 'general' | 'sensitive') {

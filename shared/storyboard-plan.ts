@@ -1,3 +1,5 @@
+import { loraPrompt, type LoraSlot } from './lora.ts';
+import { effectiveNotes, sectionKeys, type SectionKey, type SectionNotes } from './h3-sections.ts';
 import { refLimit } from './h3-limits.ts';
 export { refLimit } from './h3-limits.ts';
 import type { AssetRef, CanvasDocument, CanvasNode, ScriptShot } from './types.ts';
@@ -71,20 +73,7 @@ export function storyboardPlan(canvas: CanvasDocument | null | undefined, node: 
   const assets = manifest.map(r => r.input);
   const hasMedia = assets.length > 0;
   const model = local ? (hasMedia ? 'local/minimax-h3-ref2va' : 'local/minimax-h3-fl2va') : node.data.model;
-  const segments: StorySegment[] = [];
-  let durationSec = 0;
-  for (const shot of shots) {
-    let part = segments.at(-1);
-    if (!part || (local && (mode === 'per-shot' || mode === 'independent' || part.durationSec + shot.durationSec > 15))) {
-      part = { start: durationSec, durationSec: 0, windows: [] };
-      segments.push(part);
-    }
-    const scene = independent && shot.storyEvent && !shot.scene?.includes(shot.storyEvent)
-      ? shot.storyEvent + '\n' + shot.scene : shot.scene;
-    part.windows.push({ shot: scene === shot.scene ? shot : { ...shot, scene }, start: part.durationSec, end: part.durationSec + shot.durationSec });
-    part.durationSec += shot.durationSec;
-    durationSec += shot.durationSec;
-  }
+  const { segments, durationSec } = storySegments(shots, local, mode, !!independent);
   const invalidSlot = canvas.edges.some(edge => {
     if (![node, ...sources].some(n => n.id === edge.target) || !edge.targetHandle?.startsWith('ref_')) return false;
     const kind = canvas.nodes.find(n => n.id === edge.source)?.type;
@@ -111,7 +100,7 @@ export function storyboardNode(canvas: CanvasDocument | undefined, node: CanvasN
 
 type StoryManifest = ReturnType<typeof referenceManifest<AssetRef>>;
 
-export function storyboardDirections(segment: StorySegment, manifest: StoryManifest, silent: boolean, extra = '') {
+export function storyboardDirections(segment: StorySegment, manifest: StoryManifest, silent: boolean, extra = '', notes: SectionNotes = {}) {
   const labels = manifest.flatMap(r => r.kind === 'video' && r.soundtrack ? [r.label, r.soundtrack] : [r.label]);
   const subjects = manifest.map(r => {
     if (r.kind === 'image') return r.label + ' Preserve visible subjects, appearance and clothing.';
@@ -125,18 +114,38 @@ export function storyboardDirections(segment: StorySegment, manifest: StoryManif
     shot.motionPrompt && 'Action (seconds from this cut): ' + shot.motionPrompt,
     shot.dialogue && (silent ? 'Silent dialogue cue: ' : 'Dialogue: ') + shot.dialogue,
   ].filter(Boolean).join('\n')).join('\n\n');
-  return [
-    'subject_definitions\n' + (subjects.join('\n') || 'Use the subjects described in the shots.'),
-    'summary\n' + segment.durationSec + 's. ' + segment.windows.map(w => w.shot.title).join(' → '),
-    'retention_analysis\nMaintain identity, wardrobe and spatial continuity through cuts. Follow the staged actions instead of freezing the reference pose.',
-    'detailed_description\n' + (extra ? extra + '\n' : '') + details,
-    'overall_soundscape\n' + (silent ? 'Silent. No voices or effects.' : 'Use only specified dialogue and natural scene sounds.'),
-    'non_diegetic_music\nNone.',
-  ].join('\n\n').replace(/<(Picture|Video|Audio)\s+(\d+)>/gi, tag =>
+  const additions = effectiveNotes(notes, silent);
+  const content: Record<SectionKey, string> = {
+    subject_definitions: subjects.join('\n') || 'Use the subjects described in the shots.',
+    summary: segment.durationSec + 's. ' + segment.windows.map(w => w.shot.title).join(' → '),
+    retention_analysis: 'Maintain identity, wardrobe and spatial continuity through cuts. Follow the staged actions instead of freezing the reference pose.',
+    detailed_description: (extra ? extra + '\n' : '') + details,
+    overall_soundscape: silent ? 'Silent. No voices or effects.' : 'Use only specified dialogue and natural scene sounds.',
+    non_diegetic_music: additions.non_diegetic_music ? '' : 'None.',
+  };
+  return sectionKeys.map(key => [key, content[key], additions[key]].filter(Boolean).join('\n')).join('\n\n').replace(/<(Picture|Video|Audio)\s+(\d+)>/gi, tag =>
     labels.find(label => label.toLowerCase() === tag.replace(/\s+/g, ' ').toLowerCase()) ?? '');
 }
 
-export function storyboardPreview(plan: NonNullable<ReturnType<typeof storyboardPlan>>, sensitive: boolean) {
-  return plan.segments.map(part => storyboardDirections(part, plan.manifest, !plan.video.data.generateAudio,
-    plan.mode === 'bound' && plan.video.data.storyboardMode !== 'independent' ? '' : plan.video.data.prompt?.trim()) + (sensitive ? '\n' + sensitiveFraming : '')).join('\n\n');
+export function storySegments(shots: ScriptShot[], local = true, mode = 'whole', independent = false) {
+  const segments: StorySegment[] = [];
+  let durationSec = 0;
+  for (const shot of shots) {
+    let part = segments.at(-1);
+    if (!part || (local && (mode === 'per-shot' || mode === 'independent' || part.durationSec + shot.durationSec > 15))) {
+      part = { start: durationSec, durationSec: 0, windows: [] };
+      segments.push(part);
+    }
+    const scene = independent && shot.storyEvent && !shot.scene?.includes(shot.storyEvent)
+      ? shot.storyEvent + '\n' + shot.scene : shot.scene;
+    part.windows.push({ shot: scene === shot.scene ? shot : { ...shot, scene }, start: part.durationSec, end: part.durationSec + shot.durationSec });
+    part.durationSec += shot.durationSec;
+    durationSec += shot.durationSec;
+  }
+  return { segments, durationSec };
+}
+
+export function storyboardPreview(plan: NonNullable<ReturnType<typeof storyboardPlan>>, sensitive: boolean, notes?: SectionNotes, stack: LoraSlot[] = []) {
+  return plan.segments.map(part => loraPrompt(storyboardDirections(part, plan.manifest, !plan.video.data.generateAudio,
+    plan.mode === 'bound' && plan.video.data.storyboardMode !== 'independent' ? '' : plan.video.data.prompt?.trim(), notes), stack) + (sensitive ? '\n' + sensitiveFraming : '')).join('\n\n');
 }

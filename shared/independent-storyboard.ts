@@ -1,8 +1,9 @@
+import { effectiveNotes, type H3Profiles } from './h3-sections.ts';
 import { activeStack } from './lora.ts';
 import type { CanvasDocument, CanvasNode } from './types.ts';
 import { media, storyboardDirections, storyboardPlan } from './storyboard-plan.ts';
 import { getDefaultNodeDimensions, getDirectorBranches } from './canvas-graph.ts';
-import { decisionKey } from './treatment.ts';
+import { decisionKey, resolveTreatment } from './treatment.ts';
 import { editorPrefix, independentOrder } from './storyboard-video.ts';
 
 export function shotTreatment(canvas: CanvasDocument, node: CanvasNode, plan: ReturnType<typeof storyboardPlan>, treatment: 'normal' | 'sensitive' | 'auto') {
@@ -13,6 +14,21 @@ export function shotTreatment(canvas: CanvasDocument, node: CanvasNode, plan: Re
   if (data.status === 'completed' && !data.stale && data.scriptDecision === 'general' &&
       data.decisionKey === decisionKey(canvas, source)) return 'normal';
   return treatment;
+}
+
+export function storyboardTreatment(canvas: CanvasDocument, node: CanvasNode, plan: ReturnType<typeof storyboardPlan>) {
+  return shotTreatment(canvas, node, plan, resolveTreatment(canvas, node).treatment);
+}
+
+export function storyboardInput(canvas: CanvasDocument, node: CanvasNode,
+  plan: NonNullable<ReturnType<typeof storyboardPlan>>, profiles: H3Profiles) {
+  const treatment = storyboardTreatment(canvas, node, plan);
+  const silent = !node.data.generateAudio;
+  return {
+    treatment,
+    normal: effectiveNotes(treatment === 'sensitive' ? {} : profiles.normal, silent),
+    sensitive: effectiveNotes(treatment === 'normal' ? {} : profiles.sensitive, silent),
+  };
 }
 
 export function storyboardBranches(nodes: CanvasNode[], edges: CanvasDocument['edges']) {
@@ -107,13 +123,13 @@ export function independentStoryboard(canvas: CanvasDocument, sourceId: string, 
   return { canvas: { ...canvas, nodes, edges }, videoIds, editorId };
 }
 
-export function pendingStoryboardNodes(canvas: CanvasDocument, ids: string[]) {
+export function pendingStoryboardNodes(canvas: CanvasDocument, ids: string[], profiles?: H3Profiles) {
   const editorId = ids.find(id => id.startsWith(editorPrefix));
   if (!editorId || !ids.every(id => id === editorId || id.startsWith('story-clip-'))) return ids;
-  return independentScope({ canvas, videoIds: ids.filter(id => id !== editorId), editorId });
+  return independentScope({ canvas, videoIds: ids.filter(id => id !== editorId), editorId }, profiles);
 }
 
-export function independentScope({ canvas, videoIds, editorId }: ReturnType<typeof independentStoryboard>) {
+export function independentScope({ canvas, videoIds, editorId }: ReturnType<typeof independentStoryboard>, profiles: H3Profiles = { normal: {}, sensitive: {} }) {
   const byId = new Map(canvas.nodes.map(n => [n.id, n]));
   const pending = videoIds.filter(id => {
     const video = byId.get(id)!;
@@ -129,8 +145,12 @@ export function independentScope({ canvas, videoIds, editorId }: ReturnType<type
       const selected = take?.lora?.comparison?.arm === 'A' ? [] : take?.lora?.stack ?? [];
       if (!take || take.lora?.seed !== data.seed || JSON.stringify(stack) !== JSON.stringify(selected)) return true;
     }
-    if (!take) return false;
+    const input = storyboardInput(canvas, video, plan, profiles);
+    const customized = Object.keys(input.normal).length || Object.keys(input.sensitive).length;
+    if (!take) return !!customized;
     const directions = storyboardDirections(plan.segments[0], plan.manifest, !data.generateAudio, data.prompt?.trim());
+    if (take.storyboardInput) return take.storyboardInput !== JSON.stringify([input, directions]);
+    if (customized) return true;
     return take.durationSec !== plan.durationSec || (!data.presets && take.prompt !== directions);
   });
   return [...pending, editorId];

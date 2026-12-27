@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { directorRoutes } from '../server/director-center.ts';
+import { suggestionModel } from '../shared/lora.ts';
+import { sensitiveFraming, storyboardDirections, storyboardPlan, storyboardPreview, storySegments } from '../shared/storyboard-plan.ts';
+import { ProjectStore } from '../server/projects/store.ts';
+import { ffmpegMedia } from '../server/media/ffmpeg.ts';
+import { WorkflowExecutor } from '../server/workflows/executor.ts';
+import { captureRunInputs, fingerprint } from '../server/workflows/run-review.ts';
+
+async function fixture(t: TestContext) {
+  const root = await mkdtemp(join(tmpdir(), 'director-tools-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  let keys = 0;
+  const app = directorRoutes(root, { getAgentProviderApiKey: async () => {
+    keys++;
+    return 'synthetic-secret';
+  } });
+  const post = (path: string, body: unknown) => app.request(path, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  return { root, post, keys: () => keys };
+}
+
+test('local preview and the only paid call use the same selected model and production messages', async t => {
+  const { post, keys } = await fixture(t);
+  const model = suggestionModel;
+  const input = { story: 'A boat docks.', writer: 'script', treatment: 'sensitive', model };
+  const sent: { messages: unknown; model: string }[] = [];
+  let content = JSON.stringify({ plotPreserved: true, shots: [{ scene: 'Boat', storyEvent: input.story, durationSec: 4 }] });
+  let returned = model;
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (String(url).endsWith('/models')) return Response.json({ data: [{ id: model, name: 'Flash',
+      architecture: { input_modalities: ['text'], output_modalities: ['text'] } }] });
+    sent.push(JSON.parse(String(init.body)));
+    return Response.json({ model: returned, choices: [{ finish_reason: 'stop', message: { content } }] });
+  });
+  await post('/scripts', { revision: 0, prompts: { general: 'Wide', sensitive: 'Hold' } });
+  const preview = await (await post('/preview', input)).json();
+  assert.match(preview.systemPrompt, /^Hold\nPlan/);
+  assert.equal(preview.systemPrompt.match(/Plan totalDurationSec/g).length, 1);
+  assert.equal(keys(), 0);
+  assert.equal(sent.length, 0);
+  assert.equal((await post('/generate', { ...input, model: 'other' })).status, 400);
+  const requests = await Promise.all([post('/generate', input), post('/generate', input)]);
+  assert.deepEqual(requests.map(r => r.status).sort(), [200, 409]);
+  const output = await requests.find(r => r.ok)!.json();
+  assert.equal(output.result.totalDurationSec, 4);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].model, model);
+  assert.deepEqual(sent[0].messages, [{ role: 'system', content: preview.systemPrompt }, { role: 'user', content: preview.prompt }]);
+  returned = 'substitute';
+  assert.deepEqual(await (await post('/generate', input)).json(), { error: 'invalid' });
+  returned = model;
+  content = '{"refusal":true}';
+  assert.deepEqual(await (await post('/generate', input)).json(), { error: 'refused' });
+  content = 'malformed private content';
+  assert.deepEqual(await (await post('/generate', input)).json(), { error: 'invalid' });
+  assert.equal(sent.length, 4);
+});
+
+test('bench configuration errors and timeouts are private and never retried', async t => {
+  const { root, post } = await fixture(t);
+  const body = { story: 'Dock', writer: 'director', treatment: 'normal', model: suggestionModel };
+  const missing = directorRoutes(root, { getAgentProviderApiKey: async () => { throw Error('private failure'); } });
+  let attempts = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    attempts++;
+    throw new DOMException('private timeout', 'TimeoutError');
+  });
+  const response = await missing.request('/generate', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  assert.deepEqual(await response.json(), { error: 'configure' });
+  assert.equal(attempts, 0);
+  assert.deepEqual(await (await post('/generate', body)).json(), { error: 'timeout' });
+  assert.equal(attempts, 1);
+});
+
+const shot = { id: 'boat', index: 1, title: 'Dock', scene: 'Lake', visualPrompt: 'Mist', durationSec: 10 };
+test('stock H3 bytes, protected silence and validated overrides', async t => {
+  const { post } = await fixture(t);
+  const segment = storySegments([shot]).segments[0];
+  const stock = [
+    'subject_definitions\nUse the subjects described in the shots.',
+    'summary\n10s. Dock',
+    'retention_analysis\nMaintain identity, wardrobe and spatial continuity through cuts. Follow the staged actions instead of freezing the reference pose.',
+    'detailed_description\nShot 1 [0–10s] Dock\nLake\nMist',
+    'overall_soundscape\nSilent. No voices or effects.',
+    'non_diegetic_music\nNone.',
+  ].join('\n\n');
+  assert.equal(storyboardDirections(segment, [], true), stock);
+  assert.equal(storyboardDirections(segment, [], true, '', { overall_soundscape: 'Wind', non_diegetic_music: 'Jazz' }), stock);
+  for (const normal of [{ fake: 'field' }, { summary: '' }, { summary: '<Video 2>' }, { summary: '{{duration}}' },
+    { summary: 'x\nsummary' }, { summary: 'x'.repeat(1001) }]) {
+    assert.equal((await post('/h3', { revision: 0, profiles: { normal, sensitive: {} } })).status, 400);
+  }
+});
+
+test('automatic H3 uses one decision and the same custom profile on both sides of the split', async t => {
+  const { root, post } = await fixture(t);
+  const store = new ProjectStore(root);
+  const { project, canvas } = await store.createProject({ name: 'Lake' });
+  const ids = [project.id, canvas.id] as const;
+  await store.addNode(...ids, { id: 's', type: 'script', data: {
+    scriptShots: [shot, { ...shot, index: 2, id: 'b', title: 'Return' }], scriptTreatment: 'normal',
+  } });
+  await store.addNode(...ids, { id: 'v', type: 'video', data: { prompt: 'Dawn', model: 'local/minimax-h3-fl2va' } });
+  await store.connectNodes(...ids, { source: 's', target: 'v' });
+  const live = await store.getCanvas(...ids);
+  const plan = storyboardPlan(live, live.nodes.find(n => n.id === 'v')!)!;
+  const key = async () => fingerprint(await captureRunInputs(store, project, live, plan.video, undefined));
+  const original = await key();
+  const profiles = { normal: { summary: 'Day' }, sensitive: { detailed_description: 'Moving mist' } };
+  assert.equal((await post('/h3', { revision: 0, profiles })).status, 200);
+  assert.equal((await post('/h3', { revision: 0, profiles })).status, 409);
+  assert.notEqual(await key(), original);
+  let decisions = 0;
+  const requests: string[] = [];
+  const unexpected = async (): Promise<never> => { throw Error('unexpected'); };
+  const executor = new WorkflowExecutor(store, {
+    generateImage: unexpected, generateAudio: unexpected, generateText: unexpected,
+    decideWriting: async () => { decisions++; return { route: 'sensitive', confidence: 1 }; },
+    generateVideo: async input => {
+      requests.push(input.prompt);
+      return { model: input.model!, outputs: [{ buffer: Buffer.from('clip'), mimeType: 'video/mp4' }] };
+    },
+  });
+  t.mock.method(ffmpegMedia, 'stitchClips', async (opts: Parameters<typeof ffmpegMedia.stitchClips>[0]) => {
+    await writeFile(opts.outputPath, 'assembled');
+    return { outputPath: opts.outputPath, durationSec: 20, width: 480, height: 854, hasAudio: false, sizeBytes: 9 };
+  });
+  await assert.rejects(executor.runNode(...ids, 'v', { storyboardSettings: new Map([['v', 'obsolete']]) }), /settings changed/);
+  assert.equal(requests.length, 0);
+  const { node } = await executor.runNode(...ids, 'v');
+  assert.equal(decisions, 1);
+  assert.equal(requests.length, 2);
+  for (const text of requests) {
+    assert.equal(text.split('Moving mist').length, 2);
+    assert.ok(text.endsWith(sensitiveFraming));
+    assert.doesNotMatch(text, /Day/);
+  }
+  assert.match(requests[1], /Return/);
+  assert.equal(requests.join('\n\n'), storyboardPreview(plan, true, profiles.sensitive));
+  assert.equal(node.data.takeHistory?.at(-1)?.prompt, requests.join('\n\n'));
+});

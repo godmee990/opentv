@@ -133,6 +133,7 @@ export interface ConsistencyLock {
 }
 
 export interface NodeTake {
+  storyboardInput?: string;
   lora?: import('./lora.ts').LoraRender;
   id: string;
   createdAt: string;
@@ -152,8 +153,7 @@ export interface NodeTake {
   costUsd?: number;
   durationMs?: number;
   textContent?: string;
-  /** Only file-derived dimensions and durations are present on these outputs.
-   * Older video outputs may instead contain the requested duration. */
+  /** File-derived dimensions and durations. Legacy outputs may contain the requested duration. */
   outputMetadataSource?: 'file';
   upscaleNeedsReview?: true;
   outputAssets?: AssetRef[];

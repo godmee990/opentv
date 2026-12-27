@@ -1619,7 +1619,7 @@ export async function createServer(
         jobId,
         idempotencyKey,
         expectedRevision,
-        loraCompare, referenceReviews: checked?.referenceReviews, upscales: checked?.upscales, expectedVideoSpecs: expectedVideoSpecs as ExpectedVideoSpecs | undefined,
+        loraCompare, storyboardSettings: checked?.storyboardSettings, referenceReviews: checked?.referenceReviews, upscales: checked?.upscales, expectedVideoSpecs: expectedVideoSpecs as ExpectedVideoSpecs | undefined,
         confirmedVideoOrderId: typeof confirmedVideoOrderId === 'string' ? confirmedVideoOrderId : undefined,
         overrides: Object.keys(overrides).length > 0 ? overrides : undefined,
         signal,
@@ -1695,7 +1695,7 @@ export async function createServer(
         checkAccount: accountCheck(c.req.header('X-OpenTV-Account-Scope')),
         jobId,
         idempotencyKey,
-        ...(checked ? { nodeIds: checked.nodeIds, reviewedOverrides: checked.overrides, upscales: checked.upscales, referenceReviews: checked.referenceReviews } : scope),
+        ...(checked ? { nodeIds: checked.nodeIds, reviewedOverrides: checked.overrides, storyboardSettings: checked.storyboardSettings, upscales: checked.upscales, referenceReviews: checked.referenceReviews } : scope),
         expectedRevision: body.expectedRevision,
         expectedVideoSpecs: body.expectedVideoSpecs,
         concurrency: body.concurrency,
@@ -2392,7 +2392,7 @@ export async function createServer(
   });
 
   api.route('/file-transcription', fileTranscriptionRoutes(providers));
-  if (!options.canAccessProject) api.route('/director-center', directorRoutes(store.projectsRoot));
+  if (!options.canAccessProject) api.route('/director-center', directorRoutes(store.projectsRoot, providers));
   if (!options.canAccessProject) api.route('/loras', loraRoutes(providers, store, !!apiToken));
   if (!options.canAccessProject) api.route('/model-lab', modelLabRoutes(providers, store.projectsRoot));
   api.get('/providers/:id/text-target', async (c) => {
