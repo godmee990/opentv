@@ -8,7 +8,7 @@ import { existsSync, statSync, mkdirSync, readFileSync, renameSync, writeFileSyn
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import ts from 'typescript';
-import { combinedServer, combinedWeb, combinedModules, detailServer, detailWeb, detailModules, envelopeServer, envelopeWeb, envelopeModules, diagnosticsServer, diagnosticsWeb, diagnosticsModules, recheckServer, recheckWeb, recheckModules, authServer, authWeb, authModules, pickerServer, pickerWeb, pickerModules, previewServer, previewWeb, previewModules, leadsServer, leadsWeb, leadsModules, quickServer, quickWeb, quickModules, tagsServer, tagsWeb, tagsModules, modeModules, modeServer, modeWeb, dockModules, dockServer, dockWeb, flLoraModules, flLoraWeb } from './production-bundles.mjs';
+import { centerV1Server, centerV1Web, centerV1Modules, combinedServer, combinedWeb, combinedModules, detailServer, detailWeb, detailModules, envelopeServer, envelopeWeb, envelopeModules, diagnosticsServer, diagnosticsWeb, diagnosticsModules, recheckServer, recheckWeb, recheckModules, authServer, authWeb, authModules, pickerServer, pickerWeb, pickerModules, previewServer, previewWeb, previewModules, leadsServer, leadsWeb, leadsModules, quickServer, quickWeb, quickModules, tagsServer, tagsWeb, tagsModules, modeModules, modeServer, modeWeb, dockModules, dockServer, dockWeb, flLoraModules, flLoraWeb } from './production-bundles.mjs';
 import { draftModules, draftServer, draftWeb, loraModules, loraServer, loraWeb, independentModules, independentServer, independentWeb, freeformServer, freeformWeb, freeformModules, timedServer, timedWeb, timedModules, recoveryServer, recoveryWeb, recoveryModules, historyServer, historyWeb, historyModules, openingServer, openingWeb, openingModules, labModules, labServer, labWeb, integrationBase, h3Server, h3Web, previousServer, previousModules, productionServer, productionWeb, promptChanges, promptModules, storyboardServer, storyboardWeb, storyboardModules } from './production-bundles.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -121,6 +121,7 @@ export function plan() {
     [draftServer, [draftWeb, draftModules]],
     [modeServer, [modeWeb, modeModules]],
     [combinedServer, [combinedWeb, combinedModules]],
+    [centerV1Server, [centerV1Web, centerV1Modules]],
     [detailServer, [detailWeb, detailModules]],
     [envelopeServer, [envelopeWeb, envelopeModules]],
     [diagnosticsServer, [diagnosticsWeb, diagnosticsModules]],
