@@ -1,0 +1,190 @@
+diff --git a/server/index.ts b/server/index.ts
+index 762e128..7aee882 100644
+--- a/server/index.ts
++++ b/server/index.ts
+@@ -1650,3 +1650,3 @@ export async function createServer(
+         jobId, idempotencyKey, expectedRevision,
+-        loraCompare, referenceReviews: checked?.referenceReviews, upscales: checked?.upscales, expectedVideoSpecs: expectedVideoSpecs as ExpectedVideoSpecs | undefined,
++        loraCompare, storyboardSettings: checked?.storyboardSettings, referenceReviews: checked?.referenceReviews, upscales: checked?.upscales, expectedVideoSpecs: expectedVideoSpecs as ExpectedVideoSpecs | undefined,
+         mediaChoice, reviewedChoice: checked?.overrides.get(nodeId),
+@@ -1723,3 +1723,3 @@ export async function createServer(
+         idempotencyKey,
+-        ...(checked ? { nodeIds: checked.nodeIds, reviewedOverrides: checked.overrides, upscales: checked.upscales, referenceReviews: checked.referenceReviews } : scope),
++        ...(checked ? { nodeIds: checked.nodeIds, reviewedOverrides: checked.overrides, storyboardSettings: checked.storyboardSettings, upscales: checked.upscales, referenceReviews: checked.referenceReviews } : scope),
+         expectedRevision: body.expectedRevision,
+@@ -2301,3 +2301,3 @@ export async function createServer(
+   api.route('/file-transcription', fileTranscriptionRoutes(providers));
+-  if (!options.canAccessProject) api.route('/director-center', directorRoutes(store.projectsRoot));
++  if (!options.canAccessProject) api.route('/director-center', directorRoutes(store.projectsRoot, providers));
+   if (!options.canAccessProject) api.route('/loras', loraRoutes(providers, store, !!apiToken));
+diff --git a/server/workflows/execution-guard.ts b/server/workflows/execution-guard.ts
+index f7eba01..dac1b2b 100644
+--- a/server/workflows/execution-guard.ts
++++ b/server/workflows/execution-guard.ts
+@@ -9,2 +9,3 @@ import { CanvasRevisionConflictError } from '../projects/store.ts';
+ export interface ExecutionOptions {
++  storyboardSettings?: ReadonlyMap<string, string>;
+   locale?: string;
+diff --git a/server/workflows/executor.ts b/server/workflows/executor.ts
+index 5874472..84b9547 100644
+--- a/server/workflows/executor.ts
++++ b/server/workflows/executor.ts
+@@ -1,3 +1,3 @@
+ import { submissionPrompt } from './submission-prompt.ts';
+-import { h3Submission, type InputMeta } from './h3-submission.ts';
++import type { InputMeta } from './h3-submission.ts';
+ import { referenceImagesInOrder } from '../../shared/h3-opening.ts';
+@@ -9,7 +9,7 @@ import { activeStack, flFrameCount, loraPrompt, type LoraRender } from '../../sh
+ import { recordResult } from '../lora-library.ts';
+-import { incompleteEdit, independentStoryboard, shotTreatment } from '../../shared/independent-storyboard.ts';
+-import { storyboardPlan, storyboardNode, storyboardDirections } from '../../shared/storyboard-plan.ts';
++import { incompleteEdit, independentStoryboard, storyboardTreatment } from '../../shared/independent-storyboard.ts';
++import { storyboardPlan, storyboardNode } from '../../shared/storyboard-plan.ts';
+ import { decisionKey, resolveTreatment, resolveSensitiveWriter } from '../../shared/treatment.ts';
+ import { parseShotsFromLlm } from '../storyboard-parser.ts';
+-import { directorSystem } from '../director-center.ts';
++import { writerMessages } from '../director-center.ts';
+ import { storyboardWriting } from '../storyboard.ts';
+@@ -1750,3 +1750,3 @@ export class WorkflowExecutor {
+     const plan = storyboardPlan(canvas, effectiveNode);
+-    const { prompt: combinedPrompt } = await submissionPrompt(this.store, canvas, effectiveNode, upstream);
++    const { prompt: combinedPrompt, story } = await submissionPrompt(this.store, canvas, effectiveNode, upstream);
+     const hasDirectOrMissingImage = upstream.directImagePaths.length > 0 || upstream.missingDirectImages.length > 0;
+@@ -1799,3 +1799,3 @@ export class WorkflowExecutor {
+     }
+-    return { upstream, combinedPrompt, videoMode, firstFramePath, lastFramePath, context };
++    return { upstream, combinedPrompt, story, videoMode, firstFramePath, lastFramePath, context };
+   }
+@@ -1811,8 +1811,10 @@ export class WorkflowExecutor {
+     const plan = storyboardPlan(canvas, node);
+-    const treatment = shotTreatment(canvas, node, plan, resolveTreatment(canvas, node).treatment);
++    const treatment = storyboardTreatment(canvas, node, plan);
+     const base = loraPrompt(submission.prompt, stack);
+-    const prompt = treatment === 'auto' ? base : await videoGenerationPrompt(this.providers, base, 'reference-to-video',
++    const prompt = submission.story ? submission.story.render(treatment === 'auto' ? 'normal' : treatment, stack).join('\n\n')
++      : treatment === 'auto' ? base : await videoGenerationPrompt(this.providers, base, 'reference-to-video',
+       { ...node, data: { ...node.data, videoTreatment: treatment } }, canvas.nodes, upstream.referenceImagePaths.length);
+-    return { inputs: submission.inputs.map(({ aliases: _aliases, ...input }) => input), prompt, loras,
+-      pending: treatment === 'auto' || !submission.inputs.length || (plan?.segments.length ?? 1) > 1 };
++    const alternative = treatment === 'auto' && submission.story ? submission.story.render('sensitive', stack).join('\n\n') : undefined;
++    return { alternative, inputs: submission.inputs.map(({ aliases: _aliases, ...input }) => input), prompt, loras,
++      pending: treatment === 'auto' || (!submission.story && !submission.inputs.length) };
+   }
+@@ -2030,2 +2032,4 @@ export class WorkflowExecutor {
+       ? priorState(canvas, nodeId) : undefined;
++    inputs?.story?.verify(options.storyboardSettings?.get(nodeId));
++    let storyboardPrompts: string[] | undefined;
+     const plannedPrompt = inputs?.combinedPrompt ?? accepted?.take.prompt ?? '';
+@@ -2048,3 +2051,3 @@ export class WorkflowExecutor {
+       node.data, Object.entries(options.overrides ?? {}).sort(([a], [b]) => a.localeCompare(b)),
+-      requiredProviderId, project.aspectRatio, combinedPrompt, inputs?.firstFramePath, inputs?.lastFramePath,
++      requiredProviderId, project.aspectRatio, combinedPrompt, inputs?.story?.input, inputs?.firstFramePath, inputs?.lastFramePath,
+       inputs?.upstream.referenceImagePaths, inputs?.upstream.videoClipPaths.map(clip => clip.path), inputs?.upstream.audioTracks.map(track => track.path),
+@@ -2325,3 +2328,3 @@ export class WorkflowExecutor {
+           id: batch?.takeId ?? `take-${randomUUID().slice(0, 6)}`, createdAt: new Date().toISOString(),
+-          modelId: usedModel, providerId: usedProviderId, prompt: combinedPrompt,
++          modelId: usedModel, providerId: usedProviderId, prompt: storyboardPrompts?.[0] ?? combinedPrompt,
+           ...(lora && { lora, durationMs: loraElapsed }),
+@@ -2413,6 +2416,3 @@ export class WorkflowExecutor {
+             }),
+-            prompt: director ? writing.prompt + refNote : `请把以下故事或创意按要求的镜数和时长拆解为分镜 JSON（未指定时建议 3-5 镜）：\n\n${writing.prompt}` +
+-                (sensitive ? '' : '\n\n严格返回 JSON 格式：{"title":"剧名","totalDurationSec":2,"shots":[{"index":1,"title":"镜头标题","scene":"中文场景描述","camera":"运镜","visualPrompt":"detailed English visual prompt for keyframe image generation","motionPrompt":"camera and subject motion prompt for I2V","dialogue":"中文台词","durationSec":2}]}'),
+-            systemPrompt: director ? directorSystem(this.store.hosted ? '' : this.store.projectsRoot, writing.route, writing.guidance)
+-              : '你是专业短剧与漫剧分镜编剧。只输出合法 JSON，不要多余解释。' + writing.guidance,
++            ...writerMessages(this.store.hosted ? '' : this.store.projectsRoot, director, writing, refNote),
+             responseFormatJson: true, signal,
+@@ -2624,5 +2624,5 @@ export class WorkflowExecutor {
+         if (!videoReview && !atlasUpscalerId('video', effectiveNode.data)) resolvedTakeResolution ??= '720p';
+-        const treatment = shotTreatment(canvas, effectiveNode, plan, resolveTreatment(canvas, effectiveNode).treatment);
++        const treatment = storyboardTreatment(canvas, effectiveNode, plan);
+         updatePatch.decisionKey = 'manual';
+-        const videoPrompt = await videoGenerationPrompt(this.providers, loraPrompt(combinedPrompt, stack), videoMode,
++        const classifiedPrompt = await videoGenerationPrompt(this.providers, loraPrompt(combinedPrompt, stack), videoMode,
+           { ...effectiveNode, data: { ...effectiveNode.data, videoTreatment: treatment } },
+@@ -2633,2 +2633,5 @@ export class WorkflowExecutor {
+
++        const route = treatment === 'auto' ? updatePatch.videoDecision === 'sensitive' ? 'sensitive' : 'normal' : treatment;
++        storyboardPrompts = inputs?.story?.render(route, stack, state ? '\n' + state.prompt : '');
++        const videoPrompt = storyboardPrompts?.[0] ?? classifiedPrompt;
+         const inputKey = videoOrderInputKey(project, canvas, requestedNode, Boolean(editModel));
+@@ -2669,9 +2672,4 @@ export class WorkflowExecutor {
+           const part = parts?.[batchIdx];
+-          let partPrompt = videoPrompt;
+-          if (part && batchIdx) {
+-            const text = storyboardDirections(part, plan!.manifest, !effectiveNode.data.generateAudio, effectiveNode.data.prompt);
+-            const compiled = plan!.local && requestedModel === 'local/minimax-h3-ref2va'
+-              ? h3Submission(canvas, effectiveNode, text, upstream, true, plan!.soundtracks).prompt : text;
+-            partPrompt = compiled + videoPrompt.slice(combinedPrompt.length);
+-          }
++          const partPrompt = storyboardPrompts?.[parts ? batchIdx : 0] ?? videoPrompt;
++          inputs?.story?.verify();
+           const draft = { id: orderId, jobId, canvasId: canvas.id, nodeId, inputKey, imageInputs, completionDigest: guarded ? receipt.completionDigest : undefined };
+@@ -2679,3 +2677,3 @@ export class WorkflowExecutor {
+             id: `take-${orderId}`, createdAt: startedAt, modelId, providerId: 'opendesign-account',
+-            prompt: combinedPrompt, aspectRatio, durationSec: resolvedTakeDurationSec, resolution: resolvedTakeResolution,
++            prompt: storyboardPrompts ? partPrompt : combinedPrompt, aspectRatio, durationSec: resolvedTakeDurationSec, resolution: resolvedTakeResolution,
+             mode: validationContext.mode, outscale: videoReview?.outscale,
+@@ -2690,2 +2688,3 @@ export class WorkflowExecutor {
+             beforeDispatch: async (submission, spec) => {
++              inputs?.story?.verify();
+               if (lora && reviewInputs) {
+@@ -2859,3 +2858,3 @@ export class WorkflowExecutor {
+           const savedVideo = await saveVideoOutputs(this.store, project.id, canvas.id, nodeId,
+-            { modelId: usedModel, prompt: combinedPrompt, durationSec: videoOrder?.take.durationSec },
++            { modelId: usedModel, prompt: storyboardPrompts ? partPrompt : combinedPrompt, durationSec: videoOrder?.take.durationSec },
+             res.outputs,
+@@ -3162,6 +3161,4 @@ export class WorkflowExecutor {
+           : {}),
+-        prompt: plan && plan.segments.length > 1
+-          ? plan.segments.map(part => storyboardDirections(part, plan.manifest,
+-            !effectiveNode.data.generateAudio, effectiveNode.data.prompt)).join('\n\n')
+-          : combinedPrompt,
++        prompt: storyboardPrompts?.join('\n\n') ?? combinedPrompt,
++        ...(inputs?.story && plan?.mode === 'bound' && { storyboardInput: inputs.story.evidence }),
+         costUsd: videoOrder ? videoOrder.take.costUsd : savedBatchTake ? Math.max(0, costUsd - savedTakeCost) : costUsd,
+@@ -4258,2 +4255,3 @@ export class WorkflowExecutor {
+                 canAccessProject: options.canAccessProject,
++                storyboardSettings: options.storyboardSettings,
+                 referenceReviews: options.referenceReviews,
+diff --git a/server/workflows/run-review.ts b/server/workflows/run-review.ts
+index 29e7b08..3b6d171 100644
+--- a/server/workflows/run-review.ts
++++ b/server/workflows/run-review.ts
+@@ -1 +1,3 @@
++import { storyboardInput } from '../../shared/independent-storyboard.ts';
++import { h3Settings } from '../director-center.ts';
+ import { flFrameCount } from '../../shared/lora.ts';
+@@ -5,3 +7,3 @@ import { computeStructuralCanvasRevision } from '../agents/turn-guard.ts';
+ import { bindExecutionProvider } from './execution-provider.ts';
+-import { storyboardNode } from '../../shared/storyboard-plan.ts';
++import { storyboardNode, storyboardPlan } from '../../shared/storyboard-plan.ts';
+ import { usesRef2vaCompanion } from '../providers/local-ref2va.ts';
+@@ -77,2 +79,6 @@ export async function captureRunInputs(store: ProjectStore, project: ProjectMeta
+   delete inputs.videoDecision;
++  const plan = storyboardPlan(canvas, node);
++  if (plan?.local && !store.hosted) {
++    inputs.storyboard = [storyboardInput(canvas, node, plan, h3Settings(store.projectsRoot).profiles), plan.segments, plan.manifest];
++  }
+   const opening = h3Opening(canvas, node);
+@@ -235,2 +241,6 @@ export async function reviewRun(store: ProjectStore, projectId: string, canvasId
+     }
++    const plan = storyboardPlan(canvas, node);
++    if (plan?.local && !store.hosted) {
++      rows[i].storyboardSettings = digest(storyboardInput(canvas, node, plan, h3Settings(store.projectsRoot).profiles));
++    }
+     const model = reviewModel(node, models);
+@@ -256,2 +266,7 @@ export async function reviewRun(store: ProjectStore, projectId: string, canvasId
+       rows[i].references = await flReview(providers.configPath, model, provider, node.data, store.projectsRoot);
++      if (plan?.local) {
++        const { WorkflowExecutor } = await import('./executor.ts');
++        const { createWorkflowProviderAdapter } = await import('../providers/store.ts');
++        rows[i].h3 = await new WorkflowExecutor(store, createWorkflowProviderAdapter(providers)).previewH3(project, local, node, planned, canAccessProject);
++      }
+     } else if (reference && rows[i].state !== 'reuse' && !rows[i].aspectRatios) {
+@@ -347,3 +362,5 @@ export function confirmRun(review: RunReview, confirmation: RunConfirmation, can
+   if (issue) throw new NodeValidationError(issue.message, issue.code);
+-  return { nodeIds, overrides, snapshot, upscales, referenceReviews };
++  const storyboardSettings = new Map(review.rows.flatMap(row =>
++    row.storyboardSettings ? [[row.id, row.storyboardSettings] as const] : []));
++  return { nodeIds, overrides, snapshot, upscales, referenceReviews, storyboardSettings };
+ }
