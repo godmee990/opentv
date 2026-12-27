@@ -23,7 +23,8 @@ async function fourShots(t: TestContext, afterReferenceRead?: (path: string) => 
   const env = t.mock.property(process, 'env');
   env.env = {
     PATH: env.env.PATH, SystemRoot: env.env.SystemRoot, NODE_TEST_CONTEXT: env.env.NODE_TEST_CONTEXT,
-    HOME: home, USERPROFILE: home, AMR_HOME: path.join(home, '.amr'),
+    HOME: home, USERPROFILE: home, TEMP: home, TMP: home, TMPDIR: home, CHROME_PATH: env.env.CHROME_PATH,
+    AMR_HOME: path.join(home, '.amr'),
     OPENTV_HOME: home, OPENTV_TELEMETRY: '0', OPENTV_PRISM_ENV: 'off',
   };
   const studio = await createServer({
@@ -42,6 +43,7 @@ async function fourShots(t: TestContext, afterReferenceRead?: (path: string) => 
     { ...findCuratedModel(image)! }, { ...findCuratedModel(editor)! },
   ];
   const provider = { id: providerId, kind: providerId, name: 'Mock AtlasCloud', enabled: true, hasApiKey: true };
+  t.mock.method(providers, 'decideWriting', async () => ({ route: 'general', confidence: 1 }));
   t.mock.method(providers, 'listProviders', async () => [provider]);
   t.mock.method(providers, 'resolveModel', async (id: string) => {
     const model = models.find(item => item.id === id);

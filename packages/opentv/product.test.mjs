@@ -206,15 +206,19 @@ test('the mounted product omits standalone outbound attribution parameters', asy
   }
 });
 
-test('entry CSS keeps Stage3D and shared balance cards while loading route-specific styles on demand', async () => {
+test('entry CSS keeps shared balance cards and loads scoped Stage3D styles with the node', async () => {
   const dist = new URL('./dist/', import.meta.url);
   const styles = (await readdir(dist)).filter((name) => /^opentv-[\w-]+\.css$/.test(name));
   assert.equal(styles.length, 1);
   const entry = await readFile(new URL('App.js', dist), 'utf8');
   assert.ok(entry.includes(`import "./${styles[0]}"`));
   const css = await readFile(new URL(styles[0], dist), 'utf8');
-  assert.match(css, /\.otv-stage3d-section/);
-  assert.match(css, /\.otv-stage3d-chip/);
+  const stage = (await readdir(dist)).find(name => /^Stage3DNode-[\w-]+\.js$/.test(name));
+  assert.ok(stage);
+  const chunk = await readFile(new URL(stage, dist), 'utf8');
+  assert.match(chunk, /\[data-od-product=opentv\] \.otv-stage3d-section/);
+  assert.match(chunk, /\[data-od-product=opentv\] \.otv-stage3d-chip/);
+  assert.doesNotMatch(css, /\.otv-stage3d-(section|chip)/);
   assert.match(css, /\.otv-kpi-strip\b/);
   assert.match(css, /\.otv-kpi-cell\b/);
   assert.doesNotMatch(css, /\.adp-root\b|\.otv-sc-nav\b|\.otv-usage-project-filters\b/);
