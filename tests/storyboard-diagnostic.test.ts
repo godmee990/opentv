@@ -103,13 +103,22 @@ test('script and director record the actual manual and automatic writer requests
         assert.equal(example.totalDurationSec, example.shots.reduce((sum: number, shot: { durationSec: number }) => sum + shot.durationSec, 0));
         assert.match(systemPrompt ?? '', /Honor explicit output language/);
       }
-      const response = await generateCompatibleText({ baseUrl: 'https://fixture.invalid/v1', model: 'mock', messages: [] },
-        async () => Response.json({ id: 'gen-fixture', model: 'actual', provider: 'mock',
+      const response = await generateCompatibleText({
+        baseUrl: 'https://fixture.invalid/v1', model: 'mock',
+        messages: [{ role: 'system', content: systemPrompt ?? '' }, { role: 'user', content: input.prompt }],
+      }, async (_url, init) => {
+        const { messages } = JSON.parse(String(init?.body));
+        assert.deepEqual(messages[0], { role: 'system', content: systemPrompt });
+        assert.deepEqual(messages[1], { role: 'user', content: input.prompt });
+        if (systemPrompt?.startsWith('Direct wide.')) assert.match(messages[0].content, /Return JSON.*totalDurationSec.*durationSec/);
+        if (systemPrompt?.startsWith('Direct close.')) assert.match(messages[0].content, /plotPreserved[\s\S]*storyEvent/);
+        return Response.json({ id: 'gen-fixture', model: 'actual', provider: 'mock',
           choices: [{ finish_reason: 'stop', native_finish_reason: 'end_turn', message: {
             content: input.providerId === 'openrouter' || input.providerId === 'alternate'
               ? '{"plotPreserved":true,"shots":[{"scene":"train","durationSec":2,"storyEvent":"private brief"}]}'
               : input.systemPrompt?.startsWith('Direct') ? 'I cannot help' : '{"shots":[{"scene":"train","durationSec":2}]}',
-          } }] }));
+          } }] });
+      });
       return { text: response.content, model: 'mock', finishReason: response.finishReason };
     },
   };
