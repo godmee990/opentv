@@ -71,3 +71,36 @@ test('a quick test sends the saved system separately, preserves references and s
     { role: 'system', content }, { role: 'user', content: prompt },
   ]));
 });
+
+test('preset changes are profile scoped, survive old settings writes and leave active instructions alone', async t => {
+  const { root, app, post, prompts } = await fixture(t);
+  const legacy = { revision: 12, prompts: { ...prompts, shot: 'Legacy shot' } };
+  await writeFile(join(root, '.director-center.json'), JSON.stringify(legacy));
+  const edit = (body: unknown) => app.request('/presets', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const create = { revision: 0, action: 'create', name: 'Wide   Angle', profile: 'shot', prompt: 'Hold still' };
+  for (const invalid of [{ name: ' ' }, { name: 'a'.repeat(61) }, { prompt: ' ' }, { prompt: '\0' },
+    { prompt: 'a'.repeat(8001) }, { profile: 'script' }, { revision: -1 }, { id: 'builtin' }]) {
+    assert.equal((await edit({ ...create, ...invalid })).status, 400);
+  }
+  const first = await (await edit(create)).json();
+  const id = first.items[0].id;
+  assert.equal(first.revision, 1);
+  assert.equal((await edit(create)).status, 409);
+  assert.equal((await edit({ ...create, name: ' wide angle ', revision: 1 })).status, 400);
+  assert.equal((await edit({ ...create, profile: 'general', revision: 1 })).status, 200);
+  assert.equal((await edit({ action: 'delete', id, profile: 'general', revision: 2 })).status, 404);
+  assert.equal((await edit({ action: 'rename', id, profile: 'shot', revision: 2, name: 'Detail' })).status, 200);
+  const updated = await (await edit({ action: 'update', id, profile: 'shot', revision: 3, prompt: 'Pan' })).json();
+  assert.deepEqual(updated.items[0], { id, profile: 'shot', name: 'Detail', prompt: 'Pan' });
+  assert.equal(directorSettings(root).prompts.shot, 'Legacy shot');
+  assert.equal((await post(legacy)).status, 200);
+  assert.deepEqual(await (await directorRoutes(root).request('/presets')).json(), updated);
+  const remaining = await (await edit({ action: 'delete', id, profile: 'shot', revision: 4 })).json();
+  assert.deepEqual(remaining.items, [updated.items[1]]);
+  await writeFile(join(root, '.director-presets.json'), '{');
+  assert.equal((await app.request('/presets')).status, 500);
+  assert.equal((await edit(create)).status, 500);
+  assert.equal(directorSettings(root).prompts.shot, 'Legacy shot');
+});

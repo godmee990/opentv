@@ -5,7 +5,7 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import * as z from 'zod';
 import { shotSystem } from '../shared/lora.ts';
-import { directorLimit, type DirectorPrompts, type DirectorSettings } from '../shared/director-center.ts';
+import { directorLimit, directorProfiles, presetNameKey, presetNameLimit, type PresetLibrary, type DirectorPrompts, type DirectorSettings } from '../shared/director-center.ts';
 
 const direction = 'Direct a compact storyboard. Default to Chinese unless requested otherwise.';
 const defaults: DirectorPrompts = { shot: shotSystem, general: direction, sensitive: direction };
@@ -15,6 +15,44 @@ const schema = z.strictObject({
   prompts: z.strictObject({ shot: text, general: text, sensitive: text }),
 });
 const file = '.director-center.json';
+
+function persist(root: string, filename: string, saved: unknown) {
+  mkdirSync(root, { recursive: true });
+  const temp = join(root, filename + '.' + randomUUID());
+  writeFileSync(temp, JSON.stringify(saved), { flag: 'wx', mode: 0o600 });
+  try {
+    renameSync(temp, join(root, filename));
+  } catch (error) {
+    unlinkSync(temp);
+    throw error;
+  }
+}
+
+const presetsFile = '.director-presets.json';
+const profile = z.enum(directorProfiles);
+const id = z.uuid();
+const name = z.string().trim().min(1).max(presetNameLimit).refine(value => !/\p{Cc}/u.test(value) && !!presetNameKey(value));
+const prompt = z.string().max(directorLimit).pipe(text);
+const revision = schema.shape.revision;
+const change = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('create'), revision, profile, name, prompt }),
+  z.strictObject({ action: z.literal('rename'), revision, profile, id, name }),
+  z.strictObject({ action: z.literal('update'), revision, profile, id, prompt }),
+  z.strictObject({ action: z.literal('delete'), revision, profile, id }),
+]);
+const library = z.strictObject({
+  revision, items: z.array(z.strictObject({ profile, id, name, prompt })),
+}).refine(({ items }) => new Set(items.map(item => item.id)).size === items.length &&
+  new Set(items.map(item => item.profile + ':' + presetNameKey(item.name))).size === items.length);
+
+function readLibrary(root: string): PresetLibrary {
+  try {
+    return library.parse(JSON.parse(readFileSync(join(root, presetsFile), 'utf8')));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    return { revision: 0, items: [] };
+  }
+}
 
 export function directorSettings(root: string): DirectorSettings {
   if (root) {
@@ -43,28 +81,44 @@ export function directorRoutes(root: string) {
   });
   app.onError((_error, c) => c.json({ error: 'storage' }, 500));
   app.get('/', c => c.json(directorSettings(root)));
-  app.post('/', bodyLimit({ maxSize: 160 * 1024 }), async c => {
+  app.get('/presets', c => c.json(readLibrary(root)));
+  app.post('*', bodyLimit({ maxSize: 160 * 1024 }), async (c, next) => {
     if (c.req.header('Content-Type')?.split(';')[0] !== 'application/json') return c.json({ error: 'invalid' }, 415);
-    let raw: unknown;
     try {
-      raw = await c.req.json();
+      await c.req.json();
     } catch {
       return c.json({ error: 'invalid' }, 400);
     }
-    const body = schema.safeParse(raw);
+    await next();
+  });
+  app.post('/presets', async c => {
+    const parsed = change.safeParse(await c.req.json());
+    if (!parsed.success) return c.json({ error: 'invalid' }, 400);
+    const edit = parsed.data;
+    const current = readLibrary(root);
+    if (current.revision !== edit.revision) return c.json({ error: 'conflict' }, 409);
+    const { items } = current;
+    if (edit.action === 'create') {
+      items.push({ id: randomUUID(), profile: edit.profile, name: edit.name, prompt: edit.prompt });
+    } else {
+      const index = items.findIndex(item => item.profile === edit.profile && item.id === edit.id);
+      if (index < 0) return c.json({ error: 'missing' }, 404);
+      if (edit.action === 'delete') items.splice(index, 1);
+      else if (edit.action === 'rename') items[index].name = edit.name;
+      else items[index].prompt = edit.prompt;
+    }
+    const next = library.safeParse({ revision: current.revision + 1, items });
+    if (!next.success) return c.json({ error: 'duplicate' }, 400);
+    persist(root, presetsFile, next.data);
+    return c.json(next.data);
+  });
+  app.post('/', async c => {
+    const body = schema.safeParse(await c.req.json());
     if (!body.success) return c.json({ error: 'invalid' }, 400);
     const { revision, prompts } = body.data;
     if (revision !== directorSettings(root).revision) return c.json({ error: 'conflict' }, 409);
-    mkdirSync(root, { recursive: true });
-    const temp = join(root, file + '.' + randomUUID());
     const saved = { revision: revision + 1, prompts };
-    writeFileSync(temp, JSON.stringify(saved), { flag: 'wx', mode: 0o600 });
-    try {
-      renameSync(temp, join(root, file));
-    } catch (error) {
-      unlinkSync(temp);
-      throw error;
-    }
+    persist(root, file, saved);
     return c.json({ ...saved, defaults });
   });
   return app;

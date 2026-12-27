@@ -3,3 +3,14 @@ export type DirectorProfile = typeof directorProfiles[number];
 export type DirectorPrompts = Record<DirectorProfile, string>;
 export type DirectorSettings = { revision: number; prompts: DirectorPrompts; defaults: DirectorPrompts };
 export const directorLimit = 8000;
+
+export type DirectorPreset = { id: string; profile: DirectorProfile; name: string; prompt: string };
+export type PresetLibrary = { revision: number; items: DirectorPreset[] };
+export type PresetChange = { revision: number; profile: DirectorProfile } & (
+  | { action: 'create'; name: string; prompt: string }
+  | { action: 'rename'; id: string; name: string }
+  | { action: 'update'; id: string; prompt: string }
+  | { action: 'delete'; id: string }
+);
+export const presetNameLimit = 60;
+export const presetNameKey = (name: string) => name.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
