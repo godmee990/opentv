@@ -125,7 +125,7 @@ export default defineConfig({
           }
           // Sculta setup messages are needed by API errors before the full dictionaries load.
           if (normalized.endsWith('/web/src/i18n/sculta-setup.ts')) return 'opentv-api';
-          if (normalized.startsWith(apiDir) && normalized !== apiDir + 'homePlacements.ts') {
+          if (normalized.startsWith(apiDir) && !['homePlacements.ts', 'director-center.ts', 'lora.ts'].includes(normalized.slice(apiDir.length))) {
             return 'opentv-api';
           }
           if (!normalized.includes('/node_modules/')) {

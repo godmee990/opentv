@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
-import { z } from 'zod';
+import * as z from 'zod';
 import { shotSystem } from '../shared/lora.ts';
 import { directorLimit, type DirectorPrompts, type DirectorSettings } from '../shared/director-center.ts';
 

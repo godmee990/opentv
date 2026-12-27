@@ -87,7 +87,7 @@ function prepare(dir) {
   run(dir, 'git', 'apply', '--no-index', '--recount', mentions);
   const quick = join(dir, 'quick.patch');
   run(root, 'git', 'diff', '-U1', '--output=' + quick, tagsRevision, desktopRevision,
-    '--', 'server', 'shared', 'web/src', ':!web/src/api/client.ts');
+    '--', 'server', 'shared', 'web/src', 'web/vite.config.ts', ':!web/src/api/client.ts');
   write(quick, read(quick).replace('selections: {} }, undefined, () => set(', 'selections: {} }, undefined, undefined, undefined, () => set('));
   run(dir, 'git', 'apply', '--no-index', quick);
   const client = join(dir, 'web/src/api/client.ts');
