@@ -259,7 +259,7 @@ describe('OpenDesign TV History Router & SPA Fallback Tests', () => {
         '/mcp-hub',
         '/plugins',
         '/skills',
-        '/model-lab', '/loras', '/usage',
+        '/model-lab', '/loras', '/director-center', '/usage',
         '/pricing',
         '/academy',
         '/featured',
@@ -1775,7 +1775,7 @@ describe('OpenDesign TV History Router & SPA Fallback Tests', () => {
       for (const [restoredRoute, expectedSelector] of [
         ['/academy', 'main h1.otv-page-title'],
         ['/challenge', 'main h1.otv-page-title'],
-        ['/loras', '[data-testid="loras"]'], ['/model-lab', '[data-testid="model-lab"]'],
+        ['/director-center', '[data-testid="director-center"]'], ['/loras', '[data-testid="loras"]'], ['/model-lab', '[data-testid="model-lab"]'],
         ['/usage', '[data-testid="usage-view"]'],
       ] as const) {
         await page.goto(`${url}${restoredRoute}`, { waitUntil: 'domcontentloaded', timeout: 20_000 });

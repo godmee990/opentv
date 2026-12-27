@@ -6,7 +6,7 @@ import { loraLibrary, loraProgress, matchesLora } from '../api/lora';
 import { exampleFor, LoraExample } from './LoraExample';
 import { LoraQuickTest } from './LoraQuickTest';
 import { LoraDraftPanel } from './LoraDraftPanel';
-import { useI18n } from '../store/useI18n';
+import { useLoraCopy } from './useLoraCopy';
 import './lora.css';
 
 const grades: Grade[] = ['fair', 'good', 'excellent'];
@@ -17,7 +17,7 @@ type Action = (...args: Parameters<typeof loraLibrary>) => Promise<boolean>;
 const installing = (file: LoraEntry) => !!file.progress && file.progress.phase !== 'failed';
 
 function InstallStatus({ file, detail }: { file: LoraEntry; detail?: boolean }) {
-  const t = useI18n().lora;
+  const t = useLoraCopy();
   const state = file.progress;
   if (!state) return file.installed ? <strong className="lr-installed">{t.installed}</strong> : detail ? <small>{t.absent}</small> : null;
   if (state.phase === 'failed') return <span role={detail ? 'alert' : undefined}>{t.failed} · {t.failures[state.at]}</span>;
@@ -32,7 +32,7 @@ function InstallStatus({ file, detail }: { file: LoraEntry; detail?: boolean }) 
 }
 
 export default function LoraPage() {
-  const t = useI18n().lora;
+  const t = useLoraCopy();
   const [library, setLibrary] = useState<LoraCatalog>({ files: [], combos: [] });
   const [selected, select] = useState('');
   const [query, search] = useState('');
@@ -173,7 +173,7 @@ export default function LoraPage() {
 function Details({ file, install, act, busy, ready }: {
   file: LoraEntry; install: (file: LoraEntry) => Promise<void>; act: Action; busy: boolean; ready: boolean;
 }) {
-  const t = useI18n().lora;
+  const t = useLoraCopy();
   const [testing, test] = useState<{ prompt: string; insert: boolean }>();
 
   const notes = useRef<HTMLTextAreaElement>(null);

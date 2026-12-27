@@ -7,7 +7,7 @@ import type { AssetRef } from '@shared/types';
 import { api } from '../api/client';
 import { loadLead, saveLead, prepareLoraTest } from '../api/lora';
 import { useAppStore } from '../store/useAppStore';
-import { useI18n } from '../store/useI18n';
+import { useLoraCopy } from './useLoraCopy';
 
 type State = { phase: 'draft' | 'reviewing' | 'submitting' | 'running' }
   | { phase: 'review'; target: LoraTestTarget; signature: string; host: string; prompt: string }
@@ -15,7 +15,7 @@ type State = { phase: 'draft' | 'reviewing' | 'submitting' | 'running' }
   | { phase: 'complete'; project: string; asset: AssetRef };
 
 function LeadImage({ image, role, change }: { image?: File; role: LeadRole; change: (file?: File) => void }) {
-  const t = useI18n().lora;
+  const t = useLoraCopy();
   const [url, preview] = useState('');
   useEffect(() => {
     if (!image) return;
@@ -42,7 +42,7 @@ function LeadImage({ image, role, change }: { image?: File; role: LeadRole; chan
 export function LoraQuickTest({ file, example, insertTriggers, strength, refresh, close }: {
   file: LoraEntry; example: string; insertTriggers: boolean; strength: number; refresh: () => Promise<boolean>; close: (rate?: boolean) => void;
 }) {
-  const t = useI18n().lora;
+  const t = useLoraCopy();
   const q = t.test;
   const scope = useAppStore(s => s.accountStatus?.accountScope);
   const [slot] = useState(() => slotFor(file));

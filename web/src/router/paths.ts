@@ -9,6 +9,7 @@ export type HomeTab =
   | 'assets'
   | 'mcp'
   | 'plugins'
+  | 'director-center'
   | 'loras'
   | 'model-lab'
   | 'usage'
@@ -30,7 +31,7 @@ export const HOME_TAB_PATHS = {
   assets: '/assets',
   mcp: '/mcp-hub',
   plugins: '/plugins',
-  ...(!mounted && { loras: '/loras', 'model-lab': '/model-lab' }),
+  ...(!mounted && { 'director-center': '/director-center', loras: '/loras', 'model-lab': '/model-lab' }),
   usage: '/usage',
   pricing: '/pricing',
   academy: '/academy',

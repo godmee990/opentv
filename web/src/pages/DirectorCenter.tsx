@@ -1,0 +1,104 @@
+import { useEffect, useState } from 'react';
+import { Button } from 'open-design-ui/button';
+import { directorLimit, directorProfiles, type DirectorProfile, type DirectorPrompts, type DirectorSettings } from '@shared/director-center';
+import { ApiError } from '../api/job-poll';
+import { loadDirectorSettings, saveDirectorSettings } from '../api/director-center';
+import { directorCopy } from '../i18n/director-center';
+import { useI18n } from '../store/useI18n';
+import { useAppStore } from '../store/useAppStore';
+import './director-center.css';
+
+export default function DirectorCenter() {
+  const title = useI18n().lora.directorCenter;
+  const t = useAppStore(state => directorCopy[state.locale]);
+  const [key, select] = useState<DirectorProfile>('shot');
+  const [saved, setSaved] = useState<DirectorSettings>();
+  const [draft, setDraft] = useState<DirectorPrompts>();
+  const [status, setStatus] = useState<'loading' | 'load' | 'ready' | 'saving' | 'saved' | 'failed' | 'conflict'>('loading');
+  const [version, reload] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadDirectorSettings(controller.signal).then(result => {
+      if (controller.signal.aborted) return;
+      setSaved(result);
+      setDraft(result.prompts);
+      setStatus('ready');
+    }).catch(() => {
+      if (!controller.signal.aborted) setStatus('load');
+    });
+    return () => controller.abort();
+  }, [version]);
+
+  const busy = status === 'saving' || status === 'loading';
+  const changed = (id: DirectorProfile) => draft?.[id] !== saved?.prompts[id];
+  const dirty = directorProfiles.some(changed);
+  const valid = directorProfiles.every(id => draft?.[id].trim() && draft[id].length <= directorLimit);
+  const change = (value: string) => {
+    if (!draft || busy) return;
+    setDraft({ ...draft, [key]: value });
+    if (status !== 'conflict' && status !== 'load') setStatus('ready');
+  };
+  const save = async () => {
+    if (!saved || !draft || !valid || busy) return;
+    setStatus('saving');
+    try {
+      const result = await saveDirectorSettings({ revision: saved.revision, prompts: draft });
+      setSaved(result);
+      setDraft(result.prompts);
+      setStatus('saved');
+    } catch (error) {
+      setStatus(error instanceof ApiError && error.status === 409 ? 'conflict' : 'failed');
+    }
+  };
+  const blocked = status === 'load' || status === 'conflict';
+  return <section className="dc-page" data-testid="director-center">
+    <h1 className="otv-page-title">{title}</h1>
+    <p>{t.intro}</p>
+    <div className="dc-tabs">
+      {directorProfiles.map(id => <Button key={id} variant="plain" aria-pressed={key === id}
+        data-testid={'profile-' + id} onClick={() => select(id)}>
+        {t.titles[id]}{changed(id) && <span className="dc-dot" aria-label={t.changed} />}
+      </Button>)}
+    </div>
+    {status === 'loading' && <p role="status">{t.loading}</p>}
+    {blocked && <div className="dc-row" role="alert">{t[status]}
+      <Button variant="plain" onClick={() => {
+        if (dirty && !window.confirm(t.confirm)) return;
+        setStatus('loading');
+        reload(v => v + 1);
+      }}>{t.reload}</Button>
+    </div>}
+    {saved && draft && <div className="dc-card">
+      <div className="dc-row">
+        <label htmlFor="director-input">{key === 'shot' ? t.edit : t.direction}</label>
+        <span className="dc-state">{changed(key) ? t.changed : saved.defaults[key] === draft[key] ? t.builtin : t.custom}</span>
+      </div>
+      <p>{t.hints[key]}</p>
+      <textarea key={key} id="director-input" value={draft[key]} spellCheck={false} disabled={busy}
+        maxLength={directorLimit} onChange={e => change(e.target.value)} />
+      <div className="dc-info">
+        <small>{draft[key].trim() ? t.notes[key] : t.empty}</small>
+        <small>{draft[key].length} / {directorLimit}</small>
+      </div>
+      <details className="dc-notes">
+        <summary>{t.toolbox}</summary>
+        <p>{t.append}</p>
+        {t.examples.map(([name, note]) => <div className="dc-note" key={name}>
+          <Button variant="plain" disabled={busy || draft[key].includes(note) || draft[key].length + note.length + 1 > directorLimit}
+            onClick={() => change([draft[key].trimEnd(), note].filter(Boolean).join('\n'))}>{'+ ' + name}</Button>
+          <span>{note}</span>
+        </div>)}
+      </details>
+      <div className="dc-row dc-actions">
+        <Button variant="plain" disabled={busy || draft[key] === saved.defaults[key]} data-testid="director-reset"
+          onClick={() => change(saved.defaults[key])}>{t.reset}</Button>
+        <Button variant="plain" disabled={busy || !changed(key)} onClick={() => change(saved.prompts[key])}>{t.cancel}</Button>
+        {status === 'saved' && <span role="status">{t.saved}</span>}
+        {status === 'failed' && <span role="alert">{t.failed}</span>}
+        <Button className="dc-save" data-testid="director-save" disabled={!dirty || !valid || blocked || busy}
+          onClick={save}>{status === 'saving' ? t.saving : t.save}</Button>
+      </div>
+    </div>}
+  </section>;
+}

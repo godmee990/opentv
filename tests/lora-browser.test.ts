@@ -679,3 +679,97 @@ test('quick tests review lead order, submit once, play back and remove history w
   assert.ok(existsSync(await server.store.resolveAssetAbsolutePath(result.project, result.asset.relativePath)));
   assert.deepEqual(errors, []);
 });
+
+test('homepage director center persists settings and quick tests display the exact system used', async t => {
+  const executablePath = resolveChromeBinary();
+  if (!executablePath || !existsSync('web/dist/index.html')) return t.skip('Requires Chrome and web build');
+  const { root, fixture, server, providerId } = await setupH3(t);
+  await writeFile(join(root, 'lora-runpod.json'), JSON.stringify({
+    pod: 'test', volume: 'disk', login: 'test-user', identity: join(root, 'key'), projectsRoot: root,
+  }));
+  await server.providers.upsertProvider({ id: providerId, baseUrl: 'https://test-8188.proxy.runpod.net' });
+  await server.providers.updateUserSettings({ preferRunPodH3: false });
+  const { url } = await server.listen(0, '127.0.0.1');
+  assert.equal((await fetch(url + '/api/director-center')).status, 401);
+  const browser = await fixture.launchBrowser({ executablePath, pipe: true, args: ['--no-sandbox', '--disable-gpu'] });
+  const page = await browser.newPage();
+  page.setDefaultTimeout(12000);
+  await page.setViewport({ width: 1250, height: 850 });
+  await page.setRequestInterception(true);
+  page.on('request', request => {
+    if (new URL(request.url()).origin !== url) return request.abort();
+    return request.continue({ headers: { ...request.headers(), 'X-OpenTV-Token': server.apiToken! } });
+  });
+  const model = 'google/gemini-3.5-flash';
+  const calls: unknown[] = [];
+  t.mock.method(server.providers, 'getAgentProviderApiKey', async () => 'fixture');
+  t.mock.method(globalThis, 'fetch', async (target: string, init: RequestInit) => {
+    if (String(target).endsWith('/models')) return Response.json({ data: [{ id: model, name: 'Flash',
+      supported_parameters: ['max_tokens'], architecture: { input_modalities: ['text'], output_modalities: ['text'] } }] });
+    assert.equal(String(target), 'https://openrouter.ai/api/v1/chat/completions');
+    calls.push(JSON.parse(String(init.body)).messages);
+    return Response.json({ model, choices: [{ finish_reason: 'stop', message: { content: 'Quiet lake.' } }] });
+  });
+  const click = async (name: string) => {
+    const selector = '[data-testid="' + name + '"]';
+    await page.waitForSelector(selector);
+    await page.click(selector);
+  };
+  const read = () => page.$eval('#director-input', el => (el as HTMLTextAreaElement).value);
+  const save = async () => {
+    const result = page.waitForResponse(r => r.url().endsWith('/director-center') && r.request().method() === 'POST');
+    await click('director-save');
+    assert.equal((await result).status(), 200);
+    await page.waitForSelector('.dc-actions [role=status]');
+  };
+  await page.goto(url + '/?lang=zh-CN', { waitUntil: 'networkidle2' });
+  await click('nav-director-center');
+  await page.waitForSelector('#director-input');
+  const original = await read();
+  assert.match(original, /Act as a cinematographer/);
+  if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, 'director.png') });
+  await page.focus('#director-input');
+  await page.keyboard.down('Control');
+  await page.keyboard.press('a');
+  await page.keyboard.up('Control');
+  await page.keyboard.type('Use a wide shot.');
+  await click('profile-sensitive');
+  await page.click('.dc-notes summary');
+  await page.click('.dc-note button');
+  const sensitive = await read();
+  if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, 'camera.png') });
+  assert.ok(sensitive.includes('\n'));
+  await click('profile-general');
+  assert.ok(!(await read()).includes('\n'));
+  await click('profile-shot');
+  assert.equal(await read(), 'Use a wide shot.');
+  await save();
+  await page.reload({ waitUntil: 'networkidle2' });
+  await page.waitForSelector('#director-input');
+  assert.equal(await read(), 'Use a wide shot.');
+  await click('profile-sensitive');
+  assert.equal(await read(), sensitive);
+  assert.equal(calls.length, 0);
+  await click('nav-loras');
+  await page.waitForSelector('textarea[name=example]');
+  await page.type('textarea[name=example]', 'Lake');
+  await click('quick-test');
+  await page.waitForSelector('.lr-test fieldset:enabled');
+  await click('suggest-shot');
+  await page.waitForSelector('.lr-suggestion');
+  assert.deepEqual(calls, [[{ role: 'system', content: 'Use a wide shot.' }, { role: 'user', content: 'Lake' }]]);
+  await page.click('.text-diagnostics summary');
+  await page.waitForSelector('.text-diagnostics pre');
+  assert.match(await page.$eval('.text-diagnostics', el => el.textContent), /Use a wide shot/);
+  await page.click('.lr-test header button');
+  await click('nav-director-center');
+  await page.waitForSelector('#director-input');
+  await click('director-reset');
+  assert.equal(await read(), original);
+  await save();
+  await page.reload({ waitUntil: 'networkidle2' });
+  await page.waitForSelector('#director-input');
+  assert.equal(await read(), original);
+  await page.setViewport({ width: 390, height: 840 });
+  assert.ok(await page.$eval('.dc-page', el => el.scrollWidth <= el.clientWidth + 1));
+});

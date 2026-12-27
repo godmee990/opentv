@@ -134,6 +134,7 @@ export function HomeShell({ hostChrome: hostChromeProp }: { hostChrome?: boolean
   ];
 
   if (standalone) mainNav.push({ id: 'model-lab', label: t.modelLab.title, icon: RiChat3Line },
+    { id: 'director-center', label: t.lora.directorCenter, icon: RiFilmLine },
     { id: 'loras', label: t.lora.title, icon: RiBookOpenLine });
 
   const communityNav = [
@@ -181,7 +182,7 @@ export function HomeShell({ hostChrome: hostChromeProp }: { hostChrome?: boolean
                 onMouseEnter={() => void preloadHomeTab(item.id)}
                 onFocus={() => void preloadHomeTab(item.id)}
                 onClick={() =>
-                  item.id !== 'model-lab' && item.id !== 'loras' && trackUiClick('sidebar', 'nav_item', {
+                  item.id !== 'model-lab' && item.id !== 'loras' && item.id !== 'director-center' && trackUiClick('sidebar', 'nav_item', {
                     option_value: item.id,
                     nav_target: item.id,
                   })

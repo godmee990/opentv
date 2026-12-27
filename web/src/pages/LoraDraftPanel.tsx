@@ -5,7 +5,7 @@ import { draftModel, type LoraDraft, type LoraDraftError, type LoraEntry } from 
 import type { LabModel } from '@shared/model-lab';
 import { generateLoraDraft } from '../api/lora';
 import { modelLab } from '../api/model-lab';
-import { useI18n } from '../store/useI18n';
+import { useLoraCopy } from './useLoraCopy';
 import { localPreferences } from '../store/preferences';
 
 const modelKey = 'lora.draftModel';
@@ -15,7 +15,7 @@ type State = { phase: 'idle' | 'loading' | 'choosing' | 'generating' }
 export function LoraDraftPanel({ file, lock, patch, busy }: {
   file: LoraEntry; lock: (locked: boolean) => void; patch: (values: Partial<LoraDraft>) => void; busy: boolean;
 }) {
-  const { lora: t } = useI18n();
+  const t = useLoraCopy();
   const lab = useRequestCopy();
   const d = t.draft;
   const [state, setState] = useState<State>({ phase: 'idle' });

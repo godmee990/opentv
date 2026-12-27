@@ -6,7 +6,7 @@ import type { LabModel } from '@shared/model-lab';
 import { modelLab } from '../api/model-lab';
 import { localPreferences } from '../store/preferences';
 import { checkShotConnection, suggestShot } from '../api/lora';
-import { useI18n } from '../store/useI18n';
+import { useLoraCopy } from './useLoraCopy';
 
 const modelKey = 'lora.suggestionModel';
 type Menu = { phase: 'idle' | 'loading' }
@@ -22,7 +22,7 @@ function readChoice() {
 }
 
 export function LoraShotSuggestion({ prompt, edit }: { prompt: string; edit: (text: string) => void }) {
-  const { lora: t } = useI18n();
+  const t = useLoraCopy();
   const lab = useRequestCopy();
   const [menu, setMenu] = useState<Menu>({ phase: 'idle' });
   const [{ model, storageError }, choose] = useState(readChoice);
@@ -156,7 +156,7 @@ export function LoraShotSuggestion({ prompt, edit }: { prompt: string; edit: (te
           ? <Button variant="plain" data-testid="undo-shot" onClick={() => edit(source)}>{q.undo}</Button>
           : <Button variant="plain" data-testid="apply-shot" disabled={prompt !== source} onClick={() => edit(answer.suggestion)}>{q.apply}</Button>}
       </section>)}
-    {answer?.diagnostics && <RequestDetails data={answer.diagnostics} system={shotSystem} user={source.trim()}
+    {answer?.diagnostics && <RequestDetails data={answer.diagnostics} system={answer.system ?? shotSystem} user={source.trim()}
       denialEvidence={'error' in answer ? answer.denialEvidence : undefined}
       upstreamMessage={'error' in answer ? answer.upstreamMessage : undefined} />}
   </>;

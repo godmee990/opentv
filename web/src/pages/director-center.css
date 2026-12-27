@@ -1,0 +1,51 @@
+.dc-page {
+  max-width: 920px;
+  margin: var(--od-space-24) auto;
+  color: var(--otv-text-1);
+  font-size: var(--od-text-body);
+  line-height: 1.6;
+  -webkit-app-region: no-drag;
+}
+.dc-page p, .dc-page small { color: var(--otv-text-2); }
+.dc-page p { margin-block: var(--od-space-8) var(--od-space-16); }
+.dc-tabs, .dc-row, .dc-info { display: flex; align-items: center; flex-wrap: wrap; gap: var(--od-space-8); }
+.dc-tabs { margin-block: var(--od-space-24) var(--od-space-12); }
+.dc-page button {
+  background: transparent;
+  border: 1px solid var(--otv-border);
+  border-radius: var(--od-radius-lg);
+  padding: var(--od-space-8) var(--od-space-12);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.dc-page button:hover:enabled { background: var(--otv-surface-3); }
+.dc-page button:disabled { opacity: .5; cursor: default; }
+.dc-page button[aria-pressed=true], .dc-page .dc-save:enabled { color: var(--otv-text-inverse); background: var(--otv-text-1); }
+.dc-dot { display: inline-block; margin-left: var(--od-space-8); width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.dc-card { padding: var(--od-space-16); border: 1px solid var(--otv-border); border-radius: var(--od-radius-lg); }
+.dc-card label { font-weight: 600; font-size: var(--od-text-md); }
+.dc-state { font-size: var(--od-text-xs); padding: var(--od-space-2) var(--od-space-8); border-radius: var(--od-radius-lg); background: var(--otv-surface-3); }
+.dc-card textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 210px;
+  height: clamp(210px, 30vh, 380px);
+  padding: var(--od-space-16);
+  background: var(--otv-surface-2);
+  color: inherit;
+  font: inherit;
+  line-height: 1.8;
+  resize: vertical;
+  border: 1px solid var(--otv-border);
+  border-radius: var(--od-radius-lg);
+}
+.dc-card textarea:focus { outline: 1px solid var(--otv-text-2); }
+.dc-info { margin-top: var(--od-space-8); align-items: start; }
+.dc-info small:first-child { flex: 1; }
+.dc-notes { margin-block: var(--od-space-16); }
+.dc-notes summary { cursor: pointer; width: fit-content; }
+.dc-note { display: grid; grid-template-columns: minmax(100px, auto) 1fr; gap: var(--od-space-12); align-items: center; margin-top: var(--od-space-8); }
+.dc-actions { padding-top: var(--od-space-16); border-top: 1px solid var(--otv-border); }
+.dc-save { margin-left: auto; }
