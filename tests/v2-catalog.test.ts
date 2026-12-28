@@ -18,7 +18,7 @@ function fixture(t: TestContext) {
   return dir;
 }
 
-test('additive migration keeps assets, reviews, aliases and the complete read-only catalog', t => {
+test('additive migration keeps assets, reviews, aliases and the complete read-only catalog', async t => {
   const dir = fixture(t);
   const old = new DatabaseSync(join(dir, 'llm-audit.sqlite'));
   old.exec(`CREATE TABLE v2_loras(id TEXT PRIMARY KEY,record TEXT NOT NULL,
@@ -57,6 +57,15 @@ test('additive migration keeps assets, reviews, aliases and the complete read-on
   store.upsert({ usageGuide: 'local edit' }, row.id);
   sync();
   assert.equal(store.loras.get(row.id).usageGuide, 'local edit');
+  const send: typeof fetch = async url => String(url).endsWith('/api/ref2va')
+    ? Response.json({ origin: config.comfyUrl }) : Response.json(['alias.safetensors']);
+  for (const triggerWords of ['moon', '']) {
+    const api = v2Routes(dir, send);
+    const saved = await api.request('/loras/kept', { method: 'PUT', body: JSON.stringify({ triggerWords }) });
+    assert.equal(saved.status, 200);
+    assert.equal((await api.request('/loras/sync', { method: 'POST' })).status, 200);
+    assert.equal(labStore(dir).loras.get('kept').triggerWords, triggerWords);
+  }
   assert.deepEqual(before, readFileSync(path));
 });
 

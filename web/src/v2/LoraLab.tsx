@@ -156,7 +156,8 @@ export function LoraLab({ settings, openTrace, configure }: {
       {!lora ? <p>{copy.select}</p> : <>
         <section className="lab-panel">
           <LabInstall key={lora.id} item={lora} update={setLora} fail={fail} />
-          <LabCard key={'card-' + lora.id} item={lora} shot={shot} patch={patch} update={setLora} fail={fail} openTrace={openTrace} />
+          <LabCard key={'card-' + lora.id} item={lora} shot={shot} patch={patch} update={setLora} fail={fail} openTrace={openTrace}
+            saveTriggers={triggerWords => perform(async () => setLora(await lab.save({ id: lora.id, triggerWords })))} />
           <div className="v2-fields v2-numbers">
             <label>{copy.mode}<select name="contentMode" value={shot.contentMode} onChange={e =>
               patch({ contentMode: e.target.value === 'sensitive' ? 'sensitive' : 'normal' })}>

@@ -4,8 +4,9 @@ import type { Lora, Parameters, Render } from '@shared/v2/lab';
 import { lab } from '../api/lab';
 import { useI18n } from '../store/useI18n';
 
-export function LabCard({ item, shot, patch, update, fail, openTrace }: {
+export function LabCard({ item, shot, patch, update, saveTriggers, fail, openTrace }: {
   item: Lora; shot: Render; patch: (value: Partial<Render>) => void; update: (item: Lora) => void;
+  saveTriggers: (words: string) => void;
   fail: (error: Error) => void; openTrace: (id: string) => void;
 }) {
   const t = useI18n().v2;
@@ -33,7 +34,14 @@ export function LabCard({ item, shot, patch, update, fail, openTrace }: {
       seed: seed ?? shot.seed });
   }
   return <div className="lab-card">
-    <div className="v2-actions"><strong>{copy.triggerWords}</strong>
+    <form className="v2-fields lab-triggers" key={item.triggerWords} onSubmit={event => {
+      event.preventDefault();
+      saveTriggers(String(new FormData(event.currentTarget).get('triggerWords')).trim());
+    }}>
+      <label>{copy.triggerWords}<input name="triggerWords" defaultValue={item.triggerWords} /></label>
+      <Button type="submit" variant="secondary">{copy.save}</Button>
+    </form>
+    <div className="v2-actions">
       {item.triggerWords.split(/[,，]/).map(word => word.trim()).filter(Boolean).map((word, i) =>
         <Button variant="secondary" key={i} onClick={() => patch({ userDraft: [shot.userDraft, word].filter(Boolean).join(', ') })}>{word}</Button>)}
       <Button disabled={!item.triggerWords} onClick={() => navigator.clipboard.writeText(item.triggerWords).catch(fail)}>{copy.copy}</Button>

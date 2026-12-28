@@ -47,6 +47,7 @@
   .lab-assets { grid-template-columns: minmax(0, 1fr); }
 }
 
+.lab-triggers { grid-template-columns: minmax(0, 1fr) auto; }
 .lab-card { display: grid; min-width: 0; gap: var(--od-space-12); }
 .lab-card p { white-space: pre-wrap; margin: 0; max-height: 14rem; overflow: auto; }
 .lab-badge, .lab-progress { border-radius: var(--od-radius-md); padding: var(--od-space-8); }
