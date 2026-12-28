@@ -8,6 +8,7 @@ import { buildRef2vaManifest, orderAssets, type Expansion, type Lora, type LoraR
   type Render, type Shot } from '../../shared/v2/lab.ts';
 import { actionStore } from './action-store.ts';
 import { directorChat } from './director-chat.ts';
+import { predominantlyChinese, translateScript } from './director-translate.ts';
 import { directorStore } from './director-store.ts';
 import { labStore, LabError, strength } from './lab-store.ts';
 
@@ -21,6 +22,7 @@ const size = z.int().min(256).max(2048).multipleOf(32);
 const shotInput = z.object({
   poseId: id.nullable(), poseImageId: id.nullable(), selectedAssetIds: z.array(id).max(12),
   loraId: id.nullable(), loraStrength: strength, includeTriggerWords: z.boolean(), shotScript: z.string(),
+  customTriggerWords: z.string().nullable(), ref2vaPromptZh: z.string(),
   jobType: z.enum(['standard', 'replacement']), ref2vaPrompt: z.string(),
   seed: z.int().nonnegative().nullable(), width: size, height: size, durationSec: z.int().min(1).max(15),
 }).partial();
@@ -134,13 +136,33 @@ export function directorRoutes(dir: string, send: typeof fetch, engine: Engine) 
     if (s.poseId !== old.poseId && patch.poseImageId === undefined) s.poseImageId = null;
     if (s.poseId && s.poseId !== old.poseId && !actions.run(db =>
       db.prepare('SELECT 1 FROM v2_action_poses WHERE pose_id=?').get(s.poseId))) throw new LabError('Unknown pose');
+    if (s.ref2vaPromptZh !== old.ref2vaPromptZh) s.ref2vaZhDirty = !!s.ref2vaPromptZh.trim();
+    if (s.loraId !== old.loraId && !s.loraId) s.customTriggerWords = null;
     if (s.loraId) {
       const lora = loras.get(s.loraId);
+      if (old.loraId !== s.loraId && patch.customTriggerWords === undefined) s.customTriggerWords = lora.triggerWords;
       if (old.loraId !== s.loraId && patch.loraStrength === undefined) s.loraStrength = lora.defaultStrength ?? 0.8;
     }
     references(s);
     s.status = ready(s);
     return c.json(store.save(s));
+  });
+  api.post('/shots/:id/translate-en', async c => {
+    const body = await c.req.text();
+    const { textZh } = z.object({ textZh: z.string().optional() }).parse(body ? JSON.parse(body) : {});
+    const s = editable(c.req.param('id'));
+    return locked(s.sessionId, async () => {
+      const source = textZh ?? s.ref2vaPromptZh;
+      if (!source.trim()) throw new LabError('Enter a Chinese script first');
+      const result = await translateScript(dir, send, store.session(s.sessionId), source, 'English');
+      const { traceId, status, upstreamError } = result;
+      s.translateTraceId = traceId;
+      s.ref2vaPromptZh = source;
+      s.ref2vaZhDirty = status !== 'ok';
+      if (status === 'ok') s.ref2vaPrompt = result.text;
+      s.status = ready(s);
+      return c.json({ shot: store.save(s), traceId, status, ref2vaPrompt: s.ref2vaPrompt, upstreamError });
+    });
   });
   api.post('/shots/:id/:operation', async c => {
     const operation = z.enum(['expand', 'render']).parse(c.req.param('operation'));
@@ -153,11 +175,26 @@ export function directorRoutes(dir: string, send: typeof fetch, engine: Engine) 
         loraId: s.loraId ?? '', assetIds: files.map(a => a.id) };
       if (operation === 'expand') {
         if (!s.shotScript.trim()) throw new LabError('Write a shot script first');
-        const result = await engine.expand({ ...input, includeTriggerWords: s.includeTriggerWords }, files, lora);
+        const local = lora && { ...lora, triggerWords: (s.customTriggerWords ?? lora.triggerWords).trim() };
+        const result = await engine.expand({ ...input, includeTriggerWords: s.includeTriggerWords }, files, local);
         s.expandTraceId = result.traceId;
-        if (result.status === 'ok') s.ref2vaPrompt = result.expandedPrompt;
+        if (result.status !== 'ok') return c.json({ ...result, shot: store.save(s) });
+        const chinese = predominantlyChinese(result.expandedPrompt);
+        s.ref2vaPrompt = chinese ? '' : result.expandedPrompt;
+        s.ref2vaPromptZh = chinese ? result.expandedPrompt : '';
+        s.ref2vaZhDirty = chinese;
+        s.translateTraceId = null;
         s.status = ready(s);
-        return c.json({ ...result, shot: store.save(s) });
+        const shot = store.save(s);
+        if (chinese) return c.json({ ...result, shot });
+        try {
+          const translation = await translateScript(dir, send, store.session(s.sessionId), s.ref2vaPrompt, 'Simplified Chinese');
+          s.translateTraceId = translation.traceId;
+          if (translation.status === 'ok') s.ref2vaPromptZh = translation.text;
+          return c.json({ ...result, shot: store.save(s), translationWarning: translation.upstreamError?.message });
+        } catch (error) {
+          return c.json({ ...result, shot, translationWarning: error instanceof Error ? error.message : 'Translation failed' });
+        }
       }
       if (lora && lora.installStatus !== 'installed') throw new LabError('Install this LoRA on RunPod before rendering');
       if (!s.ref2vaPrompt.trim()) throw new LabError('Confirm a non-empty Ref2VA prompt');

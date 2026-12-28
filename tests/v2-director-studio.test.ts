@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { actionStore } from '../server/v2/action-store.ts';
+import { directorStore } from '../server/v2/director-store.ts';
 import { labStore } from '../server/v2/lab-store.ts';
 import { v2Routes } from '../server/v2/routes.ts';
 import { settingsStore } from '../server/v2/settings.ts';
@@ -28,11 +29,22 @@ test('rated director keeps reference order and reuses the confirmed shot without
   const forms: FormData[] = [];
   let content = 'note\n```json\n' + JSON.stringify({ reply: 'camera', shotScript: 'draft',
     recommendations: [{ poseId: 'p', reason: 'fits', recommendedLoraIds: [lora.id] }] }) + '\n```';
+  const tags = '[reference generation] <Picture 1> <Picture 2> <Picture 3> <Subject 1> <Subject 2>';
+  const script = (text: string) => ['subject_definitions', 'summary', 'retention_analysis', 'detailed_description',
+    'overall_soundscape', 'non_diegetic_music'].map((key, index) => key + ':\n' + (index ? '' : tags) + text).join('\n\n');
+  const zh = script('\u955c\u5934\u63a8\u8fd1');
+  const en = script('Push in');
+  let translation = zh;
   const before = lab.loras.list();
   const api = v2Routes(dir, async (url, init) => {
     const path = new URL(String(url)).pathname;
     if (path.endsWith('/chat/completions')) {
       calls.push(JSON.parse(String(init?.body)));
+      const prompt = calls.at(-1)?.messages.at(-1)?.content;
+      if (typeof prompt === 'string' && prompt.startsWith('Translate into')) {
+        const message = translation ? { content: translation } : { refusal: 'refused' };
+        return Response.json({ choices: [{ message }] });
+      }
       return content ? Response.json({ choices: [{ message: { content } }] })
         : Response.json({ error: { message: 'denied' } }, { status: 403 });
     }
@@ -62,7 +74,7 @@ test('rated director keeps reference order and reuses the confirmed shot without
   const { session, shots: [shot] } = await request(root, 'POST', {});
   const path = root + '/' + session.sessionId;
   const target = '/director-studio/shots/' + shot.shotId;
-  assert.equal(shot.includeTriggerWords, false);
+  assert.equal(shot.includeTriggerWords, true);
   assert.equal(shot.selectedAssetIds.length, 2);
   const slot = '/prompts/' + directorSlot;
   const custom = await request(slot, 'PUT', { customText: 'custom direction' });
@@ -82,17 +94,50 @@ test('rated director keeps reference order and reuses the confirmed shot without
   assert.equal((await chat()).assistantMessage.content, 'plain');
   content = '';
   assert.equal((await chat()).upstreamError.message, 'denied');
-  content = 'expanded';
+  content = en;
+  const chosen = await request(target, 'PUT', { loraId: lora.id });
+  assert.equal(chosen.customTriggerWords, 'azure');
+  await request(target, 'PUT', { customTriggerWords: '  cobalt  ' });
+  assert.equal((await request(path)).shots[0].customTriggerWords, '  cobalt  ');
+  assert.equal(lab.loras.get(lora.id).triggerWords, 'azure');
   for (const includeTriggerWords of [false, true]) {
     await request(target, 'PUT', { poseId: 'p', poseImageId: 'angle', shotScript: 'draft', loraId: lora.id,
       seed: 42, includeTriggerWords });
     const result = await request(target + '/expand', 'POST', {});
     assert.equal(result.assetManifest[2].refTag, '<Picture 3>');
     const audit = await request('/llm-logs/' + result.traceId);
-    assert.equal(audit.messages[1].text.includes('azure'), includeTriggerWords);
+    assert.equal(audit.messages[1].text.includes('LoRA trigger words: cobalt\n'), includeTriggerWords);
+    assert.equal(audit.messages[1].text.includes('azure'), false);
+    assert.equal(result.shot.ref2vaPrompt, en);
+    assert.equal(result.shot.ref2vaPromptZh, zh);
+    const translated = await request('/llm-logs/' + result.shot.translateTraceId);
+    assert.equal(translated.promptSlotId, 'v2.ref2va.translate_bilingual');
+    assert.equal(translated.entryPoint, 'director.ref2va_translate');
+    assert.equal(translated.model, 'rated');
     assert.equal(audit.messages[1].attachments[2].name, 'angle.png');
-    assert.match(JSON.stringify(calls.at(-1)), /ZXhhY3QgYW5nbGU=/);
+    assert.match(JSON.stringify(calls.at(-2)), /ZXhhY3QgYW5nbGU=/);
   }
+  translation = '';
+  const refused = await request(target + '/expand', 'POST', {});
+  assert.equal(refused.translationWarning, 'refused');
+  assert.equal(refused.shot.ref2vaPrompt, en);
+  content = zh;
+  const direct = await request(target + '/expand', 'POST', {});
+  assert.equal(direct.shot.ref2vaPromptZh, zh);
+  assert.equal(direct.shot.ref2vaPrompt, '');
+  assert.equal(direct.shot.translateTraceId, null);
+  const edited = zh + '\u6162';
+  const patch = await request(target, 'PUT', { ref2vaPromptZh: edited });
+  assert.equal(patch.ref2vaZhDirty, true);
+  translation = 'lost tags';
+  assert.equal((await request(target + '/translate-en', 'POST', {})).status, 'error');
+  translation = en + ' slowly';
+  const synced = await request(target + '/translate-en', 'POST', {});
+  assert.equal(synced.shot.ref2vaZhDirty, false);
+  assert.equal(synced.shot.translateTraceId, synced.traceId);
+  assert.equal(synced.ref2vaPrompt, translation);
+  const trace = await request('/llm-logs/' + synced.traceId);
+  assert.equal(trace.messages[1].text.endsWith(edited), true);
   await request(target + '/render', 'POST', {}, 400);
   assert.match((await request(target + '/render', 'POST', { confirmed: true }, 400)).error, /RunPod/);
   lab.loras.save(lora.id, { ...lora, installStatus: 'installed' });
@@ -101,7 +146,7 @@ test('rated director keeps reference order and reuses the confirmed shot without
     const { run } = await request(target + '/render', 'POST', { confirmed: true });
     assert.equal(run.seed, 42);
     assert.equal(forms[i].get('prompt_provider'), 'none');
-    assert.equal(forms[i].get('prompt'), 'expanded');
+    assert.equal(forms[i].get('prompt'), translation);
     assert.equal(await (forms[i].get('ref-2.png') as File).text(), 'exact angle');
     await request('/lora-test/runs/' + run.runId);
   }
@@ -114,4 +159,26 @@ test('rated director keeps reference order and reuses the confirmed shot without
   actions.run(db => {
     for (const table of ['messages', 'shots']) assert.equal(db.prepare('SELECT * FROM v2_director_' + table).all().length, 0);
   });
+});
+
+test('upgrading an existing shot preserves opt-out and enables triggers for new sessions', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'v2-upgrade-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const store = directorStore(dir);
+  const input = { title: 'existing', params: {}, model: null };
+  const id = store.create(input, []);
+  const [shot] = store.shots(id);
+  store.save({ ...shot, includeTriggerWords: false, ref2vaPrompt: 'original' });
+  actionStore(dir).run(db => {
+    for (const column of ['custom_trigger_words', 'ref2va_prompt_zh', 'ref2va_zh_dirty', 'translate_trace_id']) {
+      db.exec('ALTER TABLE v2_director_shots DROP COLUMN ' + column);
+    }
+  });
+  const upgraded = directorStore(dir);
+  const existing = upgraded.shot(shot.shotId);
+  assert.equal(existing.ref2vaPrompt, 'original');
+  assert.equal(existing.includeTriggerWords, false);
+  assert.equal(existing.ref2vaZhDirty, false);
+  assert.equal(existing.customTriggerWords, null);
+  assert.equal(directorStore(dir).shots(upgraded.create(input, []))[0].includeTriggerWords, true);
 });

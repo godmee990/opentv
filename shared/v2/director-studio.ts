@@ -18,6 +18,7 @@ export interface DirectorMessage {
 export interface DirectorShot {
   shotId: string; sessionId: string; shotIndex: number; poseId: string | null; poseImageId: string | null;
   selectedAssetIds: string[]; loraId: string | null; loraStrength: number; includeTriggerWords: boolean;
+  customTriggerWords: string | null; ref2vaPromptZh: string; ref2vaZhDirty: boolean; translateTraceId: string | null;
   shotScript: string; jobType: 'standard' | 'replacement'; ref2vaPrompt: string; expandTraceId: string | null;
   seed: number | null; width: number; height: number; durationSec: number; runId: string | null;
   status: 'draft' | 'script_ready' | 'ref2va_ready' | 'rendering' | 'done';
