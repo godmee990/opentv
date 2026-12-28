@@ -1,0 +1,29 @@
+import type { ActionPose } from './actions.ts';
+import type { LoraRun } from './lab.ts';
+
+export const directorSlot = 'v2.director.rated_adult';
+export interface DirectorSession {
+  sessionId: string; title: string; model: string | null; promptSlotId: string;
+  params: { temperature?: number; maxTokens?: number; topP?: number };
+  createdAt: string; updatedAt: string;
+}
+export interface Recommendation {
+  poseId: string; imageId?: string; reason: string; suggestedLoras: string[]; shotDraft?: string;
+}
+export interface DirectorMessage {
+  messageId: string; sessionId: string; role: 'user' | 'assistant'; content: string;
+  pinnedPoseId: string | null; pinnedImageId: string | null; recommendations: Recommendation[];
+  traceId: string | null; createdAt: string;
+}
+export interface DirectorShot {
+  shotId: string; sessionId: string; shotIndex: number; poseId: string | null; poseImageId: string | null;
+  selectedAssetIds: string[]; loraId: string | null; loraStrength: number; includeTriggerWords: boolean;
+  shotScript: string; jobType: 'standard' | 'replacement'; ref2vaPrompt: string; expandTraceId: string | null;
+  seed: number | null; width: number; height: number; durationSec: number; runId: string | null;
+  status: 'draft' | 'script_ready' | 'ref2va_ready' | 'rendering' | 'done';
+  createdAt: string; updatedAt: string;
+}
+export interface DirectorDetail {
+  session: DirectorSession; messages: DirectorMessage[]; shots: DirectorShot[];
+  pose: ActionPose | null; run: LoraRun | null;
+}

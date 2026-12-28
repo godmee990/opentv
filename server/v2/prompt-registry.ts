@@ -44,7 +44,7 @@ for (const slotId of Object.keys(info) as Array<keyof typeof info>) {
   definitions.set(slotId, Object.freeze({
     slotId, stageId: stageId as StageId, titleZh, titleEn, sourceRef, baselineText,
     group: slotId.startsWith('opentv.') ? 'opentv_original'
-      : slotId.endsWith('sensitive_framing') || stageId === 'action_knowledge' ? 'v2_sensitive' : 'v2_ref2va',
+      : slotId.endsWith('sensitive_framing') || stageId === 'action_knowledge' || stageId === 'rated_director' ? 'v2_sensitive' : 'v2_ref2va',
     triggerEntryPoints: [trigger], inputs, outputContractZh, outputContractEn, impactWarningZh, impactWarningEn,
     purposeZh: copy.using + descriptionZh + '，' + titleZh,
     purposeEn: titleEn + ' using ' + descriptionEn.toLowerCase() + '.',
