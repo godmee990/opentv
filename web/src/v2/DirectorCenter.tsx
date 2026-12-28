@@ -1,10 +1,12 @@
+import { directorSlot } from '@shared/v2/director-studio';
+import { RatedStudio } from './RatedStudio';
 import { useEffect, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import type { PromptInventory, PromptSlot, StageId, WorkflowStageNode } from '@shared/v2/prompts';
 import { v2 } from '../api/v2';
 import { useI18n } from '../store/useI18n';
 import { PromptEditor } from './PromptEditor';
-import './director.css';
+import directorStyles from './director.css?inline';
 
 function connected(stages: WorkflowStageNode[], start: StageId | undefined,
   field: 'upstreamStageIds' | 'downstreamStageIds') {
@@ -23,6 +25,9 @@ export function DirectorCenter({ openLogs, openTrace }: {
   openLogs: (id: string) => void; openTrace: (trace: string) => void;
 }) {
   const t = useI18n().v2;
+  const d = t.rated;
+  const [rated, setRated] = useState(true);
+  const [editing, setEditing] = useState(false);
   const fields = t.promptFields;
   const [inventory, setInventory] = useState<PromptInventory>();
   const [filter, setFilter] = useState<StageId>();
@@ -50,6 +55,16 @@ export function DirectorCenter({ openLogs, openTrace }: {
     setInventory(data => data && { ...data, slots: data.slots.map(slot => slot.slotId === next.slotId ? next : slot) });
   }
   return <section className="v2-director">
+    <style>{directorStyles}</style>
+    <div className="v2-actions">
+      <Button disabled={dirty} aria-pressed={rated} variant={rated ? 'primary' : 'secondary'} onClick={() => setRated(true)}>{d.studio}</Button>
+      <Button data-director="flow" disabled={dirty} aria-pressed={!rated} variant={rated ? 'secondary' : 'primary'} onClick={() => setRated(false)}>{d.flow}</Button>
+      {rated && <Button disabled={dirty} variant="ghost" onClick={() => setEditing(!editing)}>{editing ? d.close : d.prompt}</Button>}
+    </div>
+    {rated ? <>
+      {editing && <PromptEditor slot={slots.find(s => s.slotId === directorSlot)!} update={update} setDirty={setDirty} openLogs={openLogs} openTrace={openTrace} />}
+      <RatedStudio openTrace={openTrace} />
+    </> : <>
     <div className="v2-actions">
       <h2 className="otv-sc-page-title">{t.flow}</h2>
       <span className="v2-up">{t.upstream}</span>
@@ -90,5 +105,6 @@ export function DirectorCenter({ openLogs, openTrace }: {
       {current ? <PromptEditor key={current.slotId} slot={current} update={update} setDirty={setDirty}
         openLogs={openLogs} openTrace={openTrace} /> : <p>{query ? t.searchSlots : t.noSlots}</p>}
     </div>
+    </>}
   </section>;
 }

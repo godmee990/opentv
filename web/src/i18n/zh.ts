@@ -1,3 +1,4 @@
+import { directorZh } from './director.ts';
 import { actionsZh } from './actions.ts';
 import { scriptShots } from './script-shots.ts';
 import { scultaSetup } from './sculta-setup.ts';
@@ -17,6 +18,7 @@ import { BRAND } from '../../../shared/brand.ts';
 import { labZh } from './lab.ts';
 export const zh = {
   v2: {
+    rated: directorZh,
     actions: actionsZh,
     lab: labZh,
     director: 'AI 导演中心',

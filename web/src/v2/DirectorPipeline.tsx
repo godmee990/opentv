@@ -1,0 +1,115 @@
+import { Button } from 'open-design-ui/button';
+import type { ActionPose } from '@shared/v2/actions';
+import type { DirectorShot } from '@shared/v2/director-studio';
+import { buildRef2vaManifest, type Lora, type LoraRun, type ReferenceAsset } from '@shared/v2/lab';
+import { useI18n } from '../store/useI18n';
+import { lab } from '../api/lab';
+import { actions } from '../api/actions';
+import { Angles, Waiting } from './DirectorChat';
+import { useTransfers } from './LabInstall';
+import { LabHistory } from './LabHistory';
+
+export function DirectorPipeline({ shot: s, patch, assets, pose, loras, openTrace, expand, render,
+  run, setRun, fail, waiting }: {
+  shot: DirectorShot; patch: (data: Partial<DirectorShot>) => void; assets: ReferenceAsset[];
+  pose?: ActionPose; loras: Lora[]; openTrace: (id: string) => void; expand: () => void; render: () => void;
+  run: LoraRun | null; setRun: (run: LoraRun | null) => void; fail: (e: Error) => void; waiting: boolean;
+}) {
+  const t = useI18n().v2;
+  const d = t.rated;
+  const l = t.lab;
+  const item = loras.find(a => a.id === s.loraId);
+  const { transfers, install } = useTransfers(item, fail);
+  const status = item && (transfers[item.id]?.status ?? item.installStatus ?? 'not_installed');
+  const blocked = !!s.loraId && status !== 'installed';
+  const bound = new Set(pose?.bindings.map(b => b.loraId));
+  const options = (items: Lora[]) => items.map(a => <option key={a.id} value={a.id}>
+    {l.badges[transfers[a.id]?.status ?? a.installStatus ?? 'not_installed']} · {a.displayName}
+  </option>);
+  const refs = buildRef2vaManifest(assets.filter(a => s.selectedAssetIds.includes(a.id)));
+  const angle = s.poseImageId;
+  const poseTag = '<Picture ' + (refs.filter(a => a.kind === 'image').length + 1) + '>';
+  const missing = refs.length !== s.selectedAssetIds.length;
+  const manifest = refs.map(a => a.refTag + ' ' + a.label);
+  if (angle) manifest.push(poseTag + ' ' + angle);
+  return <div className="rated-pipeline">
+    <section>
+      <h3>1 · {d.bind}</h3>
+      <div className="v2-actions">
+        {refs.map(a => <span key={a.id}>{a.kind === 'image' && <img src={lab.file(a.id)} alt={a.label} />} {a.refTag}</span>)}
+        {angle && <span><img src={actions.image(angle, true)} alt={d.pose} /> {poseTag}</span>}
+      </div>
+      {pose && <>
+        <div className="v2-actions">{pose.nameZh} · {pose.englishTitle}
+          <Button variant="ghost" onClick={() => patch({ poseId: null, poseImageId: null })}>{d.clear}</Button>
+        </div>
+        <Angles pose={pose} selected={angle} pick={poseImageId => patch({ poseImageId })} />
+      </>}
+      <div className="v2-fields">
+        <label>LoRA · {loras.length}
+          <select value={s.loraId ?? ''} onChange={e => {
+            const next = loras.find(a => a.id === e.target.value);
+            patch({ loraId: next?.id ?? null, loraStrength: next?.defaultStrength ?? 0.8 });
+          }}>
+            <option value="">{d.none}</option>
+            <optgroup label={d.bound}>{options(loras.filter(a => bound.has(a.id)))}</optgroup>
+            <optgroup label={l.library}>{options(loras.filter(a => !bound.has(a.id)))}</optgroup>
+          </select>
+        </label>
+        <label>{t.loraStrength}<input type="number" min="-2" max="2" step="0.05" value={s.loraStrength}
+          onChange={e => patch({ loraStrength: Number(e.target.value) })} /></label>
+      </div>
+      <div className="v2-actions">
+        {status && <strong className={blocked ? 'v2-fail' : 'v2-pass'}>{l.badges[status]}</strong>}
+        {blocked && item && <Button variant="secondary" disabled={status === 'downloading'}
+          onClick={() => install(item.id).catch(fail)}>{l.install}</Button>}
+        <label><input type="checkbox" checked={s.includeTriggerWords}
+          onChange={e => patch({ includeTriggerWords: e.target.checked })} /> {l.includeTriggerWords}</label>
+      </div>
+      {item && transfers[item.id]?.error && <p role="alert">{transfers[item.id].error}</p>}
+    </section>
+    <section>
+      <h3>2 · {d.script}</h3>
+      <textarea data-director="script" rows={4} value={s.shotScript} aria-label={d.script}
+        onChange={e => patch({ shotScript: e.target.value })} />
+      {s.includeTriggerWords && item && <small>{l.triggerWords} · {item.triggerWords}</small>}
+    </section>
+    <section>
+      <h3>3 · {d.expand}</h3>
+      <div className="v2-actions">
+        <select value={s.jobType} aria-label={l.job}
+          onChange={e => patch({ jobType: e.target.value === 'standard' ? 'standard' : 'replacement' })}>
+          <option value="standard">{l.standard}</option><option value="replacement">{l.replacement}</option>
+        </select>
+        <Button data-director="expand" disabled={!s.shotScript.trim() || missing} onClick={expand}>{d.generate}</Button>
+        {waiting && <Waiting />}
+        {s.expandTraceId && <Button variant="ghost" data-director="expand-trace"
+          onClick={() => openTrace(s.expandTraceId!)}>{t.logs} · {s.expandTraceId.slice(0, 8)}</Button>}
+      </div>
+      <small>{l.hint}</small>
+      <textarea data-director="prompt" rows={6} placeholder={l.manual} aria-label={l.final}
+        value={s.ref2vaPrompt} onChange={e => patch({ ref2vaPrompt: e.target.value })} />
+    </section>
+    <section>
+      <h3>4 · {d.confirm}</h3>
+      <div className="v2-fields v2-numbers">
+        <label>{t.seed}<input type="number" min="0" placeholder={l.random} value={s.seed ?? ''}
+          onChange={e => patch({ seed: e.target.value ? Number(e.target.value) : null })} /></label>
+        {(['width', 'height', 'durationSec'] as const).map(key => <label key={key}>{t[key]}
+          <input type="number" value={s[key]} step={key === 'durationSec' ? 1 : 32}
+            onChange={e => patch({ [key]: Number(e.target.value) })} /></label>)}
+      </div>
+      <label><input type="checkbox" checked={s.seed !== null} onChange={e =>
+        patch({ seed: e.target.checked ? run?.seed ?? Math.floor(Math.random() * 2147483647) : null })} /> {l.lock}</label>
+      <small>{manifest.join(' · ')}</small>
+      <div>{item ? (item.installedFileName ?? item.fileName) + ' × ' + s.loraStrength : d.none}
+        {status && <strong className={blocked ? 'v2-fail' : 'v2-pass'}> · {l.badges[status]}</strong>} · prompt_provider: none</div>
+      {(blocked || missing || !s.ref2vaPrompt.trim()) &&
+        <small className="v2-fail">{missing ? l.missing : blocked ? l.not_installed : d.missing}</small>}
+      <Button data-director="render" disabled={blocked || missing || !s.ref2vaPrompt.trim()} onClick={render}>{d.render}</Button>
+      {run && <LabHistory runs={[run]} openTrace={openTrace} fail={fail} update={setRun}
+        reuse={(r, draft) => patch(draft ? { shotScript: r.userDraft } : { ref2vaPrompt: r.finalPrompt, seed: r.seed })}
+        deleteRun={id => lab.deleteRun(id).then(() => setRun(null)).catch(fail)} />}
+    </section>
+  </div>;
+}

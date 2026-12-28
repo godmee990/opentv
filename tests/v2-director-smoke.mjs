@@ -13,8 +13,10 @@ export async function verifyDirector(page, label) {
     await page.waitForFunction((selector, text) => document.querySelector(selector)?.textContent.includes(text),
       {}, button, label);
     await page.click(button);
+    await page.waitForSelector('[data-director="flow"]');
+    await page.click('[data-director="flow"]');
     await page.waitForSelector(stage);
-    assert.equal(await page.$$eval('[data-stage]', nodes => nodes.length), 13);
+    assert.equal(await page.$$eval('[data-stage]', nodes => nodes.length), 14);
     await page.click(stage);
     await page.waitForSelector('[data-stage="h3_render"].v2-down');
     await page.waitForSelector('[data-stage="user_input"].v2-up');
