@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -130,4 +131,47 @@ test('LoRA Lab retains references and edits, audits multimodal expansion and reu
   assert.equal((await request('/assets')).length, 2);
   await request('/loras/' + item.id, 'DELETE');
   assert.equal((await request('/loras')).length, 1);
+});
+
+test('digest review requires the installed file identity before manual H3 submission', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'v2-review-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const origin = 'https://fixture-8188.proxy.runpod.net';
+  settingsStore(dir).update({ localH3: { comfyUrl: origin } });
+  const submissions: FormData[] = [];
+  const api = v2Routes(dir, async (url, init) => {
+    if (String(url).endsWith('/api/ref2va')) return Response.json({ origin, digestReview: true });
+    assert.ok(init?.body instanceof FormData);
+    submissions.push(init.body);
+    return Response.json({ id: String(url).split('/').at(-1), prompt_id: 'job' }, { status: 202 });
+  });
+  const post = async (path: string, data: unknown) => (await api.request(path, {
+    method: 'POST', body: data instanceof FormData ? data : JSON.stringify(data),
+  })).json();
+  const item = await post('/loras', { fileName: 'test.safetensors' });
+  const form = new FormData();
+  form.set('slotRole', 'other');
+  form.set('file', new File(['fixture'], 'asset.png'));
+  const asset = await post('/assets', form);
+  const input = { loraId: item.id, assetIds: [asset.id], finalPrompt: 'Manual shot', seed: 0,
+    loraStrength: 1, width: 512, height: 512, durationSec: 4 };
+  assert.equal((await post('/lora-test/render', input)).status, 'failed');
+  assert.equal(submissions.length, 0);
+  writeFileSync(join(dir, 'lora-runpod.json'), JSON.stringify({ projectsRoot: dir, pod: 'fixture', volume: 'vol' }));
+  const db = new DatabaseSync(join(dir, '.lora.sqlite'));
+  const sha256 = 'a'.repeat(64);
+  try {
+    db.exec(`CREATE TABLE files (id TEXT, source TEXT, available INTEGER);
+      CREATE TABLE installs (id TEXT, pod TEXT, name TEXT);
+      CREATE TABLE legacy_names (id TEXT, pod TEXT, name TEXT);
+      INSERT INTO installs VALUES ('reviewed', 'fixture/vol', 'test.safetensors')`);
+    db.prepare("INSERT INTO files VALUES ('reviewed', ?, 1)").run(JSON.stringify({ compatible: true, sha256, revision: 3 }));
+  } finally {
+    db.close();
+  }
+  const run = await post('/lora-test/render', input);
+  assert.equal(run.status, 'running', run.error);
+  assert.equal(run.llmTraceId, null);
+  assert.deepEqual(JSON.parse(String(submissions[0].get('loras'))),
+    [{ id: 'reviewed', name: item.fileName, strength: 1, sha256, revision: 3 }]);
 });
