@@ -53,11 +53,18 @@ function approval(configDir: string, config: H3, name: string, item?: Lora) {
           AND substr(l.pod, -length($volume)-1)='/' || $volume)` : ''})`)
       .all({ $name: name, $pod: config.podId + '/' + volume, $volume: volume });
     const matches = rows.filter(row => !item?.legacyId || row.id === item.legacyId);
-    if (!matches.length && item?.installStatus === 'installed' && item.legacyId && item.sha256
-      && (item.installedVolumeId ?? pod.volume) === volume && item.installedFileName === name) {
-      const file = db.prepare(`SELECT id, source FROM files WHERE id=? AND available=1
-        AND NOT EXISTS (SELECT 1 FROM installs WHERE id=files.id)`).get(item.legacyId);
-      if (file && JSON.parse(String(file.source)).path?.split('/').at(-1) === name) matches.push(file);
+    if (!rows.length && item?.installStatus === 'installed' && (item.installedVolumeId ?? pod.volume) === volume) {
+      const files = db.prepare(`SELECT id, source, ${aliases ? `EXISTS (SELECT 1 FROM legacy_names l
+        WHERE l.id=files.id AND l.name=$name AND substr(l.pod, -length($volume)-1)='/' || $volume)` : '0'} AS alias
+        FROM files WHERE available=1 AND NOT EXISTS (SELECT 1 FROM installs WHERE id=files.id)`);
+      for (const row of files.all(...(aliases ? [{ $name: name, $volume: volume }] : []))) {
+        if (item.legacyId && row.id !== item.legacyId) continue;
+        const source = JSON.parse(String(row.source));
+        if (item.sha256 && source.sha256 !== item.sha256) continue;
+        if (row.alias || source.path?.split('/').at(-1) === name || name === 'h3-' + source.sha256 + '.safetensors') {
+          matches.push(row);
+        }
+      }
     }
     if (matches.length !== 1) throw missing;
     const [row] = matches;
