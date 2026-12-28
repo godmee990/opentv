@@ -1,3 +1,4 @@
+import storyStyles from '../../shared/v2/story-styles.json' with { type: 'json' };
 import copy from './prompt-copy.json' with { type: 'json' };
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { existsSync } from 'node:fs';
@@ -22,8 +23,12 @@ export const edges = stages.flatMap(node => node.downstreamStageIds.map(to => ({
 
 const token = /\{\{(\w+)\}\}/g;
 export const definitions = new Map<string, PromptSlotDefinition>();
-for (const slotId of Object.keys(baselines) as Array<keyof typeof baselines>) {
-  const { baselineText, sourceRef } = baselines[slotId];
+const templates: Record<string, { baselineText: string; sourceRef: string }> = { ...baselines };
+for (const [id, baselineText] of Object.entries(storyStyles)) {
+  templates['opentv.interactive.' + id] = { baselineText, sourceRef: 'shared/interactive-types.ts#STORY_STYLE_PRESETS.' + id };
+}
+for (const slotId of Object.keys(info) as Array<keyof typeof info>) {
+  const { baselineText, sourceRef } = templates[slotId];
   const { titleZh, titleEn, trigger, input, stageId, contract, impact } = info[slotId];
   const [descriptionZh, descriptionEn] = input.split('/');
   const [outputContractZh, outputContractEn = outputContractZh] = contract.split('/');

@@ -79,7 +79,7 @@ function deterministicFallbackEntities(text: string): StoryEntity[] {
       name,
       kind: 'character',
       description: `剧本核心角色「${name}」`,
-      visualPrompt: `Consistent East Asian character ${name}, detailed facial features, distinctive wardrobe matching the story setting`,
+      visualPrompt: resolvePromptSlot('opentv.entities.fallback', { name }).effectivePrompt,
       voiceId,
     });
   }
@@ -314,7 +314,7 @@ export async function extractProjectEntities(
           ...(charImgBinding?.providerId ? { providerId: charImgBinding.providerId } : {}),
           aspectRatio: '16:9',
           ...(charImgBinding?.reconciledParams ?? {}),
-          prompt: `Character turnaround reference sheet (front view, side profile, back view) on clean neutral studio background, ${char.visualPrompt}, ultra detailed, consistent design`,
+          prompt: resolvePromptSlot('opentv.entities.turnaround', { visualPrompt: char.visualPrompt }).effectivePrompt,
         },
       };
       char.refNodeId = nodeId;

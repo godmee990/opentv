@@ -1,3 +1,4 @@
+import { resolvePromptSlot } from '../v2/prompt-registry.ts';
 import { mkdir, rm, writeFile } from '../projects/project-files.ts';
 import { GenerationTrace } from '../generation-tracking.ts';
 import { createHash, randomUUID } from 'node:crypto';
@@ -196,9 +197,7 @@ export class RemakeService {
         ...(providerId ? { providerId, requiredProviderId: providerId } : {}),
         mode: 'text-to-image',
         aspectRatio: aspect,
-        prompt: ['Canonical studio portrait for a multi-shot casting reference. One subject, front-facing,',
-          'head and upper body visible, clear even lighting, neutral background, sharp unobstructed face,',
-          'consistent facial features, hair and wardrobe. No text, no collage, no watermark.', description, input.styleHint].join(' '),
+        prompt: resolvePromptSlot('opentv.portrait', { description, styleHint: input.styleHint ?? '' }).effectivePrompt,
       }));
       trace.move('save');
       const portrait = await this.savePortrait(root, result, name, description, input.styleHint);

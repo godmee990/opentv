@@ -1170,7 +1170,7 @@ export class AdaptService {
         role: '主角',
         ...(analysis.characters[0]?.name ? { sourceCharacterName: analysis.characters[0].name } : {}),
         description: logline,
-        visualPrompt: 'Character reference portrait of the protagonist, consistent with the script. ' + logline,
+        visualPrompt: resolvePromptSlot('opentv.adapt.character', { logline }).effectivePrompt,
         voiceStyle: '自然清晰',
       });
     }
@@ -1194,7 +1194,7 @@ export class AdaptService {
         id: 's1',
         name: names.adapt.main,
         description: '主要场景',
-        visualPrompt: 'Establishing view of the main location, no people or text. ' + logline,
+        visualPrompt: resolvePromptSlot('opentv.adapt.location', { logline }).effectivePrompt,
       });
     }
 
@@ -1252,13 +1252,12 @@ export class AdaptService {
     });
 
     if (liveAction && !sceneMode) {
-      const photo = 'Photographic live-action film, authentic materials and practical lighting, no illustration or CGI. ';
+      const photo = resolvePromptSlot('opentv.adapt.photo').effectivePrompt;
       for (const item of [...characters, ...scenes, ...shots]) {
         item.visualPrompt = photo + item.visualPrompt;
       }
       for (const shot of shots) {
-        shot.motionPrompt = 'Live action at real-time speed. ' + shot.motionPrompt +
-          ' Keep movement physically grounded and continuous. Follow the action, no still-image zoom or posing.';
+        shot.motionPrompt = resolvePromptSlot('opentv.adapt.motion', { motion: shot.motionPrompt }).effectivePrompt;
       }
     }
 

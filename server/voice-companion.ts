@@ -312,7 +312,7 @@ function matchSingleClauseRule(
         actions: [
           {
             type: 'agent.send',
-            prompt: `请查看当前选中的画布节点（${sel.label || sel.id}），理解其画面内容并补全提示词后重新生成一张高质量版本。`,
+            prompt: resolvePromptSlot('opentv.voice.regenerate', { selection: sel.label || sel.id }).effectivePrompt,
             label: '直达 Agent 看图重绘',
           },
         ],
@@ -1733,7 +1733,7 @@ export function voiceCompanionRoutes(providers?: ProviderService, env = voiceEnv
         actions: [
           {
             type: 'agent.send',
-            prompt: `当前选中的画布节点因为提示词为空无法直接重新生成。请先查看当前选中节点的画面内容，结合用户要求（${goal || '重新生成一张更精致的图片'}），补全合适的提示词并重新生成。`,
+            prompt: resolvePromptSlot('opentv.voice.repair', { goal: goal || '重新生成一张更精致的图片' }).effectivePrompt,
             label: '自愈：转交 Agent 看图重绘',
           },
         ] satisfies VoiceAction[],

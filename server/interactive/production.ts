@@ -54,7 +54,7 @@ function castFor(story: InteractiveStoryDocument, node: StoryNode) {
 
 export function composeNodeGenerationPrompt(story: InteractiveStoryDocument, node: StoryNode, promptOverride?: string): string {
   const preset = STORY_STYLE_PRESETS.find(item => item.id === story.production?.stylePreset);
-  const styles = new Set([story.production?.stylePrompt?.trim(), preset?.prompt]);
+  const styles = new Set([story.production?.stylePrompt?.trim(), preset && resolvePromptSlot('opentv.interactive.' + preset.id).effectivePrompt]);
   const cast = castFor(story, node).map(member => [member.name, member.description?.trim()].filter(Boolean).join(' — '));
   const dialogue = node.dialogue?.trim();
   const shot = promptOverride?.trim() || node.visualPrompt?.trim() || node.summary?.trim() || dialogue || node.title;

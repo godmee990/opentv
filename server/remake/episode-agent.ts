@@ -69,7 +69,7 @@ async function survey(ffmpeg: string, file: string, dir: string, span: Segment, 
     }) },
     { type: 'image_url' as const, image_url: { url: 'data:image/jpeg;base64,' + await readFile(grid, 'base64') } },
     ...(closing ? [
-      { type: 'text' as const, text: '该范围收尾画面，原片第 ' + endTime.toFixed(2) + ' 秒' },
+      { type: 'text' as const, text: resolvePromptSlot('opentv.timeline.closing', { time: endTime.toFixed(2) }).effectivePrompt },
       { type: 'image_url' as const, image_url: { url: 'data:image/jpeg;base64,' + closing } },
     ] : []),
   ];
@@ -145,7 +145,7 @@ async function inspect(src: Source, ranges: Segment[], turn: number, video: bool
     if (video) {
       const clip = await encodeReference(src.ffmpeg, src.file, dir + '.mp4',
         src.offset + range.startSec, range.endSec - range.startSec, true);
-      parts.push({ type: 'text', text: '局部回看，原片秒数 ' + JSON.stringify(range) }, media(clip));
+      parts.push({ type: 'text', text: resolvePromptSlot('opentv.timeline.inspect', { range: JSON.stringify(range) }).effectivePrompt }, media(clip));
     } else parts.push(...await survey(src.ffmpeg, src.file, dir, range, src.offset));
   }
   return parts;
@@ -165,7 +165,9 @@ export async function analyzeTimeline(
       { role: 'system', content: instructions },
       { role: 'user', content: [
         { type: 'text', text: JSON.stringify({
-          ...common, sound: video && src.hasAudio ? '结合原声判断对白、画外音和环境音' : '无原声证据，不能推断听到的内容',
+          ...common, sound: video && src.hasAudio
+            ? resolvePromptSlot('opentv.timeline.audio').effectivePrompt
+            : resolvePromptSlot('opentv.timeline.silent').effectivePrompt,
         }) },
         ...(overview ? [overview] : []),
         { type: 'text', text: resolvePromptSlot('opentv.timeline.frames').effectivePrompt },

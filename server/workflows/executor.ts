@@ -2381,7 +2381,7 @@ export class WorkflowExecutor {
         const upstreamRefImageNodeIds = upstreamRefNodes.map((n) => n.id);
         const refNote =
           upstreamRefNodes.length > 0
-            ? `\n\n已接入 ${upstreamRefNodes.length} 张视觉参考图（${upstreamRefNodes.map((n) => n.data.label).join('、')}），请在 visualPrompt 中保持画面风格、角色或主体设定与参考图一致。`
+            ? resolvePromptSlot('opentv.director.references', { count: upstreamRefNodes.length, labels: upstreamRefNodes.map(n => n.data.label).join('、') }).effectivePrompt
             : '';
 
         const model = effectiveNode.data.model?.trim() || undefined;

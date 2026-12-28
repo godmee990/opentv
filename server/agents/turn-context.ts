@@ -95,7 +95,7 @@ export function buildTurnContext(input: {
     rows.push(element('workspace_context', JSON.stringify(workspace(canvas, selected))));
     rows.push(element('user_focus', JSON.stringify({ selectedNodeIds: [...selected] })));
     if (selected.size === 1 && canvas.nodes.some(n => n.type === 'stage3d' && selected.has(n.id))) {
-      rows.push(element('stage_context', 'For requested 3D builds, opentv_build_3d_sculta produces a GLB and opentv_stage_update attaches it and configures cameras in Three.js Y-up coordinates.'));
+      rows.push(element('stage_context', resolvePromptSlot('opentv.agent.stage').effectivePrompt));
     }
   }
   if (input.skills) rows.push(element('mounted_skills', input.skills));

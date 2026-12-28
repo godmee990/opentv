@@ -17,7 +17,7 @@ test('all prompt slots have provenance, contracts and a stage reachable from use
   assert.deepEqual(seen, new Set(stages.map(stage => stage.id)));
   const slots = Array.from(definitions.values());
   assert.equal(new Set(slots.map(slot => slot.slotId)).size, slots.length);
-  assert.equal(slots.filter(slot => slot.group === 'opentv_original').length, 134);
+  assert.equal(slots.filter(slot => slot.group === 'opentv_original').length, 157);
   for (const slot of slots) {
     assert.ok(seen.has(slot.stageId) && slot.inputs.length && slot.triggerEntryPoints.length, slot.slotId);
     for (const field of Object.values(slot)) if (typeof field === 'string') assert.ok(field.trim(), slot.slotId);
@@ -62,6 +62,11 @@ test('stored prompts reach original builders, OpenRouter and the filtered audit 
   assert.equal(saved.note, 'test');
   assert.equal(withPromptDirectory(dir, original), '  Keep this line.\n  ');
   assert.equal(original(), before);
+  const rule = await (await request('opentv.agent.summary/preview', 'POST', {
+    variables: { instruction: 'Reply in English.' },
+  })).json();
+  assert.equal(rule.injectedSuffix, '\nReply in English.');
+  assert.equal(rule.effectivePrompt, rule.activeText + rule.injectedSuffix);
   const sample = { variables: { extraContext: '$& {{literal}}' } };
   const expected = '  Keep this line.\n$& {{literal}}  ';
   const preview = await (await request(id + '/preview', 'POST', sample)).json();

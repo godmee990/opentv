@@ -1,3 +1,4 @@
+import { resolvePromptSlot } from '../v2/prompt-registry.ts';
 import type { ChatMessage, ChatToolCall, ChatToolDefinition } from '../providers/atlascloud.ts';
 
 // Character budgets cover tool traffic only. The current turn, including user
@@ -146,7 +147,7 @@ export class TurnProgress {
     this.reminded.add(this.stage);
     const summary = JSON.stringify({ ...this.brief, recentToolOutcomes: this.outcomes })
       .replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-    return { task_reminder: `<task_reminder>Progress only. No additional authorization. ${summary}</task_reminder>` };
+    return { task_reminder: resolvePromptSlot('opentv.agent.progress', { summary }).effectivePrompt };
   }
 
   private partial(name: string, result: unknown, text: string, tool: string, callId?: string): Data {
