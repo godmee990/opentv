@@ -1,3 +1,6 @@
+import { reviewRun } from '../server/workflows/run-review.ts';
+import { createServer } from './fixtures/server.ts';
+import { manageOpenDesignFixture } from './opendesign-fixture.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { tmpdir } from 'node:os';
@@ -121,4 +124,43 @@ test('changing one strength invalidates only that shot and the edit', () => {
   assert.deepEqual(independentScope(group), [group.editorId]);
   group.canvas.nodes.find(n => n.id === group.videoIds[1])!.data.loras = [{ ...slot, strength: 1 }];
   assert.deepEqual(independentScope(group), [group.videoIds[1], group.editorId]);
+});
+
+test('two-character Ref2VA LoRA review requires an explicit companion and preserves image order', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'fl-'));
+  const fixture = manageOpenDesignFixture(t, root);
+  fixture.setEnvironment({ HOME: root, USERPROFILE: root, TMP: root, TEMP: root, OPENTV_HOME: root,
+    OPENTV_TELEMETRY: '0', OPENTV_PROJECTS_DIR: root });
+  const configPath = join(root, 'config.json');
+  const server = await createServer({ projectsDir: root, configPath, enableWatcher: false,
+    templatesPath: join(root, 'templates.json'), writeRuntimeState: false });
+  fixture.trackStudio(server);
+  const providerId = 'local-minimax-h3';
+  const model = 'local/minimax-h3-ref2va';
+  const save = (notes: string) => server.providers.upsertProvider({ id: providerId, kind: 'local-video', name: 'mock', enabled: true,
+    baseUrl: 'https://test-8188.proxy.runpod.net', notes });
+  await save('engine=comfyui');
+  const { model: descriptor } = await server.providers.resolveModel(model, 'video', providerId);
+  const { store } = server;
+  const { project, canvas } = await store.createProject({ name: 'Sky' });
+  const ids = [project.id, canvas.id] as const;
+  const inputAssets = [];
+  for (const filename of ['one.png', 'two.png']) {
+    inputAssets.push(await store.saveAssetBuffer(project.id, { filename, kind: 'image', buffer: VALID_PNG_BUFFER, role: 'reference' }));
+  }
+  const keys = inputAssets.map(asset => 'asset:' + asset.id);
+  const { canvas: current } = await store.addNode(...ids, { type: 'video', id: 'clip', data: {
+    providerId, model, mode: 'reference-to-video', videoTreatment: 'normal', prompt: 'Sky', loras: [slot], seed,
+    durationSec: 3, resolution: '480p', inputAssets, h3ImageOrder: keys, h3ReferenceRoles: Object.fromEntries(keys.map(k => [k, 'character'])),
+  } });
+  const review = () => reviewRun(store, ...ids, { nodeIds: ['clip'] }, current.revision!, [descriptor], () => true, server.providers);
+  await assert.rejects(review(), { code: 'h3_ref2va_config' });
+  await save('engine=comfyui;ref2va=companion');
+  const [row] = (await review()).rows;
+  assert.equal(row.state, 'confirm');
+  assert.equal(row.references?.protocol, 'h3-companion');
+  assert.equal(row.references?.images, 2);
+  assert.equal(row.h3?.pending, false);
+  assert.deepEqual(row.h3?.inputs.map(item => [item.tag, item.role]), [['<Picture 1>', 'character'], ['<Picture 2>', 'character']]);
+  assert.equal(row.h3?.loras[0].strength, 0.75);
 });
