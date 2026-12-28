@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { atomicWrite } from './agent-models/engine/io.ts';
+import { readConfigBytes } from './providers/private-config.ts';
 import type { PodCheck } from '../shared/lora.ts';
 import { dirname, join, isAbsolute, resolve } from 'node:path';
 import { spawnManaged } from './child-processes.ts';
@@ -21,7 +22,7 @@ export function binding(pod: Pod) {
   return pod.pod + '/' + pod.volume;
 }
 
-function settings(config: string, providers: ProviderConfig[], root?: string) {
+async function settings(config: string, providers: ProviderConfig[], root?: string) {
   const provider = providers.find(p => p.id === 'local-minimax-h3');
   const target = provider?.baseUrl?.match(/^https:\/\/([a-z0-9]+)-8188\.proxy\.runpod\.net\/?$/)?.[1];
   if (!target || !provider?.enabled || provider.kind !== 'local-video' || detectLocalVideoEngine(provider) !== 'comfyui') {
@@ -29,7 +30,8 @@ function settings(config: string, providers: ProviderConfig[], root?: string) {
   }
   const path = join(dirname(config), 'lora-runpod.json');
   try {
-    const raw = readFileSync(path, 'utf8');
+    const raw = (await readConfigBytes(path))?.toString('utf8');
+    if (!raw) return { error: 'settings' } as const;
     const pod: Pod = JSON.parse(raw);
     if (typeof pod.pod === 'string' && /^[a-z0-9]+$/.test(pod.pod) &&
         typeof pod.volume === 'string' && /^[a-zA-Z0-9-]+$/.test(pod.volume) &&
@@ -46,14 +48,14 @@ function matches(pod: Pod, target: string) {
     /^[a-z0-9]+-[a-zA-Z0-9]+$/.test(pod.login) && pod.login.startsWith(target + '-');
 }
 
-export function podStatus(config: string, providers: ProviderConfig[], root?: string) {
-  const state = settings(config, providers, root);
+export async function podStatus(config: string, providers: ProviderConfig[], root?: string) {
+  const state = await settings(config, providers, root);
   if (state.error) return state;
   return matches(state.pod, state.target) ? { pod: state.pod } : { error: 'mismatch' } as const;
 }
 
 export async function getPod(config: string, providers: ProviderConfig[], root?: string) {
-  const state = podStatus(config, providers, root);
+  const state = await podStatus(config, providers, root);
   if (!state.pod) throw Error('Check RunPod settings');
   return state.pod;
 }
@@ -61,18 +63,19 @@ export async function getPod(config: string, providers: ProviderConfig[], root?:
 export function podConnection(config: string, root: string, providers: () => Promise<ProviderConfig[]>, check = checkConnection) {
   let pending: { ticket: string; raw: string; pod: Pod; expires: number } | undefined;
   return async (body: Record<string, unknown>): Promise<PodCheck> => {
-    const state = settings(config, await providers(), root);
+    const state = await settings(config, await providers(), root);
     if (state.error) return state;
     if (Object.keys(body).length !== 1) return { error: 'login' };
     if ('ticket' in body) {
       if (!pending || pending.ticket !== body.ticket || pending.expires < Date.now() ||
           pending.raw !== state.raw || pending.pod.pod !== state.target) return { error: 'changed' };
-      const temp = state.path + '.' + randomUUID();
       const next = pending.pod;
       pending = undefined;
       try {
-        writeFileSync(temp, JSON.stringify(next, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
-        renameSync(temp, state.path);
+        await atomicWrite(state.path, JSON.stringify(next, null, 2) + '\n', async () => {
+          const current = await settings(config, await providers(), root);
+          if (current.error || current.raw !== state.raw || current.target !== next.pod) throw Error('Binding changed');
+        }, 'required');
         return { checked: true };
       } catch {
         return { error: 'save' };
@@ -80,7 +83,7 @@ export function podConnection(config: string, root: string, providers: () => Pro
     }
     if (typeof body.login !== 'string') return { error: 'login' };
     const login = /^(?:ssh +)?([a-z0-9]+-[a-zA-Z0-9]+)@ssh\.runpod\.io$/.exec(body.login)?.[1] ?? body.login;
-    const pod = body.login ? { ...state.pod, pod: state.target, login: login ?? '' } : state.pod;
+    const pod = body.login ? { ...state.pod, pod: state.target, login } : state.pod;
     if (!matches(pod, state.target)) return { error: body.login ? 'login' : 'mismatch' };
     const error = await check(pod);
     if (error) return { error };

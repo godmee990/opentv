@@ -22,7 +22,7 @@ export function loraRoutes(providers: Pick<ProviderService, 'configPath' | 'list
   const key = (target: string, file: LoraFile) => [target, file.id, file.revision, file.sha256].join(':');
   const library = async () => {
     if (!desktop) return { ...catalog(root), podReady: false };
-    const state = podStatus(providers.configPath, await providers.listProviders(), root);
+    const state = await podStatus(providers.configPath, await providers.listProviders(), root);
     if (!state.pod) return { ...catalog(root), podReady: false, podIssue: state.error };
     const target = state.pod;
     const result = catalog(root, binding(target));
