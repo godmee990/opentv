@@ -53,12 +53,18 @@ function approval(configDir: string, config: H3, name: string, item?: Lora) {
           AND substr(l.pod, -length($volume)-1)='/' || $volume)` : ''})`)
       .all({ $name: name, $pod: config.podId + '/' + volume, $volume: volume });
     const matches = rows.filter(row => !item?.legacyId || row.id === item.legacyId);
+    if (!matches.length && item?.installStatus === 'installed' && item.legacyId && item.sha256
+      && (item.installedVolumeId ?? pod.volume) === volume && item.installedFileName === name) {
+      const file = db.prepare(`SELECT id, source FROM files WHERE id=? AND available=1
+        AND NOT EXISTS (SELECT 1 FROM installs WHERE id=files.id)`).get(item.legacyId);
+      if (file && JSON.parse(String(file.source)).path?.split('/').at(-1) === name) matches.push(file);
+    }
     if (matches.length !== 1) throw missing;
     const [row] = matches;
     const { compatible, sha256, revision } = JSON.parse(String(row.source));
     if (compatible !== true || !/^[a-f0-9]{64}$/.test(sha256) || (item?.sha256 && item.sha256 !== sha256)
       || !(typeof revision === 'string' ? revision.trim() : Number.isSafeInteger(revision) && revision > 0)) throw missing;
-    return { id: row.id, sha256, revision };
+    return { id: row.id, sha256, revision, ...(!rows.length && { installedVolumeId: volume }) };
   } finally {
     db.close();
   }

@@ -215,5 +215,14 @@ test('digest review requires the installed file identity before manual H3 submis
       assert.equal((await post('/lora-test/render', input)).status, 'failed');
     }
     assert.equal(submissions.length, 2);
+    catalog.exec('DELETE FROM installs');
+    catalog.prepare('UPDATE files SET source=?').run(JSON.stringify({ compatible: true, sha256, revision: 3, path: 'models/test.safetensors' }));
+    const installed = { ...item, installStatus: 'installed', legacyId: 'reviewed', installedFileName: item.fileName, sha256 };
+    const { loras } = labStore(dir);
+    loras.save(item.id, { ...installed, installedVolumeId: 'other' });
+    assert.equal((await post('/lora-test/render', input)).status, 'failed');
+    loras.save(item.id, { ...installed, installedVolumeId: 'vol' });
+    assert.equal((await post('/lora-test/render', input)).status, 'running');
+    assert.equal(JSON.parse(String(submissions[2].get('loras')))[0].installedVolumeId, 'vol');
   } finally { catalog.close(); }
 });

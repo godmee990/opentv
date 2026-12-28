@@ -107,7 +107,7 @@ export function installRoutes(dir: string, configDir: string, send: typeof fetch
     }).then(async () => {
       if (!(await discover(config, send)).includes(state.fileName)) throw new LabError('Refresh ComfyUI models', 502);
       const row = loras.get(item.id);
-      loras.save(item.id, { ...row, installStatus: 'installed', installedFileName: state.fileName });
+      loras.save(item.id, { ...row, installStatus: 'installed', installedVolumeId: target.networkVolumeId, installedFileName: state.fileName });
       progress.delete(item.id);
     }).catch(error => {
       state.status = 'failed';

@@ -15,7 +15,7 @@ export type Transfer = {
   bytesDownloaded: number; totalBytes: number; fileName: string; error?: string;
 };
 export type Lora = Review & {
-  installedFileName?: string; legacyId?: string; originalFileName?: string; legacyFileNames?: string[]; installStatus?: Transfer['status'];
+  installedVolumeId?: string; installedFileName?: string; legacyId?: string; originalFileName?: string; legacyFileNames?: string[]; installStatus?: Transfer['status'];
   downloadUrl?: string; fileSizeBytes?: number; sha256?: string; usageGuide?: string; recommendedParams?: Parameters;
   examples?: Example[]; sourceUrl?: string; civitaiModelId?: string; civitaiVersionId?: string;
   editedFields?: string[];

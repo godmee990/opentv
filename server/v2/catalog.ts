@@ -119,6 +119,7 @@ export function syncCatalog(dir: string, configDir: string, config: V2Settings['
         count++;
         row.sourceStatus = 'synced';
         row.installStatus = 'installed';
+        row.installedVolumeId = config.networkVolumeId;
       } else if (row.installStatus !== 'failed') row.installStatus = 'not_installed';
       row.installedFileName = name;
       save.run(row.id, JSON.stringify(row));

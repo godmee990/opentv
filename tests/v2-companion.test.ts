@@ -29,7 +29,12 @@ test('Ref2VA companion checks volume, name, digest and revision after a Pod swit
   }
   db.exec("UPDATE installs SET pod='newpod/other'");
   assert.equal(approvedWeight(path, base, slot), false);
-  db.exec("UPDATE installs SET pod='oldpod/q3gzmbb472'; UPDATE files SET available=0");
+  const installed = { ...slot, installedVolumeId: 'q3gzmbb472' };
+  assert.equal(approvedWeight(path, base, installed), false);
+  db.exec("DELETE FROM installs; UPDATE files SET source=json_set(source,'$.path','dir/model.safetensors')");
+  assert.equal(approvedWeight(path, base, installed), true);
+  assert.equal(approvedWeight(path, base, { ...installed, name: 'other' }), false);
+  db.exec("INSERT INTO installs VALUES ('one','oldpod/q3gzmbb472','model.safetensors'); UPDATE files SET available=0");
   assert.equal(approvedWeight(path, base, slot), false);
   db.exec("UPDATE files SET available=1, source=json_set(source,'$.compatible',0)");
   assert.equal(approvedWeight(path, base, slot), false);
