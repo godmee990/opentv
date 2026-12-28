@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { lstatSync, rmSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { serveStatic } from '@hono/node-server/serve-static';
@@ -185,11 +186,16 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch, ho
     if (active.has(run.runId)) throw new LabError('Run busy', 409);
     return c.json(runs.save(run.runId, { ...run, ...patch, updatedAt: new Date().toISOString() }));
   });
-  api.delete('/lora-test/runs/:id', async c => {
-    const run = runs.get(c.req.param('id'));
+  api.delete('/lora-test/runs/:id', c => {
+    const id = c.req.param('id');
+    const run = runs.get(id);
     if (active.has(run.runId) || ['queued', 'running'].includes(run.status)) throw new LabError('Run busy', 409);
-    if (run.outputVideoPath) await rm(join(dir, run.outputVideoPath), { force: true });
-    runs.remove(run.runId);
+    const video = join('videos', id + '.mp4');
+    if (z.uuid().safeParse(id).success && run.outputVideoPath === video &&
+      lstatSync(join(dir, 'videos'), { throwIfNoEntry: false })?.isDirectory()) {
+      rmSync(join(dir, video), { force: true });
+    }
+    runs.remove(id);
     return c.json({ ok: true });
   });
   api.get('/lora-test/runs/:id/video', (c, next) => {

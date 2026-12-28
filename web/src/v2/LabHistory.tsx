@@ -6,8 +6,9 @@ import { lab } from '../api/lab';
 import { useI18n } from '../store/useI18n';
 import { ReviewFields, readReview } from './LabLibrary';
 
-export function LabHistory({ runs, reuse, openTrace, update, fail }: {
+export function LabHistory({ runs, reuse, openTrace, update, deleteRun, fail }: {
   runs: LoraRun[]; reuse: (run: LoraRun, draftOnly: boolean) => void; openTrace: (id: string) => void;
+  deleteRun: (id: string) => void;
   update: (run: LoraRun) => void; fail: (error: Error) => void;
 }) {
   const t = useI18n().v2;
@@ -25,6 +26,12 @@ export function LabHistory({ runs, reuse, openTrace, update, fail }: {
       <div className="v2-actions">
         <Button variant="secondary" onClick={() => reuse(run, true)}>{t.lab.reuseDraft}</Button>
         <Button data-lab="reuse" onClick={() => reuse(run, false)}>{t.lab.reuse}</Button>
+        <Button variant="ghost" data-lab="delete-run" disabled={run.status === 'running' || run.status === 'queued'}
+          onClick={() => {
+            if (!window.confirm(t.lab.confirmRun)) return;
+            if (saved === run.runId) setSaved('');
+            deleteRun(run.runId);
+          }}>{t.lab.remove}</Button>
         {run.llmTraceId && <Button variant="ghost" onClick={() => openTrace(run.llmTraceId!)}>{run.llmTraceId}</Button>}
       </div>
       <details><summary>{t.params}</summary><pre>{JSON.stringify({

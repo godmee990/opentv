@@ -240,7 +240,12 @@ export function LoraLab({ settings, openTrace, configure }: {
           </div>
           {submitting ? <RenderProgress start={submitting} /> : currentRun && <RenderProgress run={currentRun} />}
         </form>
-        <LabHistory runs={runs} reuse={reuse} openTrace={openTrace} update={update} fail={fail} />
+        <LabHistory runs={runs} reuse={reuse} openTrace={openTrace} update={update} fail={fail}
+          deleteRun={id => perform(async () => {
+            await lab.deleteRun(id);
+            setRuns(items => items.filter(run => run.runId !== id));
+            if (shot.reusedPromptFromRunId === id) patch({ reusedPromptFromRunId: null });
+          })} />
       </>}
     </div>
   </fieldset>;

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { v2Routes } from '../server/v2/routes.ts';
+import { labStore } from '../server/v2/lab-store.ts';
 import { settingsStore } from '../server/v2/settings.ts';
 import { buildRef2vaManifest } from '../shared/v2/lab.ts';
 
@@ -134,8 +135,20 @@ test('LoRA Lab retains references and edits, audits multimodal expansion and reu
   assert.equal(next.seed, run.seed);
   assert.equal(JSON.parse(String(forms[1].get('loras')))[0].strength, 1.2);
   assert.equal(calls.length, count);
+  const nextPath = '/lora-test/runs/' + next.runId;
+  assert.equal((await api.request(nextPath, { method: 'DELETE' })).status, 409);
+  const other = await request(nextPath);
+  const file = join(dir, 'videos', run.runId + '.mp4');
+  assert.ok(existsSync(file));
   await request(path, 'DELETE');
   assert.equal((await api.request(path)).status, 404);
+  assert.equal(existsSync(file), false);
+  assert.equal(await (await api.request(nextPath + '/video')).text(), '0000ftypmock');
+  assert.deepEqual(await request('/llm-logs/' + result.traceId), log);
+  const { runs } = labStore(dir);
+  runs.save(next.runId, { ...other, outputVideoPath: male.storagePath });
+  await request(nextPath, 'DELETE');
+  assert.equal(await (await api.request('/assets/' + male.id + '/file')).text(), 'male');
   await request('/assets/' + video.id, 'DELETE');
   assert.equal((await request('/assets')).length, 2);
   await request('/loras/' + item.id, 'DELETE');

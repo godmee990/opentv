@@ -34,6 +34,7 @@ export const lab = {
   render: (input: Render) => request<LoraRun>('/v2/lora-test/render', post(input)),
   runs: (loraId: string) => request<LoraRun[]>(runs + '?loraId=' + encodeURIComponent(loraId)),
   run: (id: string) => request<LoraRun>(runs + '/' + id),
+  deleteRun: (id: string) => request(runs + '/' + id, { method: 'DELETE' }),
   review: (id: string, input: Review) => request<LoraRun>(runs + '/' + id, put(input)),
   video: (url: string) => apiUrl(url),
 };
