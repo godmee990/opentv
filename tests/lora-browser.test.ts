@@ -810,6 +810,10 @@ test('homepage director center persists settings and quick tests display the exa
   if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, 'narrow.png') });
   assert.ok(await page.$eval('.dc-page', el => el.scrollWidth <= el.clientWidth + 1));
   await checkDirectorConflict(page, click);
+  await click('center-h3');
+  await page.waitForSelector('#summary');
+  assert.ok(await page.$eval('.dc-page', el => el.scrollWidth <= el.clientWidth + 1));
+  if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, 'h3-en-narrow.png') });
   await checkStoryboardVideo(t, page, url, scenario);
 });
 

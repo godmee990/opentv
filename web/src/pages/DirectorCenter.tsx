@@ -14,6 +14,8 @@ export default function DirectorCenter() {
   const title = useI18n().lora.directorCenter;
   const t = useAppStore(state => directorCopy[state.locale]);
   const [tab, setTab] = useState('director');
+  const [version, invalidate] = useState(0);
+  const onSaved = () => invalidate(value => value + 1);
   return <section className="dc-page" data-testid="director-center">
     <h1 className="otv-page-title">{title}</h1>
     <p>{t.intro}</p>
@@ -21,15 +23,15 @@ export default function DirectorCenter() {
       {(['director', 'scripts', 'h3', 'bench'] as const).map(id => <Button key={id} variant="plain" aria-pressed={tab === id}
         data-testid={'center-' + id} onClick={() => setTab(id)}>{t[id]}</Button>)}
     </div>
-    <PromptEditor profiles={directorProfiles} scripts={false} active={tab === 'director'} />
-    <PromptEditor profiles={['general', 'sensitive'] as const} scripts active={tab === 'scripts'} />
-    <H3Editor active={tab === 'h3'} />
-    <DirectorBench active={tab === 'bench'} />
+    <PromptEditor onSaved={onSaved} profiles={directorProfiles} scripts={false} active={tab === 'director'} />
+    <PromptEditor onSaved={onSaved} profiles={['general', 'sensitive'] as const} scripts active={tab === 'scripts'} />
+    <H3Editor onSaved={onSaved} active={tab === 'h3'} />
+    <DirectorBench version={version} active={tab === 'bench'} />
   </section>;
 }
 
-function PromptEditor<K extends DirectorProfile>({ profiles, scripts, active }: {
-  profiles: readonly K[]; scripts: boolean; active: boolean;
+function PromptEditor<K extends DirectorProfile>({ profiles, scripts, active, onSaved }: {
+  profiles: readonly K[]; scripts: boolean; active: boolean; onSaved: () => void;
 }) {
   const copy = useAppStore(state => directorCopy[state.locale]);
   const t = scripts ? {
@@ -81,6 +83,7 @@ function PromptEditor<K extends DirectorProfile>({ profiles, scripts, active }: 
       setSaved(result);
       setDraft(result.prompts);
       setHistory({});
+      onSaved();
       setStatus('saved');
     } catch (error) {
       setStatus(error instanceof ApiError && error.status === 409 ? 'conflict' : 'failed');

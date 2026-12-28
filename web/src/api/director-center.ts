@@ -1,4 +1,4 @@
-import type { H3Settings } from '@shared/h3-sections';
+import type { H3Change, H3Edit, H3Library, H3Settings } from '@shared/h3-sections';
 import type { BenchInput, BenchResult, DirectorProfile, DirectorSettings, PresetChange, PresetLibrary } from '@shared/director-center';
 import { ApiError } from './job-poll';
 import { apiFetch, isApiMounted } from './transport';
@@ -25,11 +25,19 @@ export async function directorPresets(scripts: boolean, change?: PresetChange, s
   return response.json();
 }
 
-export async function directorH3(settings?: H3Settings, signal?: AbortSignal): Promise<H3Settings> {
+export async function directorH3(settings?: H3Edit, signal?: AbortSignal): Promise<H3Settings> {
   const response = await apiFetch('/director-center/h3', settings ? {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings), signal,
   } : { cache: 'no-store', signal });
   if (!response.ok) throw new ApiError('H3 settings', response.status);
+  return response.json();
+}
+
+export async function h3Presets(edit?: H3Change, signal?: AbortSignal): Promise<H3Library> {
+  const response = await apiFetch('/director-center/h3/presets', edit ? {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(edit), signal,
+  } : { cache: 'no-store', signal });
+  if (!response.ok) throw new ApiError('H3 presets', response.status);
   return response.json();
 }
 

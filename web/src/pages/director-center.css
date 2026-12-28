@@ -65,7 +65,7 @@
   gap: var(--od-space-12);
   overflow-wrap: anywhere;
 }
-.dc-sections input, .dc-output select, .dc-library input, .dc-library select {
+.dc-sections input, .dc-sections select, .dc-output select, .dc-library input, .dc-library select {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
@@ -99,8 +99,26 @@
 .dc-page > .dc-row { margin-bottom: var(--od-space-12); }
 .dc-output fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .dc-output fieldset > label { display: block; margin-top: var(--od-space-12); }
-.dc-output pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; user-select: text; }
+.dc-output pre, .dc-sections pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; user-select: text; }
 .dc-output { overflow-wrap: anywhere; }
-.dc-sections { display: grid; gap: var(--od-space-16); }
+.dc-sections { display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; gap: var(--od-space-16); }
 .dc-sections button { margin-left: auto; padding: var(--od-space-4) var(--od-space-8); }
-.dc-sections input, .dc-output select, .dc-output textarea { margin-top: var(--od-space-4); }
+.dc-sections textarea, .dc-output select, .dc-output textarea { margin-top: var(--od-space-4); }
+
+.dc-sections textarea { min-height: 4em; height: 5em; field-sizing: content; padding: var(--od-space-8); line-height: 1.5; }
+.dc-sections textarea[aria-invalid=true] { border-color: var(--otv-text-1); }
+.dc-sections summary, .dc-output summary { cursor: pointer; }
+.dc-sections section > details { font-size: var(--od-text-xs); color: var(--otv-text-2); }
+.dc-versions, .dc-sections pre, .dc-output pre { background: var(--otv-surface-2); border-radius: var(--od-radius-lg); padding: var(--od-space-12); }
+.dc-versions .dc-row { margin-block: var(--od-space-12); }
+.dc-versions input, .dc-versions select { flex: 1 1 12em; }
+.dc-diff { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--od-space-8); }
+.dc-diff pre { margin-top: var(--od-space-4); background: var(--otv-surface-3); }
+.dc-h3-preview section + section { border-top: 1px solid var(--otv-border); padding-top: var(--od-space-12); }
+.dc-output pre { max-height: 54vh; overflow: auto; }
+@container (min-width: 781px) {
+  .dc-h3-preview { position: sticky; top: var(--od-space-12); max-height: 85vh; overflow: auto; }
+}
+@container (max-width: 560px) {
+  .dc-diff { grid-template-columns: minmax(0, 1fr); }
+}
