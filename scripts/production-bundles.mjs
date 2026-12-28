@@ -11,7 +11,8 @@ export const previousModules = {
   'web/dist/assets/media-refs-aNk89gor.js': 'cef07bc5eb61d60454fc32bd515b47971674c1ed992440b7102683d6b7905479',
 };
 export const labRevision = '3edabeaa47cd04b3de33ad75fee0efab7a6fe48f';
-export const integrationBase = '8b2891b9a9ed31d78c5cad0336853aee6b8326bd';
+export const integrationBase = '9bfd50a53898c616e8f1232d90b05f04f0c0e9ce';
+export const bindingRevision = '8b2891b9a9ed31d78c5cad0336853aee6b8326bd';
 export const directorRevision = '334e9517d2cdb47cbe6e7b88ba731cdcc170b7a9';
 export const centerRevision = '6e010674357914a20e01ca3790a49cd627c178ff';
 export const tagsRevision = 'f04789ed4f42c6cf2ab85458e0a7e9c2a3afbff6';
