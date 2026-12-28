@@ -45,6 +45,7 @@ const NAV_GROUPS: NavGroupDef[] = [
     id: 'modelsConnections',
     items: [
       { id: 'providers', testId: 'settings-nav-models', icon: RiArchiveStackLine },
+      { id: 'v2', testId: 'settings-nav-v2', icon: RiStackLine },
       { id: 'local-h3', testId: 'settings-nav-local-h3', icon: RiSlideshow3Line },
       { id: 'openskydive', testId: 'settings-nav-openskydive', icon: RiMicLine },
       { id: 'defaults', testId: 'settings-nav-defaults', icon: RiStackLine },

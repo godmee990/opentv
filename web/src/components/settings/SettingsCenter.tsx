@@ -1,3 +1,4 @@
+import { StudioSettings } from '../../v2/StudioSettings';
 import { LibrarySettings } from './LibrarySettings';
 import { LoginButton } from '../common/LoginButton';
 import { mcpConfigPreview } from '../../utils/mcpConfigPreview';
@@ -211,9 +212,8 @@ export function SettingsCenter() {
   };
 
   const renderMainContent = () => {
-    if (section === 'providers') {
-      return <ModelProvidersSection />;
-    }
+    if (section === 'providers') return <ModelProvidersSection />;
+    if (section === 'v2') return <StudioSettings />;
     if (section === 'local-h3') {
       return (
         <div className="otv-sc-page">

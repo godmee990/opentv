@@ -137,6 +137,7 @@ export type SettingsSection =
   | 'account'
   | 'usage'
   | 'providers'
+  | 'v2'
   | 'local-h3'
   | 'openskydive'
   | 'defaults'
@@ -150,7 +151,10 @@ export type SettingsSection =
 export function normalizeSettingsSection(section?: string): SettingsSection {
   switch (section) {
     case 'account':
-      return 'account';
+    case 'v2':
+    case 'appearance':
+    case 'about':
+      return section;
     case 'usage':
     case 'subscription':
       return 'usage';
@@ -177,16 +181,12 @@ export function normalizeSettingsSection(section?: string): SettingsSection {
     case 'canvas':
     case 'notifications':
       return 'general';
-    case 'appearance':
-      return 'appearance';
     case 'privacy':
     case 'computer':
       return 'privacy';
     case 'help':
     case 'feedback':
       return 'help';
-    case 'about':
-      return 'about';
     default:
       return 'general';
   }

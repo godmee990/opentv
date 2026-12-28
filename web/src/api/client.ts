@@ -1,3 +1,4 @@
+import { v2Client } from './v2';
 import type { TemplateInput } from '@shared/canvas-groups';
 import { normalizeProjectList, type ProjectListResponse } from '@shared/project-list';
 import type { CreateSessionInput, UpdateAgentSessionPatch } from '@shared/agent-session-utils';
@@ -266,9 +267,7 @@ export interface McpSyncResponse {
   };
 }
 
-export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  return request<T>(path, init);
-}
+export { request as apiRequest };
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const surface = detectClientSurface();
@@ -348,6 +347,7 @@ async function readAccount(data: unknown, recheck = true): Promise<AccountStatus
 const draftScopeHeaders = { 'X-OpenTV-Draft-Scope': '1' };
 
 export const api = {
+  v2: v2Client(request),
   async getHealth(): Promise<HealthResponse> {
     return request<HealthResponse>('/health');
   },
