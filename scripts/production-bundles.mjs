@@ -18,15 +18,15 @@ export const centerRevision = '6e010674357914a20e01ca3790a49cd627c178ff';
 export const tagsRevision = 'f04789ed4f42c6cf2ab85458e0a7e9c2a3afbff6';
 export const modeRevision = '47ddc286fce88a4697d114d03d797e5a380a7335';
 export const dockRevision = '30e006173d3616621e21855174779ef64fc64f1b';
-export const targetTree = '9e03d7c7b469672e586f37acf9140badc44ebb2ae088bcc8ef92613dd95f5fce';
-export const originalFiles = '3dd412c3d684a5527acdce3ec72f8fda3400bc3556e86334eda48dabeea6415c';
+export const targetTree = '096f2c38355b114ae06bfa8088f901bd97c68053600a9650b87cd4ac2ba7bb69';
+export const originalFiles = 'd99532c529e76a2e8d4cba9b24f642de0bb1e72f7f22bf45925ce5d9090a3702';
 export const recoveryServer = '01295e191d3a7130214a5b31b1676bc7f1373c63d92a3180b4b723847a863fd0';
 export const timedServer = 'd7c279b4174250bf3d7877ae3ef0826994809513c44f1cba73cd546542173f4c';
 export const freeformServer = '2bae770cc14ba38ab1570b7a05c88f7334c5c38321cf0758cbf8450f43478cfe';
 export const freeformWeb = '65e829d767320b6c4718365f1c0e7a163adfd28af345605c9c908e7811165606';
 export const independentServer = '6ca70caaa338d918be40ec76454da369ea271ffa74e41bcb2de993c423a035e9';
 export const draftServer = '5dcc32ec84613b7a5689565f52a65616c61f4c77421cfd997241b89395596c2c';
-export const productionServer = 'b0c15ef0e6f412e3536e822736a7602cd829a9d01e7c65e5ce09dec2a4314e13';
+export const productionServer = '6e6893dc39ac1557ab7aa3be20234f21ffd0c3d8acc8c5c74c1cbfa16ce95d5d';
 export const modeServer = 'f9ead31cc4acc9e5d6373cd6c71faa00c2c6c7487ef99d00c4ddeea05958d398';
 export const dockServer = '1c3509e76e94cd902712f4d8d407e687ffc77a6a0284513e6a167f91e462c2f8';
 export const historyServer = 'c9aec1ecbc6acf2ea3caaad10ce0b654554dd568f668af1545525bb55da54463';
@@ -35,7 +35,7 @@ export const timedWeb = 'def67f7d8e9f8801021e06b4433df139734b288dcf7e942cac9b2b0
 export const independentWeb = '7a8315aaecb91863e0588d5216151c053d9951db1c1b997b8b0ca2652de2ccb1';
 export const draftWeb = '050133e5cdd1a6dd5356b4f2655dcbc9d5790517c154f765e348aa03529f94f8';
 export const flLoraWeb = '2a28d8ef350efbdcd699682d429ca95c4e2de8bc23cb6a8066461f75ec4aea8e';
-export const productionWeb = '8fb4d81239c21789a2d015e3eddf8e71032ae20f96aa11840281b215e056aa14';
+export const productionWeb = 'e48d53e5f9b4cf292ea809cb83423638086731e554fd4e6e93647de5b380c3c0';
 export const modeWeb = '922f8c664ee6d2783a35fcdf7798b8e71ac91cdc434cdd336b2d10609892d42e';
 export const dockWeb = 'b239a855a9be0d78c2ccf11e63eac0b40f4e7505a1eff0ea76a6fa2d5cf3eec8';
 export const historyWeb = '8a48ef1350bfddeefc901f33d32a5010521cd610f155338837c203cc812272eb';
@@ -187,10 +187,17 @@ export const centerV3Modules = {
   'chunks/chunk-T6QLHSRT.mjs': 'a73c89fd9bbfb847990eedc7a71d1ec201831c4f1de83c21ef15f87f5c99e1c6',
   'web/dist/assets/storyboard-plan-DAds4iwX.js': '432406e1f40f3bb8a23e5b75784e9bb375754af45cb23b018e01905d9eb067dd'
 };
-export const promptModules = {
+export const bindingServer = 'b0c15ef0e6f412e3536e822736a7602cd829a9d01e7c65e5ce09dec2a4314e13';
+export const bindingWeb = '8fb4d81239c21789a2d015e3eddf8e71032ae20f96aa11840281b215e056aa14';
+export const bindingModules = {
   'chunks/chunk-T33KJBYI.mjs': 'e706a1c5f73f67356624d3fd2321165749c6229017097e7c42d751000f4c9d04',
   'chunks/chunk-T6QLHSRT.mjs': 'a73c89fd9bbfb847990eedc7a71d1ec201831c4f1de83c21ef15f87f5c99e1c6',
   'web/dist/assets/storyboard-plan-28Dcd77r.js': '0f4df5c98bf5ea3ed954ed98fdfe7686fd9fd9e81cc8ac974040781937e5782b'
+};
+export const promptModules = {
+  'chunks/chunk-RZB5WOL7.mjs': '7e555ad6e591bb07d56954802c7fbf1388410a56f5ac84e0ce4380970093f252',
+  'chunks/chunk-T33KJBYI.mjs': 'e706a1c5f73f67356624d3fd2321165749c6229017097e7c42d751000f4c9d04',
+  'web/dist/assets/storyboard-plan-BjJbhxNW.js': 'cd7803eaad080d5d2725456c196afcd33f7ea4f05e5b9d2c5540042924d2dd6d'
 };
 export const modeModules = {
   'chunks/chunk-272ESWQU.mjs': '0e724592cf2df715e782e67fb4767be83ce4c3da0a44f8940acb5452516c4631',
