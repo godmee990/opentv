@@ -1,5 +1,5 @@
 import { loraPrompt, type LoraSlot } from './lora.ts';
-import { effectiveNotes, sectionKeys, type SectionKey, type SectionNotes } from './h3-sections.ts';
+import { compileSections, type SectionNotes } from './h3-sections.ts';
 import { refLimit } from './h3-limits.ts';
 export { refLimit } from './h3-limits.ts';
 import type { AssetRef, CanvasDocument, CanvasNode, ScriptShot } from './types.ts';
@@ -114,16 +114,12 @@ export function storyboardDirections(segment: StorySegment, manifest: StoryManif
     shot.motionPrompt && 'Action (seconds from this cut): ' + shot.motionPrompt,
     shot.dialogue && (silent ? 'Silent dialogue cue: ' : 'Dialogue: ') + shot.dialogue,
   ].filter(Boolean).join('\n')).join('\n\n');
-  const additions = effectiveNotes(notes, silent);
-  const content: Record<SectionKey, string> = {
-    subject_definitions: subjects.join('\n') || 'Use the subjects described in the shots.',
-    summary: segment.durationSec + 's. ' + segment.windows.map(w => w.shot.title).join(' → '),
-    retention_analysis: 'Maintain identity, wardrobe and spatial continuity through cuts. Follow the staged actions instead of freezing the reference pose.',
-    detailed_description: (extra ? extra + '\n' : '') + details,
-    overall_soundscape: silent ? 'Silent. No voices or effects.' : 'Use only specified dialogue and natural scene sounds.',
-    non_diegetic_music: additions.non_diegetic_music ? '' : 'None.',
-  };
-  return sectionKeys.map(key => [key, content[key], additions[key]].filter(Boolean).join('\n')).join('\n\n').replace(/<(Picture|Video|Audio)\s+(\d+)>/gi, tag =>
+  return compileSections(notes, silent, {
+    references: subjects.join('\n'),
+    duration: segment.durationSec,
+    shotTitles: segment.windows.map(w => w.shot.title).join(' → '),
+    timedShotsAndDialogue: (extra ? extra + '\n' : '') + details,
+  }).replace(/<(Picture|Video|Audio)\s+(\d+)>/gi, tag =>
     labels.find(label => label.toLowerCase() === tag.replace(/\s+/g, ' ').toLowerCase()) ?? '');
 }
 

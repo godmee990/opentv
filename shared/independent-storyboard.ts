@@ -26,8 +26,8 @@ export function storyboardInput(canvas: CanvasDocument, node: CanvasNode,
   const silent = !node.data.generateAudio;
   return {
     treatment,
-    normal: effectiveNotes(treatment === 'sensitive' ? {} : profiles.normal, silent),
-    sensitive: effectiveNotes(treatment === 'normal' ? {} : profiles.sensitive, silent),
+    normal: effectiveNotes(treatment === 'sensitive' ? {} : profiles.normal, silent, plan.manifest.length > 0),
+    sensitive: effectiveNotes(treatment === 'normal' ? {} : profiles.sensitive, silent, plan.manifest.length > 0),
   };
 }
 

@@ -139,7 +139,15 @@ test('scoped workflow trims, orders, reopens and replaces just one edited clip',
     assert.ok(rgb[channel] > 200);
   }
   assert.deepEqual(buildInitialTimelineFromCanvas(editorId, saved).clips.map(c => c.sourceNodeId), videoIds);
-  assert.deepEqual(independentScope(independentStoryboard(saved, 'story')), [editorId]);
+  const reopened = independentStoryboard(saved, 'story');
+  assert.deepEqual(independentScope(reopened), [editorId]);
+  const unused = {
+    normal: { templates: { non_diegetic_music: 'Strings.', subject_definitions: '{{references|No media.}}' } },
+    sensitive: { templates: { retention_analysis: 'Hold.' } },
+  };
+  assert.deepEqual(independentScope(reopened, unused), [editorId]);
+  assert.deepEqual(independentScope(reopened, { ...unused, normal: { templates: { retention_analysis: 'Hold.' } } }),
+    [...videoIds, editorId]);
   await store.updateNode(...ids, videoIds[1], { data: { prompt: 'Evening', stale: true } });
   const scope = independentScope(independentStoryboard(await store.getCanvas(...ids), 'story'));
   assert.deepEqual(scope, [videoIds[1], editorId]);
