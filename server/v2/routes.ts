@@ -5,14 +5,15 @@ import { settingsStore, publicSettings } from './settings.ts';
 import { auditStore } from './llm-audit-store.ts';
 import { callOpenRouter, routerModels } from './llm-gateway.ts';
 import { checkH3 } from './local-h3.ts';
+import { labRoutes } from './lab-routes.ts';
 
-export function studioApp(dir: string) {
+export function studioApp(dir: string, configDir = dir) {
   const app = new Hono();
   app.use('*', (_, next) => withPromptDirectory(dir, next));
-  return { app, studio: v2Routes(dir) };
+  return { app, studio: v2Routes(dir, fetch, configDir) };
 }
 
-export function v2Routes(dir: string, send: typeof fetch = fetch) {
+export function v2Routes(dir: string, send: typeof fetch = fetch, configDir = dir) {
   const api = new Hono();
   const settings = settingsStore(dir);
   const audit = auditStore(dir);
@@ -88,5 +89,6 @@ export function v2Routes(dir: string, send: typeof fetch = fetch) {
       return c.json({ traceId, status, httpStatus, preview: rawResponse?.text.slice(0, 500) ?? '' });
     });
   }
+  api.route('/', labRoutes(dir, configDir, send));
   return api;
 }

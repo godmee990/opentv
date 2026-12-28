@@ -1,0 +1,191 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { basename, extname, join } from 'node:path';
+import { serveStatic } from '@hono/node-server/serve-static';
+import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
+import { z } from 'zod';
+import { buildRef2vaManifest, expansionModel, orderAssets, type LoraRun } from '../../shared/v2/lab.ts';
+import { labStore, LabError, loraInput, assetInput, review, strength } from './lab-store.ts';
+import { auditStore } from './llm-audit-store.ts';
+import { settingsStore } from './settings.ts';
+import { discover, h3Summary, submission, renderStep } from './h3-render.ts';
+import { resolvePromptSlot } from './prompt-registry.ts';
+import { callOpenRouter } from './llm-gateway.ts';
+
+const shot = z.object({
+  loraId: z.string(), assetIds: z.array(z.string()).min(1).max(12), userDraft: z.string().default(''),
+  jobType: z.enum(['standard', 'replacement']).default('standard'),
+  contentMode: z.enum(['normal', 'sensitive']).default('normal'),
+});
+const dimension = z.int().min(256).max(2048).multipleOf(32);
+const render = shot.extend({
+  finalPrompt: z.string().refine(text => !!text.trim()), loraStrength: strength, seed: z.int().nonnegative(),
+  width: dimension, height: dimension, durationSec: z.int().min(1).max(15),
+  llmTraceId: z.string().nullable().default(null), reusedPromptFromRunId: z.string().nullable().default(null),
+});
+const formats = new Map(Object.entries({
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
+  '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.mkv': 'video/x-matroska',
+}));
+
+export function labRoutes(dir: string, configDir: string, send: typeof fetch) {
+  const api = new Hono();
+  const { loras, assets, runs, upsert, selected } = labStore(dir);
+  const settings = settingsStore(dir);
+  const audit = auditStore(dir);
+  api.onError((error, c) => {
+    if (error instanceof LabError) return c.json({ error: error.message }, error.status);
+    if (error instanceof z.ZodError || error instanceof SyntaxError) return c.json({ error: 'Invalid lab input' }, 400);
+    return c.json({ error: 'Cannot access LoRA Lab storage or bridge' }, 500);
+  });
+  api.get('/loras', c => {
+    const { q, tag, rating } = c.req.query();
+    return c.json(loras.list().filter(item => (!rating || item.rating === rating) && (!tag || item.tags.includes(tag))
+      && (!q || [item.displayName, item.fileName, item.triggerWords, item.category, item.notes, ...item.tags]
+        .some(value => value.toLowerCase().includes(q.toLowerCase())))));
+  });
+  api.post('/loras/sync', async c => {
+    const names = await discover(settings.read().localH3, send);
+    for (const fileName of names) upsert({ fileName }, undefined, true);
+    return c.json({ count: names.length });
+  });
+  api.post('/loras', async c => c.json(upsert(loraInput.parse(await c.req.json()))));
+  api.put('/loras/:id', async c => c.json(upsert(loraInput.parse(await c.req.json()), c.req.param('id'))));
+  api.delete('/loras/:id', c => {
+    loras.remove(c.req.param('id'));
+    return c.json({ ok: true });
+  });
+  api.get('/assets', c => c.json(orderAssets(assets.list())));
+  api.post('/assets', bodyLimit({ maxSize: 256 * 1024 ** 2 }), async c => {
+    const form = await c.req.formData();
+    const file = form.get('file');
+    if (!(file instanceof File) || !file.size) throw new LabError('Missing reference');
+    const id = randomUUID();
+    const fileName = basename(file.name);
+    const ext = extname(fileName).toLowerCase();
+    const mimeType = formats.get(ext);
+    if (!mimeType) throw new LabError('Unsupported reference format');
+    const input = assetInput.parse({
+      slotRole: form.get('slotRole'), label: form.get('label') ?? fileName,
+      enabledByDefault: form.get('enabledByDefault') !== 'false', sortOrder: Number(form.get('sortOrder')),
+    });
+    const storagePath = join('assets', id + ext);
+    await mkdir(join(dir, 'assets'), { recursive: true });
+    await writeFile(join(dir, storagePath), file.stream());
+    return c.json(assets.save(id, {
+      ...input, id, storagePath, fileName, mimeType, byteSize: file.size, createdAt: new Date().toISOString(),
+      mediaKind: mimeType.startsWith('image/') ? 'image' : 'video',
+    }));
+  });
+  api.put('/assets/:id', async c => {
+    const patch = assetInput.partial().parse(await c.req.json());
+    const item = assets.get(c.req.param('id'));
+    return c.json(assets.save(item.id, { ...item, ...patch }));
+  });
+  api.delete('/assets/:id', async c => {
+    const item = assets.get(c.req.param('id'));
+    await rm(join(dir, item.storagePath), { force: true });
+    assets.remove(item.id);
+    return c.json({ ok: true });
+  });
+  api.get('/assets/:id/file', (c, next) => {
+    c.header('X-Content-Type-Options', 'nosniff');
+    return serveStatic({ root: dir, path: assets.get(c.req.param('id')).storagePath })(c, next);
+  });
+
+  api.post('/lora-test/expand', async c => {
+    const input = shot.extend({ modelOverride: z.string().optional(), userDraft: z.string().trim().min(1) }).parse(await c.req.json());
+    const lora = loras.get(input.loraId);
+    const files = selected(input.assetIds);
+    const assetManifest = buildRef2vaManifest(files);
+    const config = settings.read().openrouter;
+    const model = expansionModel(config, input.contentMode, input.modelOverride);
+    const promptSlotId = 'v2.ref2va.' + input.jobType;
+    const activeSlotIds = [promptSlotId];
+    if (input.contentMode === 'sensitive') activeSlotIds.push('v2.ref2va.sensitive_framing');
+    const system = activeSlotIds.map(id => resolvePromptSlot(id, {}, dir).effectivePrompt).join('\n\n');
+    const text = ['USER DIRECTION', input.userDraft, 'LoRA trigger words: ' + lora.triggerWords,
+      'LoRA notes: ' + lora.notes, 'Reference manifest:', ...assetManifest.map(a => a.refTag + ': ' + a.name)].join('\n');
+    const attachments = assetManifest.map(({ kind, name, refTag, mimeType, byteSize }) => ({ kind, name, refTag, mimeType, byteSize }));
+    const media = await Promise.all(files.map(async file =>
+      'data:' + file.mimeType + ';base64,' + await readFile(join(dir, file.storagePath), 'base64')));
+    const result = await callOpenRouter(config, audit, {
+      entryPoint: 'lora-test.expand', model: model.modelUsed, promptSlotId, activeSlotIds,
+      params: { temperature: 0.3, maxTokens: 4096 },
+      messages: [{ role: 'system', text: system }, { role: 'user', text, attachments }],
+    }, send, media);
+    const { traceId, status, httpStatus, upstreamError } = result;
+    return c.json({ traceId, status, httpStatus, upstreamError, ...model, promptSlotId, activeSlotIds, assetManifest,
+      expandedPrompt: status === 'ok' ? result.rawResponse?.text : '' });
+  });
+
+  const active = new Set<string>();
+  async function advance(run: LoraRun, submit?: () => Promise<FormData>) {
+    if (active.has(run.runId)) return run;
+    active.add(run.runId);
+    try {
+      await renderStep(settings.read().localH3, dir, send, run, await submit?.());
+    } catch (error) {
+      run.status = 'failed';
+      run.error = error instanceof LabError ? error.message : 'H3 request failed';
+    } finally {
+      active.delete(run.runId);
+    }
+    run.updatedAt = new Date().toISOString();
+    run.latencyMs = Date.now() - Date.parse(run.createdAt);
+    return runs.save(run.runId, run);
+  }
+  api.post('/lora-test/render', async c => {
+    const input = render.parse(await c.req.json());
+    const lora = loras.get(input.loraId);
+    const files = selected(input.assetIds);
+    input.assetIds = files.map(file => file.id);
+    if (input.reusedPromptFromRunId) {
+      const previous = runs.get(input.reusedPromptFromRunId);
+      if (previous.loraId !== input.loraId || previous.finalPrompt !== input.finalPrompt) throw new LabError('Prompt mismatch');
+      input.llmTraceId = previous.llmTraceId;
+    }
+    const log = input.llmTraceId ? audit.get(input.llmTraceId) : null;
+    if (input.llmTraceId && (log?.entryPoint !== 'lora-test.expand' || log.status !== 'ok')) throw new LabError('Invalid expansion trace');
+    const payload = h3Summary(input, files, lora.fileName);
+    const now = new Date().toISOString();
+    const runId = randomUUID();
+    const run = runs.save(runId, {
+      ...input, runId, loraFileName: lora.fileName, assetManifestJson: JSON.stringify(buildRef2vaManifest(files)),
+      h3PayloadSummaryJson: JSON.stringify(payload), promptSlotId: log?.promptSlotId ?? null, modelUsed: log?.model ?? null,
+      status: 'queued', h3JobId: null, outputVideoPath: null, outputVideoUrl: null, error: null, rating: null, notes: '',
+      latencyMs: 0, createdAt: now, updatedAt: now,
+    });
+    return c.json(await advance(run, () => submission(settings.read().localH3, configDir, dir, send, payload, files)));
+  });
+  const path = '/lora-test/runs';
+  api.get(path, c => {
+    const { loraId, rating, status } = c.req.query();
+    const rows = loraId ? runs.list(" WHERE json_extract(record,'$.loraId')=?", loraId) : runs.list();
+    return c.json(rows.filter(row => (!rating || row.rating === rating) && (!status || row.status === status)));
+  });
+  api.get('/lora-test/runs/:id', async c => {
+    const run = runs.get(c.req.param('id'));
+    return c.json(run.status === 'running' || run.status === 'queued' ? await advance(run) : run);
+  });
+  api.put('/lora-test/runs/:id', async c => {
+    const patch = review.partial().parse(await c.req.json());
+    const run = runs.get(c.req.param('id'));
+    if (active.has(run.runId)) throw new LabError('Run busy', 409);
+    return c.json(runs.save(run.runId, { ...run, ...patch, updatedAt: new Date().toISOString() }));
+  });
+  api.delete('/lora-test/runs/:id', async c => {
+    const run = runs.get(c.req.param('id'));
+    if (active.has(run.runId) || ['queued', 'running'].includes(run.status)) throw new LabError('Run busy', 409);
+    if (run.outputVideoPath) await rm(join(dir, run.outputVideoPath), { force: true });
+    runs.remove(run.runId);
+    return c.json({ ok: true });
+  });
+  api.get('/lora-test/runs/:id/video', (c, next) => {
+    const path = runs.get(c.req.param('id')).outputVideoPath;
+    if (!path) throw new LabError('No video', 404);
+    return serveStatic({ root: dir, path })(c, next);
+  });
+  return api;
+}

@@ -1,0 +1,108 @@
+import { openAsBlob, readFileSync, existsSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join, extname } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { z } from 'zod';
+import { standaloneApiPrefix } from '../../shared/api-prefix.ts';
+import type { ReferenceAsset, LoraRun, Render } from '../../shared/v2/lab.ts';
+import type { V2Settings } from '../../shared/v2/types.ts';
+import { LabError } from './lab-store.ts';
+
+type H3 = V2Settings['localH3'];
+
+function bridgeUrl(config: H3) {
+  const url = new URL(config.bridgeUrl);
+  if (url.hostname !== '127.0.0.1' || url.protocol !== 'http:') throw new LabError('Expected local H3 bridge on 127.0.0.1');
+  return new URL('api/ref2va', url).href;
+}
+
+async function bridge(config: H3, send: typeof fetch) {
+  const res = await send(bridgeUrl(config), { redirect: 'error', signal: AbortSignal.timeout(12000) });
+  if (!res.ok) throw new LabError('H3 bridge unavailable', 502);
+  const info = await res.json();
+  if (info.origin !== new URL(config.comfyUrl).origin) throw new LabError('H3 origin mismatch', 502);
+  return info;
+}
+
+export async function discover(config: H3, send: typeof fetch) {
+  await bridge(config, send);
+  const res = await send(config.comfyUrl + '/models/loras', { redirect: 'error', signal: AbortSignal.timeout(30000) });
+  if (!res.ok) throw new LabError('ComfyUI LoRA discovery failed', 502);
+  return [...new Set(z.array(z.string().min(1)).parse(await res.json()))];
+}
+
+function approval(configDir: string, origin: string, name: string) {
+  const path = join(configDir, 'lora-runpod.json');
+  const missing = new LabError('H3 requires a reviewed LoRA installed for this pod', 409);
+  if (!existsSync(path)) throw missing;
+  const pod = JSON.parse(readFileSync(path, 'utf8'));
+  if (origin !== 'https://' + pod.pod + '-8188.proxy.runpod.net') throw missing;
+  const db = new DatabaseSync(join(pod.projectsRoot, '.lora.sqlite'), { readOnly: true });
+  try {
+    const aliases = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='legacy_names'").get();
+    const row = db.prepare(`SELECT id, source FROM installs JOIN files USING(id) WHERE available AND pod=$pod
+      AND (name=$name ${aliases ? 'OR EXISTS (SELECT 1 FROM legacy_names l WHERE l.id=installs.id AND l.pod=installs.pod AND l.name=$name)' : ''})`)
+      .get({ $name: name, $pod: pod.pod + '/' + pod.volume });
+    if (!row) throw missing;
+    const { compatible, sha256, revision } = JSON.parse(String(row.source));
+    if (!compatible || !/^[a-f0-9]{64}$/.test(sha256)) throw missing;
+    return { id: row.id, sha256, revision };
+  } finally {
+    db.close();
+  }
+}
+
+export function h3Summary(input: Render, assets: ReferenceAsset[], name: string) {
+  const { width, height, durationSec: duration, seed } = input;
+  return {
+    prompt_provider: 'none', prompt: input.finalPrompt,
+    settings: { width, height, duration, seed },
+    loras: [{ name, strength: input.loraStrength }],
+    references_json: { references: assets.map((asset, i) => ({
+      kind: asset.mediaKind, file: 'ref-' + i + extname(asset.fileName),
+      ...(asset.mediaKind === 'video' && { use_soundtrack: true }),
+    })) },
+  };
+}
+
+export async function submission(config: H3, configDir: string, dir: string, send: typeof fetch,
+  payload: ReturnType<typeof h3Summary>, assets: ReferenceAsset[]) {
+  const info = await bridge(config, send);
+  const form = new FormData();
+  const loras = payload.loras.map(lora => info.digestReview
+    ? { ...lora, ...approval(configDir, info.origin, lora.name) } : lora);
+  for (const [key, value] of Object.entries({ ...payload, loras })) {
+    form.set(key, typeof value === 'string' ? value : JSON.stringify(value));
+  }
+  for (const [i, asset] of assets.entries()) {
+    const file = payload.references_json.references[i].file;
+    form.set(file, await openAsBlob(join(dir, asset.storagePath), { type: asset.mimeType }), file);
+  }
+  return form;
+}
+
+export async function renderStep(config: H3, dir: string, send: typeof fetch, run: LoraRun, body?: FormData) {
+  const url = bridgeUrl(config) + '/' + run.runId;
+  const options = { redirect: 'error' as const, signal: AbortSignal.timeout(300000) };
+  const res = await send(url, { ...options, method: body ? 'POST' : 'GET', body });
+  const data = await res.json();
+  if (!res.ok || data.id !== run.runId || typeof data.prompt_id !== 'string') {
+    throw new LabError('H3 HTTP ' + res.status + (data.error ? ' · ' + String(data.error).slice(0, 200) : ''), 502);
+  }
+  run.h3JobId = data.prompt_id;
+  if (res.status === 202) {
+    run.status = 'running';
+    return;
+  }
+  if (data.url !== new URL(url).pathname + '/result.mp4') throw new LabError('Invalid H3 result URL', 502);
+  const video = await send(url + '/result.mp4', options);
+  if (!video.ok) throw new LabError('Cannot download H3 result', 502);
+  const bytes = Buffer.from(await video.arrayBuffer());
+  if (bytes.toString('ascii', 4, 8) !== 'ftyp') throw new LabError('Invalid H3 MP4', 502);
+  await mkdir(join(dir, 'videos'), { recursive: true });
+  const output = join('videos', run.runId + '.mp4');
+  await writeFile(join(dir, output), bytes);
+  run.outputVideoPath = output;
+  run.outputVideoUrl = standaloneApiPrefix + '/v2/lora-test/runs/' + run.runId + '/video';
+  run.status = 'succeeded';
+}
