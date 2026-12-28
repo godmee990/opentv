@@ -33,7 +33,7 @@ const schema = z.object({
   localH3: z.object({
     sshHost: z.string().optional(), sshUser: z.string().optional(), sshKeyPath: z.string().optional(),
     sshPort: positive.max(65535).optional(), remoteLorasDir: z.string().optional(),
-    bridgeUrl: endpoint, comfyUrl: endpoint, podId: z.string(), networkVolumeId: z.string(),
+    bridgeUrl: endpoint, comfyUrl: endpoint, podId: z.string().regex(/^[a-z0-9]+$/i), networkVolumeId: z.string().regex(/^[a-z0-9-]+$/i),
     promptProvider: z.literal('none'),
     defaults: z.object({
       width: positive, height: positive, durationSec: z.number().positive(), steps: positive,
@@ -54,6 +54,12 @@ export function publicSettings({ openrouter, localH3 }: V2Settings): PublicSetti
   return { localH3, openrouter: { ...rest, hasApiKey: !!apiKey, last4: apiKey.length > 4 ? apiKey.slice(-4) : '' } };
 }
 
+function saveJson(file: string, value: unknown) {
+  const tmp = file + '.' + randomUUID();
+  writeFileSync(tmp, JSON.stringify(value), { mode: 0o600 });
+  renameSync(tmp, file);
+}
+
 export function settingsStore(dir: string) {
   const file = join(dir, 'settings.json');
   function read(): V2Settings {
@@ -71,11 +77,21 @@ export function settingsStore(dir: string) {
     }
     const localH3 = { ...old.localH3, ...patch.localH3,
       defaults: { ...old.localH3.defaults, ...patch.localH3?.defaults } };
+    const target = patch.localH3;
+    const proxy = /^https:\/\/([a-z0-9]+)-8188\.proxy\.runpod\.net$/;
+    const urlPod = proxy.exec(localH3.comfyUrl)?.[1];
+    if (urlPod && localH3.comfyUrl !== old.localH3.comfyUrl) localH3.podId = urlPod;
+    else if (urlPod && target?.podId && target.podId !== old.localH3.podId) {
+      localH3.comfyUrl = 'https://' + target.podId + '-8188.proxy.runpod.net';
+    } else if (urlPod) localH3.podId = urlPod;
     const next = schema.parse({ openrouter, localH3 });
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const tmp = file + '.' + randomUUID();
-    writeFileSync(tmp, JSON.stringify(next), { mode: 0o600 });
-    renameSync(tmp, file);
+    if (target && (target.podId || target.comfyUrl || target.networkVolumeId)) {
+      const binding = join(dir, 'lora-runpod.json');
+      const previous = existsSync(binding) ? JSON.parse(readFileSync(binding, 'utf8').replace(/^\uFEFF/, '')) : {};
+      saveJson(binding, { ...previous, pod: localH3.podId, volume: localH3.networkVolumeId });
+    }
+    saveJson(file, next);
     return publicSettings(next);
   }
   return { read, update };

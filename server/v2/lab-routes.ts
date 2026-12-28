@@ -174,7 +174,7 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch, ho
       stage: 'submitting', status: 'queued', h3JobId: null, outputVideoPath: null, outputVideoUrl: null, error: null, rating: null, notes: '',
       latencyMs: 0, createdAt: now, updatedAt: now,
     });
-    return advance(run, () => submission(settings.read().localH3, configDir, dir, send, payload, files));
+    return advance(run, () => submission(settings.read().localH3, configDir, dir, send, payload, files, lora));
   }
   api.route('/director-studio', directorRoutes(dir, send, { expand, submit }));
   const path = '/lora-test/runs';

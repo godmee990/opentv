@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -67,6 +67,26 @@ test('additive migration keeps assets, reviews, aliases and the complete read-on
     assert.equal(labStore(dir).loras.get('kept').triggerWords, triggerWords);
   }
   assert.deepEqual(before, readFileSync(path));
+});
+
+test('settings and SSH changes preserve the catalog root and synchronize the volume binding', async t => {
+  const dir = fixture(t);
+  const path = join(dir, 'lora-runpod.json');
+  writeFileSync(path, JSON.stringify({ projectsRoot: dir, extra: 42 }));
+  const api = v2Routes(dir);
+  const put = async (localH3: object) => {
+    const response = await api.request('/settings', { method: 'PUT', body: JSON.stringify({ localH3 }) });
+    assert.equal(response.status, 200);
+    return (await response.json()).localH3;
+  };
+  assert.equal((await put({ comfyUrl: 'https://newpod-8188.proxy.runpod.net', networkVolumeId: 'vol' })).podId, 'newpod');
+  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { projectsRoot: dir, extra: 42, pod: 'newpod', volume: 'vol' });
+  assert.equal((await put({ podId: 'next' })).comfyUrl, 'https://next-8188.proxy.runpod.net');
+  const ssh = installRoutes(dir, dir, fetch, undefined, async () => {});
+  const target = { podId: 'sshpod', networkVolumeId: 'q3gzmbb472', sshUser: 'fixture', sshKeyPath: join(dir, 'mock'),
+    sshPort: 22, remoteLorasDir: '/workspace/ComfyUI/models/loras', sshHost: 'ssh.runpod.io' };
+  assert.equal((await ssh.request('/h3/ssh', { method: 'PUT', body: JSON.stringify(target) })).status, 200);
+  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { projectsRoot: dir, extra: 42, pod: 'sshpod', volume: 'q3gzmbb472' });
 });
 
 test('SSH settings and retry transfer expose bytes until ComfyUI registration succeeds', async t => {

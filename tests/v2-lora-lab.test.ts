@@ -159,10 +159,12 @@ test('digest review requires the installed file identity before manual H3 submis
   const dir = mkdtempSync(join(tmpdir(), 'v2-review-'));
   t.after(() => rmSync(dir, { recursive: true }));
   const origin = 'https://fixture-8188.proxy.runpod.net';
-  settingsStore(dir).update({ localH3: { comfyUrl: origin } });
+  settingsStore(dir).update({ localH3: { comfyUrl: origin, networkVolumeId: 'vol' } });
+  let live = true;
   const submissions: FormData[] = [];
   const api = v2Routes(dir, async (url, init) => {
     if (String(url).endsWith('/api/ref2va')) return Response.json({ origin, digestReview: true });
+    if (String(url).endsWith('/models/loras')) return Response.json(live ? ['test.safetensors'] : []);
     assert.ok(init?.body instanceof FormData);
     submissions.push(init.body);
     return Response.json({ id: String(url).split('/').at(-1), prompt_id: 'job' }, { status: 202 });
@@ -179,14 +181,14 @@ test('digest review requires the installed file identity before manual H3 submis
     loraStrength: 1, width: 512, height: 512, durationSec: 4 };
   assert.equal((await post('/lora-test/render', input)).status, 'failed');
   assert.equal(submissions.length, 0);
-  writeFileSync(join(dir, 'lora-runpod.json'), JSON.stringify({ projectsRoot: dir, pod: 'fixture', volume: 'vol' }));
+  writeFileSync(join(dir, 'lora-runpod.json'), JSON.stringify({ projectsRoot: dir, pod: 'stale', volume: 'vol' }));
   const db = new DatabaseSync(join(dir, '.lora.sqlite'));
   const sha256 = 'a'.repeat(64);
   try {
     db.exec(`CREATE TABLE files (id TEXT, source TEXT, available INTEGER);
       CREATE TABLE installs (id TEXT, pod TEXT, name TEXT);
       CREATE TABLE legacy_names (id TEXT, pod TEXT, name TEXT);
-      INSERT INTO installs VALUES ('reviewed', 'fixture/vol', 'test.safetensors')`);
+      INSERT INTO installs VALUES ('reviewed', 'oldPod/vol', 'test.safetensors')`);
     db.prepare("INSERT INTO files VALUES ('reviewed', ?, 1)").run(JSON.stringify({ compatible: true, sha256, revision: 3 }));
   } finally {
     db.close();
@@ -196,4 +198,22 @@ test('digest review requires the installed file identity before manual H3 submis
   assert.equal(run.llmTraceId, null);
   assert.deepEqual(JSON.parse(String(submissions[0].get('loras'))),
     [{ id: 'reviewed', name: item.fileName, strength: 1, sha256, revision: 3 }]);
+  const catalog = new DatabaseSync(join(dir, '.lora.sqlite'));
+  try {
+    catalog.exec("UPDATE installs SET name='new.safetensors'; INSERT INTO legacy_names VALUES ('reviewed','older/vol','test.safetensors')");
+    assert.equal((await post('/lora-test/render', input)).status, 'running');
+    live = false;
+    assert.equal((await post('/lora-test/render', input)).status, 'failed');
+    live = true;
+    for (const sql of [
+      "UPDATE installs SET pod='fixture/other'",
+      "UPDATE installs SET pod='oldPod/vol'; UPDATE files SET available=0",
+      "UPDATE files SET available=1, source=json_set(source,'$.compatible',0)",
+      "UPDATE files SET source=json_remove(json_set(source,'$.compatible',json('true')),'$.revision')",
+    ]) {
+      catalog.exec(sql);
+      assert.equal((await post('/lora-test/render', input)).status, 'failed');
+    }
+    assert.equal(submissions.length, 2);
+  } finally { catalog.close(); }
 });
