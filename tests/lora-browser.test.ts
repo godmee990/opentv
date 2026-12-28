@@ -793,3 +793,27 @@ test('homepage director center persists settings and quick tests display the exa
   await checkDirectorConflict(page, click);
   await checkStoryboardVideo(t, page, url, scenario);
 });
+
+test('changed H3 pod keeps download visible with a connection check', async t => {
+  const executablePath = resolveChromeBinary();
+  if (!executablePath || !existsSync('web/dist/index.html')) return t.skip('Requires Chrome and web build');
+  const { root, fixture, server, providerId } = await setupH3(t);
+  await writeFile(join(root, 'lora-runpod.json'), JSON.stringify({
+    pod: 'old', volume: 'disk', login: 'old-user', identity: join(root, 'key'), projectsRoot: root,
+  }));
+  await server.providers.upsertProvider({ id: providerId, baseUrl: 'https://test-8188.proxy.runpod.net' });
+  const { url } = await server.listen(0, '127.0.0.1');
+  const browser = await fixture.launchBrowser({ executablePath, pipe: true, args: ['--no-sandbox', '--disable-gpu'] });
+  const page = await browser.newPage();
+  await page.setViewport({ width: 1250, height: 900 });
+  await page.setRequestInterception(true);
+  page.on('request', request => new URL(request.url()).origin === url
+    ? request.continue({ headers: { ...request.headers(), 'X-OpenTV-Token': server.apiToken! } })
+    : request.abort());
+  await page.goto(url + '/loras?lang=zh-CN', { waitUntil: 'networkidle2' });
+  await page.waitForSelector('[data-testid=quick-test]');
+  if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, 'mismatch.png') });
+  const actions = await page.$$eval('article button:disabled', buttons => buttons.map(b => b.textContent.trim()));
+  assert.ok(actions.includes('下载到 RunPod 并校验'), 'Pod mismatch hid the disabled download action');
+  assert.match(await page.$eval('article', el => el.textContent), /检查连接/);
+});
