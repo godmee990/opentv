@@ -1,4 +1,4 @@
-import { BRAND } from '../../shared/brand.ts';
+import { resolvePromptSlot } from '../v2/prompt-registry.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { resolveModelAlias } from '../../shared/model-presets.ts';
@@ -244,13 +244,9 @@ export async function extractProjectEntities(
       signal: opts.signal,
       model,
       conversationKey: opts.conversationKey,
-      prompt: `请从以下剧本/创意文本中提取所有核心角色（character）、关键场景（scene）与重要道具（prop），并为每个角色生成用于保持跨镜头一致性的英文视觉提示词（visualPrompt）及分配音色（voiceId 仅从 Zephyr, Puck, Kore, Fenrir 中选择且不同角色尽量错开）：
-
-${sourceText}
-
-严格返回 JSON：{"entities":[{"name":"林夜","kind":"character","description":"黑风衣侦探，右眉骨微疤","visualPrompt":"East Asian male detective late 20s, dark trench coat, subtle scar above right eyebrow, damp black hair","voiceId":"Fenrir"}]}`,
+      prompt: resolvePromptSlot('opentv.entities.request', { sourceText }).effectivePrompt,
       systemPrompt:
-        `你是 ${BRAND.displayName} 影视制片美术总监。只输出合法 JSON 对象，确保 character 的 visualPrompt 精准、可直接用于角色三视图和分镜生成。`,
+        resolvePromptSlot('opentv.entities').effectivePrompt,
       responseFormatJson: true,
     });
     extracted = normalizeEntities(extractJsonArrayOrObject(llmRes.text));

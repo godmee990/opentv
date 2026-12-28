@@ -16,7 +16,7 @@ import { ChildProcessRegistry, withJobSignal } from './child-processes.ts';
 import { fileValidator } from './file-cache.ts';
 import { desktopRuntimeConfig, type RuntimeConfigStore } from './signed-config/store.ts';
 import { defaultRuntimeConfig } from '../shared/runtime-config.ts';
-import { v2Routes } from './v2/routes.ts';
+import { studioApp } from './v2/routes.ts';
 import { guardApiRequests, hasEmptyBody, localRequestPort, mediaType, peerSocket } from './request-guard.ts';
 import { monitorDesktopStalls, monitorHeap } from './desktop-watchdog.ts';
 import { membershipRoutes } from './tv-membership.ts';
@@ -395,7 +395,7 @@ export async function createServer(
     repoRoot: REPO_ROOT,
   });
 
-  const app = new Hono();
+  const { app, studio } = studioApp(env.OPENTV_V2_DATA_DIR || path.join(store.projectsRoot, 'v2-state'));
   const { server, mountStream } = await createVoiceHttpServer(app, env, !!options.canAccessProject);
   boot?.watch(server);
   const http = httpShutdown(server);
@@ -3382,7 +3382,7 @@ export async function createServer(
     c.header('Cache-Control', 'no-store');
     return c.json(await getOpenTvPricingConfig({ locale: c.req.query('locale'), forceRefresh: c.req.query('refresh') !== 'false' && c.req.query('refresh') !== '0', onFailure: failure('pricing_sync') }));
   });
-  api.route('/v2', v2Routes(env.OPENTV_V2_DATA_DIR || path.join(store.projectsRoot, 'v2-state')));
+  api.route('/v2', studio);
   app.route(standaloneApiPrefix, api);
   app.route(hostedApiPrefix, api);
   // Keep the transcribe handler after the API wildcard so the guard sees its registered route last.

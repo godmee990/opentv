@@ -1,3 +1,4 @@
+import { resolvePromptSlot } from '../v2/prompt-registry.ts';
 import { inLibrary, mkdir, rmdir, rm, writeFile, mkdtemp, readdir, readFile, stat } from '../projects/project-files.ts';
 import { checkSessionProvider, NATIVE_AGENT_ID, SessionProviderMismatchError, textProviderId } from './session-provider.ts';
 import { DirectorFunding, onCloudShortfall, prepareFirstTurn } from './director-funding.ts';
@@ -1941,46 +1942,24 @@ export class AgentRuntime {
     locale: PreparedTurn['language']['locale'] = 'zh-CN',
   ): Promise<string> {
     const channelModelGuidance = skipCatalog
-      ? 'Call opentv_list_models before choosing a model or voice. Omit model to use the active provider.'
+      ? resolvePromptSlot('opentv.agent.catalog').effectivePrompt
       : await this.buildChannelModelGuidance(toolMode, false);
     const modeHint =
       mode === 'plan'
-        ? '当前为【方案规划模式】：请先调用 `update_plan` 制定清晰的分步骤制作计划，再用简洁的 Markdown 和一个结构化 `opentv-choice-card` 选择卡逐步引导用户确认方向，暂不直接修改画布或生成高费用媒体。'
+        ? resolvePromptSlot('opentv.agent.plan').effectivePrompt
         : mode === 'canvas-only'
-          ? '当前为【仅搭建画布模式】：先调用 `update_plan` 拆解步骤，再创建并连接节点、写入提示词和人物设定，不要触发耗费积分的云端视频/图片生成执行。'
-          : '当前为【全自动执行模式】：对于多步骤创作任务，请先调用 `update_plan` 拆解清晰步骤并在每阶段更新进度，然后按步骤分析剧本、创建或修改节点、建立连接，并调用 `run_node` / `run_workflow` / `stitch_video_clips` 端到端产出成片。';
+          ? resolvePromptSlot('opentv.agent.canvas').effectivePrompt
+          : resolvePromptSlot('opentv.agent.auto').effectivePrompt;
 
     const { choiceHintFor } = await import('./choice-hint.ts');
     const choiceHint = choiceHintFor(locale);
-    const systemPrompt = `你是 ${BRAND.displayName} Super Agent（AI 短片、漫剧与创意视频导演系统）。
-${TURN_GUIDANCE}
-${modeHint}
-按需读取项目或具体节点详情。
-
-模型渠道路由规范:
-${channelModelGuidance}
-用户明确指定的模型和渠道优先。新建节点时，优先使用列表中符合任务要求且可用的 isUserDefault: true 模型。列表顺序不代表推荐程度。遇到精简列表时，用 query 查询目标模型的参数再判断兼容性。
-
-执行与排版规范:
-- 分别传入 providerId 和目录中的原始 model ID，不要拼接供应商前缀。若工具返回 blockedNodes，请说明缺少的能力并提示选择可用模型。
-- 配音只能使用指定渠道可用的 TEXT-TO-SPEECH 模型。若没有，保留 providerId 和台词，留空 model 并告诉用户缺少 TTS 能力，不要自行改用其他渠道。
-- 修改画布或读取项目信息优先调用对应的 ${BRAND.displayName} 工具（\`get_project_snapshot\` / \`update_plan\` / \`create_canvas_node\` / \`update_canvas_node\` / \`connect_nodes\` / \`batch_build_workflow\` / \`create_story_entity\` / \`run_node\` / \`run_workflow\` / \`stitch_video_clips\`）。
-- 搭建多节点工作流时，请在同一轮直接调用 \`batch_build_workflow\`（节点超过 6 个或单条提示词较长时，优先按阶段拆成 2 次精简调用）或 \`create_canvas_node\` + \`connect_nodes\`，不要仅输出“现在开始搭建工作流”之类的过渡文字就结束回复。
-- 执行多步任务时，先调用 \`update_plan\` 拆解清晰步骤并在推进时更新状态（\`pending\` → \`in_progress\` → \`completed\`），让用户实时看到每一步进展；关键阶段之间可用 1–2 句简短进度说明衔接。
-- 回复请使用规范 Markdown（清晰的标题层级、简洁列表、标准 GFM 表格与代码块），避免长段堆砌。
-- 面向创作者沟通规范：严禁在给用户的回复中暴露原始 HTTP 状态码（如 HTTP 429 / 409 / 500）、内部错误码（如 video_concurrency_limit_exceeded）、原始 JSON 工具返回、底层限流/并发/重试/串行调度细节、内部节点 ID 或内部文件路径（如 assets/...）。
-- 遇到并发排队、自动重试或临时限流时，改用自然、克制的创作者语言同步进度（例如：「已完成 2/6 个视频镜头，其余 4 个镜头正在依次排队生成中」）。
-- 真正需要用户介入的问题（如余额不足、内容审核未通过、参数缺失）仅给出清晰的原因与下一步操作指引，不暴露技术堆栈或原始报错 JSON。
-- 若需保存剧本或文本内容，可调用 \`write_canvas_file\` 写入项目文件，并在回复中以文档名称向用户说明，不裸露内部存储路径。
-${choiceHint}
-
-请在完成步骤后用镜头或节点名称简明汇报实际产出与下一步建议。`;
+    const systemPrompt = resolvePromptSlot('opentv.agent', { TURN_GUIDANCE: TURN_GUIDANCE(), modeHint, channelModelGuidance, choiceHint }).effectivePrompt;
 
     if (!adaptation) return systemPrompt;
     const sop = loadCreativeSopBundle();
     return [
       systemPrompt,
-      'For adaptation work inspect the canvas and model capabilities first. Preserve completed takes and user choices. For review requests only give feedback.',
+      resolvePromptSlot('opentv.agent.adapt').effectivePrompt,
       sop.breakdownSop, sop.screenwritingSop, sop.directorSop,
     ].join('\n');
   }
@@ -3404,7 +3383,7 @@ ${choiceHint}
     if (!includeExamples) {
       const active = accountStatus?.signedIn && accountStatus.mode === 'opendesign'
         ? '默认渠道为 OpenDesign 订阅。' : '';
-      return active + '指定模型前用 ' + listTool + ` 核对 available: true 和价格。未指定时可省略 model，由 ${BRAND.displayName} 按可用渠道和节点模式绑定。用户指定的模型或渠道不可用时先询问，禁止自行替换。`;
+      return resolvePromptSlot('opentv.agent.routing', { active, listTool }).effectivePrompt;
     }
 
     const usable = models.filter(isModelAvailable);
@@ -3414,21 +3393,14 @@ ${choiceHint}
     };
 
     if (accountStatus?.signedIn && accountStatus.mode === 'opendesign') {
-      return [
-        `Active model channel: OpenDesign account (no AtlasCloud BYOK API key configured).`,
-        `Always call \`${listTool}\` and pick models with \`available: true\` (prefer \`opendesign:*\` with \`providerId: "opendesign-account"\`) or omit \`model\` so ${BRAND.displayName} auto-binds the active OpenDesign model for each node's modality and mode. Do NOT hardcode unconfigured AtlasCloud model IDs.`,
-        `Currently available OpenDesign models — Text: ${summarizeByModality('text')}; Image: ${summarizeByModality('image')}; Video: ${summarizeByModality('video')}; Audio: ${summarizeByModality('audio')}.`,
-      ].join(' ');
+      return resolvePromptSlot('opentv.agent.account', { listTool, text: summarizeByModality('text'), image: summarizeByModality('image'), video: summarizeByModality('video'), audio: summarizeByModality('audio') }).effectivePrompt;
     }
 
     if (usable.length > 0) {
-      return [
-        `Before setting node models, call \`${listTool}\` to verify which models have \`available: true\` (or omit \`model\` so ${BRAND.displayName} auto-selects from the active configured provider).`,
-        `Currently available models — Text: ${summarizeByModality('text')}; Image: ${summarizeByModality('image')}; Video: ${summarizeByModality('video')}; Audio: ${summarizeByModality('audio')}.`,
-      ].join(' ');
+      return resolvePromptSlot('opentv.agent.models', { listTool, text: summarizeByModality('text'), image: summarizeByModality('image'), video: summarizeByModality('video'), audio: summarizeByModality('audio') }).effectivePrompt;
     }
 
-    return `No model provider credentials are currently ready. Call \`${listTool}\` to check availability; omit \`model\` when building draft canvas nodes so ${BRAND.displayName} selects from whichever provider the user enables (OpenDesign sign-in or BYOK API key).`;
+    return resolvePromptSlot('opentv.agent.no_models', { listTool }).effectivePrompt;
   }
 
   private async resolveLanguage(locale?: UiLocale) {
@@ -3790,7 +3762,7 @@ ${choiceHint}
           }
           continuation.push({
             role: 'user',
-            content: copy.continueTruncated,
+            content: resolvePromptSlot('opentv.agent.continueTruncated.' + context.language.locale).effectivePrompt,
           });
           continue;
         }
@@ -3820,7 +3792,7 @@ ${choiceHint}
         }
         continuation.push({
           role: 'user',
-          content: copy.continuePlan,
+          content: resolvePromptSlot('opentv.agent.continuePlan.' + context.language.locale).effectivePrompt,
         });
         continue;
       }
@@ -5189,9 +5161,9 @@ ${choiceHint}
         const instructions = [
           await this.buildCanvasSystemPrompt(turn.mode, 'mcp', false, context.adaptation, context.language.locale),
           context.language.instruction,
-          `Use only the ${BRAND.displayName} MCP server for this turn. Do not edit project files directly or bypass a rejected tool.`,
-          turn.mode === 'plan' ? 'Plan only. Do not modify files or call mutating tools.'
-            : turn.agentId === 'codex' ? 'Use opentv_session for this turn.' : `Use the configured ${BRAND.displayName} MCP tools.`,
+          resolvePromptSlot('opentv.agent.mcp').effectivePrompt,
+          turn.mode === 'plan' ? resolvePromptSlot('opentv.agent.readonly').effectivePrompt
+            : turn.agentId === 'codex' ? resolvePromptSlot('opentv.agent.session').effectivePrompt : resolvePromptSlot('opentv.agent.tools').effectivePrompt,
         ].join('\n');
         abortController.signal.throwIfAborted();
         this.activeTurns.set(key, context.guard);
@@ -5420,7 +5392,7 @@ ${choiceHint}
             {
               role: 'system',
               content:
-                '将以下对话整理为简洁精炼的上下文摘要（保留项目角色、节点ID、文件路径、已作出的决定和待完成事项），不超过400字。' + '\n' + instruction,
+                resolvePromptSlot('opentv.agent.summary', { instruction }).effectivePrompt,
             },
             { role: 'user', content: `${existingDigest}${newDigest}` },
           ],

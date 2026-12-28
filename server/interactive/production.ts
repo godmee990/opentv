@@ -1,3 +1,4 @@
+import { resolvePromptSlot } from '../v2/prompt-registry.ts';
 import { mkdir, rename, rm } from '../projects/project-files.ts';
 import { runCommand as run } from '../child-processes.ts';
 import { createHash, randomUUID } from 'node:crypto';
@@ -57,7 +58,7 @@ export function composeNodeGenerationPrompt(story: InteractiveStoryDocument, nod
   const cast = castFor(story, node).map(member => [member.name, member.description?.trim()].filter(Boolean).join(' — '));
   const dialogue = node.dialogue?.trim();
   const shot = promptOverride?.trim() || node.visualPrompt?.trim() || node.summary?.trim() || dialogue || node.title;
-  const cue = dialogue && !shot.includes(dialogue) ? `Match the expression and movement to the emotion in “${dialogue.slice(0, 100)}”.` : '';
+  const cue = dialogue && !shot.includes(dialogue) ? resolvePromptSlot('opentv.interactive', { dialogue: dialogue.slice(0, 100) }).effectivePrompt : '';
   return [...styles, ...cast, shot, cue].filter(Boolean).join('\n');
 }
 

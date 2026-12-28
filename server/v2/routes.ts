@@ -1,8 +1,16 @@
+import { z } from 'zod';
+import { definitions, edges, promptStore, resolvePromptSlot, stages, withPromptDirectory } from './prompt-registry.ts';
 import { Hono } from 'hono';
 import { settingsStore, publicSettings } from './settings.ts';
 import { auditStore } from './llm-audit-store.ts';
 import { callOpenRouter, routerModels } from './llm-gateway.ts';
 import { checkH3 } from './local-h3.ts';
+
+export function studioApp(dir: string) {
+  const app = new Hono();
+  app.use('*', (_, next) => withPromptDirectory(dir, next));
+  return { app, studio: v2Routes(dir) };
+}
 
 export function v2Routes(dir: string, send: typeof fetch = fetch) {
   const api = new Hono();
@@ -44,5 +52,41 @@ export function v2Routes(dir: string, send: typeof fetch = fetch) {
     const record = audit.get(c.req.param('traceId'));
     return record ? c.json(record) : c.json({ error: 'Unknown trace' }, 404);
   });
+  const prompts = promptStore(dir);
+  api.get('/prompts', c => c.json({ stages, edges, slots: prompts.list() }));
+  api.use('/prompts/:slotId/*', async (c, next) => definitions.has(c.req.param('slotId'))
+    ? next() : c.json({ error: 'Unknown prompt slot' }, 404));
+  api.put('/prompts/:slotId', async c => {
+    const id = c.req.param('slotId');
+    if (!definitions.has(id)) return c.json({ error: 'Unknown prompt slot' }, 404);
+    const parsed = z.object({
+      customText: z.string().refine(value => !!value.trim()), note: z.string().optional(),
+    }).safeParse(await c.req.json().catch(error => ({ invalidJson: String(error) })));
+    if (!parsed.success) return c.json({ error: 'Expected non-empty customText and optional note' }, 400);
+    return c.json(prompts.update(id, parsed.data.customText, parsed.data.note));
+  });
+  api.post('/prompts/:slotId/reset', c => c.json(prompts.update(c.req.param('slotId'))));
+  for (const action of ['preview', 'test'] as const) {
+    api.post(`/prompts/:slotId/${action}` as const, async c => {
+      const id = c.req.param('slotId');
+      const body = await c.req.text();
+      const parsed = z.object({
+        variables: z.record(z.string(), z.union([z.string(), z.number()])).optional(),
+        userMessage: z.string().optional(),
+      }).strict().safeParse(body ? await new Response(body).json().catch(error => ({ invalidJson: String(error) })) : {});
+      if (!parsed.success) return c.json({ error: 'Invalid sample variables' }, 400);
+      const preview = resolvePromptSlot(id, parsed.data.variables, dir);
+      if (action === 'preview') return c.json(preview);
+      const config = settings.read().openrouter;
+      const { traceId, status, httpStatus, rawResponse } = await callOpenRouter(config, audit, {
+        entryPoint: 'director.prompt_test', promptSlotId: id,
+        model: id === 'v2.ref2va.sensitive_framing' && config.sensitiveModel || config.defaultModel,
+        params: { maxTokens: 512, temperature: 0 },
+        messages: [{ role: 'system', text: preview.effectivePrompt },
+          { role: 'user', text: parsed.data.userMessage || 'A traveler arrives at a station at dawn.' }],
+      }, send);
+      return c.json({ traceId, status, httpStatus, preview: rawResponse?.text.slice(0, 500) ?? '' });
+    });
+  }
   return api;
 }

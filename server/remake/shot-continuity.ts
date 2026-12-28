@@ -1,3 +1,4 @@
+import { resolvePromptSlot } from '../v2/prompt-registry.ts';
 import * as z from 'zod';
 import type { AdaptedShotSpec } from '../../shared/remake-types.ts';
 
@@ -9,11 +10,7 @@ export const cutToNextSchema = z.object({
   match: cue,
 });
 
-export const continuityDirection = [
-  '同场连续两镜在前镜填写 cutToNext。action 表示同一人物接续动作，reaction 表示另一人物对上一镜作出反应。换场、跳时、独立蒙太奇、最后一镜省略此字段。',
-  'cutToNext 的三个描述用英文，各不超过 24 词。leadOut 写切镜前的可见信号和收尾动作，nextFrame 写下一镜开头实际可见的姿态与构图，match 只写切点处共享的可见细节。不得写台词。',
-  '系统将 leadOut 加入前镜动态指令，将 nextFrame 加入下镜首帧和动态指令，将 match 用于两镜。先核对这些信息与两镜 visualPrompt、motionPrompt 一致。',
-].join('\n');
+export const continuityDirection = () => resolvePromptSlot('opentv.continuity').effectivePrompt;
 
 export function canConnectShots(
   shot: AdaptedShotSpec,

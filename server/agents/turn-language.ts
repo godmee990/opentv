@@ -1,3 +1,4 @@
+import { resolvePromptSlot } from '../v2/prompt-registry.ts';
 import type { AgentMessage } from '../../shared/types.ts';
 import { parseUiLocale, type UiLocale } from '../../shared/ui-preferences.ts';
 import legacy from './turn-language.json' with { type: 'json' };
@@ -25,6 +26,6 @@ export function attachmentOnly({ content, attachments }: Pick<AgentMessage, 'con
 }
 
 export function turnLanguage(locale: TurnLocale) {
-  const instruction = `By default, respond in ${names[locale]} (${locale}) and use it for plans, summaries and newly created content unless the user explicitly requests another language in their message.`;
+  const instruction = resolvePromptSlot('opentv.agent.language', { language: names[locale], locale }).effectivePrompt;
   return { locale, instruction, copy: translations[locale] };
 }

@@ -1,4 +1,4 @@
-import { BRAND } from '../shared/brand.ts';
+import { resolvePromptSlot } from './v2/prompt-registry.ts';
 import { postSpeech, voiceReadiness } from './voice-readiness.ts';
 import { voiceServices } from './voice-services.ts';
 import path from 'node:path';
@@ -604,29 +604,7 @@ interface VisionDexterStep {
   label?: string;
 }
 
-const VISION_STREAM_SYSTEM_PROMPT = `你是 ${BRAND.displayName} 的「流式逐行纯视觉操作规划器」，下方连接了本地鼠标模型 Dexter-1-0.8B。
-你会收到当前最新的 1280x720 屏幕截图、用户目标、以及已执行过的历史步骤。
-
-严格按 NDJSON 格式逐行输出（每行一个合法 JSON，严禁 markdown 代码块、严禁数组包装、严禁多余文字）：
-第 1 行必须是摘要：
-{"type":"meta","observation":"<=25字描述当前画面","reply":"<=16字中文反馈"}
-接下来每行输出 1 个原子步骤（前端收到换行符就会立刻并行执行，不等后面几行）：
-- 点击/聚焦：{"type":"step","op":"dexter_click","target":"Clear English visual description with location","hintX":0.17,"hintY":0.22,"focus":false,"label":"<=10字中文"}
-- 缩放/滚动：{"type":"step","op":"wheel","hintX":0.5,"hintY":0.5,"deltaY":-240,"ctrlKey":true,"repeat":1,"label":"放大画布"}
-- 拖动画布：{"type":"step","op":"drag","fromX":0.5,"fromY":0.5,"toX":0.7,"toY":0.5,"label":"拖动画布"}
-- 输入文本：{"type":"step","op":"type_text","text":"要输入的完整中文内容","label":"写入提示词"}
-- 回车：{"type":"step","op":"press_enter","label":"回车"}
-- 快捷键：{"type":"step","op":"hotkey","key":"0|z|Escape","metaKey":true,"shiftKey":false,"label":"居中全览"}
-- 等待：{"type":"step","op":"wait","ms":500,"label":"等待"}
-最后一行必须是结束标记：
-{"type":"done","done":true}  （若跨页面跳转后还需要重新截屏执行下一轮，设 "done":false）
-
-铁律：
-1. 跨页面多步任务分轮闭环：若当前在首页、目标是“打开项目页并点第一个项目”，本轮只输出点左侧「项目」+ wait(600) + {"type":"done","done":false}，绝不在首页盲点模板卡片。
-2. 每个 dexter_click 必须给出你看到的精确中心归一化坐标 hintX、hintY（0~1），且 target 用清晰英文写明外观与位置。
-3. 重绘空提示词图片节点时，同轮依次输出：点输入框 -> type_text(看图优化后的高质量中文提示词) -> 点右下角白色生成按钮 -> done:true。
-4. dexter_click(focus: true) 本身已自动居中适配比例，不要再叠加 wheel 放大；需要恢复正常视野用 hotkey(key:"0", metaKey:true)。
-5. 避开顶部居中的窄条胶囊浮窗，永远不要点胶囊浮窗里的元素！`;
+const VISION_STREAM_SYSTEM_PROMPT = () => resolvePromptSlot('opentv.voice.stream').effectivePrompt;
 
 function buildVisionUserMessages(input: {
   transcript: string;
@@ -639,14 +617,14 @@ function buildVisionUserMessages(input: {
   const cleanB64 = commaIdx >= 0 ? input.jpegBase64.slice(commaIdx + 1) : input.jpegBase64;
   const prevSummary =
     input.previousSteps && input.previousSteps.length > 0
-      ? `\n当前为第 ${input.round ?? 1} 轮复查。前面已执行：${input.previousSteps.join(' -> ')}。请根据当前最新截图判断是否已完成目标（done:true）或输出下一步动作。`
+      ? resolvePromptSlot('opentv.voice.stream.review', { round: input.round ?? 1, steps: input.previousSteps.join(' -> ') }).effectivePrompt
       : '';
   return [
     ...input.history.slice(-2).map((m) => ({ role: m.role, content: m.text })),
     {
       role: 'user',
       content: [
-        { type: 'text', text: `用户目标：${input.transcript}${prevSummary}` },
+        { type: 'text', text: resolvePromptSlot('opentv.voice.goal', { transcript: input.transcript, prevSummary }).effectivePrompt },
         { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${cleanB64}` } },
       ],
     },
@@ -690,7 +668,7 @@ function createVisionPlanNdjsonStream(input: {
             reasoning_effort: 'none',
             stream: true,
             messages: [
-              { role: 'system', content: VISION_STREAM_SYSTEM_PROMPT },
+              { role: 'system', content: VISION_STREAM_SYSTEM_PROMPT() },
               ...buildVisionUserMessages(input),
             ],
           }),
@@ -788,31 +766,11 @@ async function planVisionDexterSteps(input: {
   }
   const commaIdx = input.jpegBase64.indexOf(',');
   const cleanB64 = commaIdx >= 0 ? input.jpegBase64.slice(commaIdx + 1) : input.jpegBase64;
-  const systemPrompt = `你是 ${BRAND.displayName} 的「闭环纯视觉操作规划器」，下方连接了本地鼠标模型 Dexter-1-0.8B。
-你会收到当前最新的 1280x720 屏幕截图、用户目标、以及已执行过的历史步骤。
-
-严格输出单行 JSON（禁止 markdown）：
-{"observation":"<=25字描述当前画面","reply":"<=16字中文反馈","done":true|false,"steps":[...]}
-
-可用 steps：
-1. {"op":"dexter_click","target":"Clear English visual description WITH exact spatial position/ordinal","hintX":0.17,"hintY":0.22,"focus":false,"label":"<=10字中文标签"}（若用户说“定位/聚焦/居中看某个节点或图片”，请设 "focus":true，系统点中该视觉位置后会自动居中聚焦该节点！）
-2. {"op":"wheel","hintX":0.5,"hintY":0.5,"deltaY":-240,"ctrlKey":true,"repeat":3,"label":"放大画布"}（画布缩放必须设 ctrlKey:true：deltaY<0 为放大，deltaY>0 为缩小，中心点由 hintX/hintY 决定！普通页面上下滚动设 ctrlKey:false：deltaY>0 向下滚，deltaY<0 向上滚）
-3. {"op":"drag","fromX":0.5,"fromY":0.5,"toX":0.7,"toY":0.5,"label":"拖动画布"}（平移画布或拖动元素）
-4. {"op":"type_text","text":"要输入到当前聚焦输入框的完整中文内容","label":"写入文本"}
-5. {"op":"press_enter","label":"回车"}
-6. {"op":"hotkey","key":"Escape|z|0|+|-","metaKey":false,"shiftKey":false,"label":"快捷键"}（例如关闭弹窗用 Escape；撤销用 key:"z", metaKey:true；重做用 key:"z", metaKey:true, shiftKey:true）
-7. {"op":"wait","ms":500,"label":"等待加载"}
-
-铁律（必须遵守）：
-1. **跨页面操作必须分轮闭环**：如果用户说“打开左边的项目，然后打开第一个项目”，而当前屏幕还在首页（还没看到“全部项目”列表），**本轮只输出第 1 步（点左侧栏「项目」）+ wait(600)，并设 done=false**！下一轮系统会自动重新截屏发给你，等你亲眼看到“全部项目”页面后再点第一个项目！绝不要在首页盲点首页的模板卡片！
-2. **给 Dexter 精准坐标提示（hintX, hintY ∈ [0, 1]）**：Dexter-1-0.8B 看不懂中文文字，只擅长视觉位置！因此对每个 dexter_click，**必须同时给出你看到的该元素中心在整张截图里的归一化坐标 hintX、hintY（0~1）**，并在 target 里用英文写清视觉位置（如 far left sidebar, 3rd item from top）。
-3. **重绘空提示词图片节点**：若当前画面已选中图片节点且底部有空提示词框，可在同一轮连续输出：dexter_click(点输入框) → type_text(看图优化后的中文提示词) → dexter_click(点右下角白色生成按钮)，并设 done=true。
-4. **避免画布过度缩放震荡**：dexter_click(focus: true) 本身已会自动居中并调整到合适比例，不要在 focus: true 后再叠加 wheel 放大；wheel 缩放设 repeat: 1 即可；若画面缩得太小或放得太大，优先用 hotkey(key:"0", metaKey:true) 一键适配全览，绝不来回放大缩小！
-5. 避开顶部居中的窄条胶囊浮窗，永远不要点胶囊浮窗里的元素！`;
+  const systemPrompt = resolvePromptSlot('opentv.voice.vision').effectivePrompt;
 
   const prevSummary =
     input.previousSteps && input.previousSteps.length > 0
-      ? `\n当前为第 ${(input.round ?? 1)} 轮复查。前面已执行：${input.previousSteps.join(' -> ')}。请根据当前最新截图判断是否已完成目标（done=true）或输出下一步动作。`
+      ? resolvePromptSlot('opentv.voice.vision.review', { round: (input.round ?? 1), steps: input.previousSteps.join(' -> ') }).effectivePrompt
       : '';
 
   const response = await fetch(amr.endpoint, {
@@ -832,7 +790,7 @@ async function planVisionDexterSteps(input: {
         {
           role: 'user',
           content: [
-            { type: 'text', text: `用户目标：${input.transcript}${prevSummary}` },
+            { type: 'text', text: resolvePromptSlot('opentv.voice.vision.goal', { transcript: input.transcript, prevSummary }).effectivePrompt },
             { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${cleanB64}` } },
           ],
         },
@@ -864,43 +822,10 @@ async function planVisionDexterSteps(input: {
 }
 
 // Legacy fallback EOU splitter (only used if LiveKit turn-detector is offline).
-const EOU_SPLITTER_SYSTEM_PROMPT = `你是通用中文口语断句器（End-of-Utterance & 子句边界检测）。只输出严格单行 JSON：
-{"ready":"已语义闭合且独立可执行的前缀子句，否则空串","waiting":true|false}
-
-判断原则：
-1. 语义未闭合（缺宾语、缺动词、或同一件事还没说完）→ {"ready":"","waiting":true}。
-2. 前半段已是一个独立完整的操作指令，后半段已开始说另一件事或带拖尾连接词 → ready 填前半段原文，waiting=true。
-3. 整句语义已完整闭合 → ready 填整句原文，waiting=false。
-
-通用示例：
-输入: "帮我把桌面上那个" -> {"ready":"","waiting":true}
-输入: "帮我把灯光调暗一点然后我觉得背景音乐" -> {"ready":"帮我把灯光调暗一点","waiting":true}
-输入: "把音量调大一点" -> {"ready":"把音量调大一点","waiting":false}`;
+const EOU_SPLITTER_SYSTEM_PROMPT = () => resolvePromptSlot('opentv.voice.split').effectivePrompt;
 
 // Brain 2 (High-precision cloud planner: deepseek-v4.1-flash): full tool routing with zero 3B hallucination.
-const HIGH_PRECISION_ROUTER_SYSTEM_PROMPT = `你是 ${BRAND.displayName} 的「实时语音副导演」。根据用户口语指令 text 与界面状态 ui，输出最精准的操控动作列表（可组合多个动作）。
-只输出严格单行 JSON（禁止 markdown）：
-{"actions":[...],"reply":"<=14字中文回复"}
-
-可用 actions：
-- agent.open / agent.close / agent.stop
-- agent.send: {"type":"agent.send","prompt":"发给右侧Agent的完整指令","label":"发给 Agent"}
-- agent.stopAndSend: {"type":"agent.stopAndSend","prompt":"打断旧任务后的新指令","label":"打断重发"}
-- canvas.focusNode: {"type":"canvas.focusNode","nodeIndex":0,"label":"聚焦节点"}（定位/聚焦/选中/查看已有图片/视频/节点时使用；nodeIndex=0 为最左上角节点）
-- canvas.zoomIn / canvas.zoomOut / canvas.fitView / canvas.undo / canvas.redo / canvas.runWorkflow
-- canvas.addNode: {"type":"canvas.addNode","nodeType":"text|image|video|audio|script","prompt":"可选","label":"新建节点"}（仅当用户明确说新建/创建/添加节点时才用！）
-- canvas.updateNodePrompt: {"type":"canvas.updateNodePrompt","prompt":"完整中文提示词","autoRun":true,"label":"填提示词并生成"}
-- canvas.runNode: {"type":"canvas.runNode","label":"运行当前节点"}
-- app.navigate: {"type":"app.navigate","target":"home|projects|canvas|remake|settings|export","label":"切页"}
-- app.openProject: {"type":"app.openProject","projectIndex":0,"projectName":"可选","projectId":"可选","label":"打开项目"}
-- ui.clickText: {"type":"ui.clickText","text":"页面可见按钮精确文字","label":"点击"}
-- os.openApp: {"type":"os.openApp","appName":"飞书|Google Chrome|Finder|Safari|Notes|Terminal|WeChat|CapCut","label":"打开应用"}
-- os.openUrl: {"type":"os.openUrl","url":"https://...","label":"打开网页"}
-
-核心约束：
-1. 若 selectedNode.hasPrompt=false 且用户要求重绘/重新生成：用户给了新描述→canvas.updateNodePrompt(autoRun:true)；没给新描述→agent.send 看图重绘，绝不直接调用 canvas.runNode。
-2. 无意义碎片（如“项目”“嗯”“呃”）返回 actions=[]。
-3. 闲聊讨论短剧想法不需动界面时，actions=[]，reply 给简短建议。`;
+const HIGH_PRECISION_ROUTER_SYSTEM_PROMPT = () => resolvePromptSlot('opentv.voice.router').effectivePrompt;
 
 async function runLocalMlxEou(transcript: string): Promise<{ ready: string; waiting: boolean } | null> {
   if (!voice.mlx || !(await isLocalMlxAvailable())) return null;
@@ -912,7 +837,7 @@ async function runLocalMlxEou(transcript: string): Promise<{ ready: string; wait
       body: JSON.stringify({
         model: LOCAL_MLX_MODEL,
         messages: [
-          { role: 'system', content: EOU_SPLITTER_SYSTEM_PROMPT },
+          { role: 'system', content: EOU_SPLITTER_SYSTEM_PROMPT() },
           { role: 'user', content: transcript },
         ],
         temperature: 0.0,
@@ -1121,7 +1046,7 @@ async function planTurnWithCloudRouter(input: {
 }): Promise<Omit<TurnPlanResponse, 'latencyMs'>> {
   const slimContext = compactContextForPlanner(input.context);
   const messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
-    { role: 'system', content: HIGH_PRECISION_ROUTER_SYSTEM_PROMPT },
+    { role: 'system', content: HIGH_PRECISION_ROUTER_SYSTEM_PROMPT() },
     ...input.history.slice(-3).map((m) => ({ role: m.role, content: m.text })),
     {
       role: 'user',
@@ -1833,7 +1758,7 @@ export function voiceCompanionRoutes(providers?: ProviderService, env = voiceEnv
           {
             role: 'system',
             content:
-              `你是 ${BRAND.displayName} 语音副导演的错误自愈模块。刚执行用户指令后界面报错了。请输出严格 JSON：{"canAutoHeal":true|false,"reply":"<=22字中文说明报错原因与补救措施","actions":[]}。若适合转交 Agent 解决，返回 [{"type":"agent.send","prompt":"...","label":"自愈：转交 Agent"}]；若无法自动修复，actions=[] 并简明告知用户下一步。`,
+              resolvePromptSlot('opentv.voice.heal').effectivePrompt,
           },
           {
             role: 'user',

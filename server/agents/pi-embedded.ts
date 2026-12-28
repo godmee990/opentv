@@ -1,3 +1,4 @@
+import { resolvePromptSlot } from '../v2/prompt-registry.ts';
 import { amrHeaders } from '../providers/amr-request.ts';
 import { activeCharge } from './charge.ts';
 import { mayUseCredits } from '../../shared/agent-action.ts';
@@ -304,7 +305,7 @@ async function executeTurn(turn: PiTurn): Promise<void> {
   const tools = [...createOpenTvAgentTools(deps), ...turn.extraTools].filter((tool) => modeAllows(context.mode, tool.name));
   const director = OPENTV_MCP_RESOURCES.find((item) => item.name === 'opentv-director')!;
   const prompt = [turn.systemPrompt,
-    'Use the registered opentv_ tool names. Local imports use project assetRelativePath only.',
+    resolvePromptSlot('opentv.agent.pi').effectivePrompt,
     await director.read(deps), turn.language.instruction].filter(Boolean).join('\n\n');
   let updateError: Error | undefined;
   let updates = Promise.resolve();

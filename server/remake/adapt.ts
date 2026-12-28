@@ -1,3 +1,4 @@
+import { resolvePromptSlot } from '../v2/prompt-registry.ts';
 import { copyFile, mkdir, mkdtemp, rename, rm, writeFile, lstat, readdir, readFile, stat } from '../projects/project-files.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -818,7 +819,7 @@ export class AdaptService {
           { role: 'system', content: systemPrompt },
           {
             role: 'user',
-            content: `请深度拆解下面这篇短篇/剧本，提取人物、人物关系、分节拍剧情结构，并给出 3 套高效率改编短剧的建议：\n\n${story}`,
+            content: resolvePromptSlot('opentv.story', { story }).effectivePrompt,
           },
         ],
         VISION_MODEL_CANDIDATES,
@@ -958,7 +959,7 @@ export class AdaptService {
           })),
         },
         avoidPreviousSuggestions: excluded,
-        userPreferenceHint: input.preferenceHint?.trim() || '请给 3 套更出人意料、反差更强、完全换一种世界观的改编方向',
+        userPreferenceHint: input.preferenceHint?.trim() || resolvePromptSlot('opentv.suggestions.default').effectivePrompt,
       },
       null,
       2,
@@ -1120,7 +1121,7 @@ export class AdaptService {
         }
         if (attempt > 0) throw new RemakeError(422, 'SCENE_PLAN_INVALID', checked.error);
         messages.push({ role: 'assistant', content: JSON.stringify(result.data) },
-          { role: 'user', content: checked.error + ' 保持主线和结局，修正整场时间和结构后重新输出完整 JSON。' });
+          { role: 'user', content: resolvePromptSlot('opentv.scene.retry', { error: checked.error }).effectivePrompt });
         result = await this.generate(messages, writers, 10000);
         continue;
       }
@@ -1133,8 +1134,7 @@ export class AdaptService {
       if (!warning) break;
       if (attempt > 0) throw new RemakeError(422, 'EPISODE_LIMIT', warning);
       messages.push({ role: 'assistant', content: JSON.stringify(result.data) },
-        { role: 'user', content: warning + ' 按每镜实际秒数 ' + planned.map(s => s.durationSec).join('、') +
-          ' 重排分镜和对白，保留关键转折、反应和结局，返回完整修订 JSON。' });
+        { role: 'user', content: resolvePromptSlot('opentv.screenwriting.retry', { warning, times: planned.map(s => s.durationSec).join('、') }).effectivePrompt });
       result = await this.generate(messages, SCRIPT_MODEL_CANDIDATES, 16384);
     }
     const { data, modelUsed } = result;
@@ -1675,12 +1675,7 @@ export class AdaptService {
       patch: { nodes, edges },
     }));
 
-    const agentBrief = [
-      `请沿用当前项目的改编与导演规范。通过 MCP 接手时可读取 opentv://skills/drama-adaptation。`,
-      `我已基于参考作品《${analysis.sourceTitle}》完成人物关系与节奏拆解，并按「${adaptedTitle}」在当前画布生成了 ${shots.length} 镜改编工作流（其中 ${lockedCastCount}/${characters.length} 个角色已完成定妆锁定并连线至对应分镜）。`,
-      `核心卖点：${logline}`,
-      `请先查看现有分镜和素材，检查剧情因果、动作接续与台词时长。沿用已选模型和声音设置，保留已完成的镜头，只补齐缺少的素材，再合成成片。使用视频原声时不要叠加同一句配音。`,
-    ].join('\n');
+    const agentBrief = resolvePromptSlot('opentv.handoff', { sourceTitle: analysis.sourceTitle, adaptedTitle, shotCount: shots.length, lockedCastCount, characterCount: characters.length, logline }).effectivePrompt;
 
     const workflowResult: AdaptWorkflowResult = {
       autoFilmReview: input.autoFilmReview ?? true,

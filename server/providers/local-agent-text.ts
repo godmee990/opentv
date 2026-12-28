@@ -1,4 +1,4 @@
-import { BRAND } from '../../shared/brand.ts';
+import { resolvePromptSlot } from '../v2/prompt-registry.ts';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -82,12 +82,12 @@ export function buildLocalAgentTextPrompt(
   }
 
   systemParts.push(
-    `You are executing a single read-only text generation node inside ${BRAND.displayName}. Do not inspect files, do not run shell commands, and do not modify the workspace. Reply directly with the requested output only.`,
+    resolvePromptSlot('opentv.local').effectivePrompt,
   );
 
   if (responseFormat?.type === 'json_object') {
     systemParts.push(
-      'Return ONLY a single valid JSON object with no markdown prose before or after it.',
+      resolvePromptSlot('opentv.local.json').effectivePrompt,
     );
   }
 
