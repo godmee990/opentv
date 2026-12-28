@@ -5,6 +5,7 @@ import { buildRef2vaManifest, type Lora, type LoraRun, type ReferenceAsset } fro
 import { useI18n } from '../store/useI18n';
 import { lab } from '../api/lab';
 import { actions } from '../api/actions';
+import { DirectorImage } from './DirectorImage';
 import { Angles, Waiting } from './DirectorChat';
 import { useTransfers } from './LabInstall';
 import { LabHistory } from './LabHistory';
@@ -36,8 +37,8 @@ export function DirectorPipeline({ shot: s, patch, assets, pose, loras, openTrac
     <section>
       <h3>1 · {d.bind}</h3>
       <div className="v2-actions">
-        {refs.map(a => <span key={a.id}>{a.kind === 'image' && <img src={lab.file(a.id)} alt={a.label} />} {a.refTag}</span>)}
-        {angle && <span><img src={actions.image(angle, true)} alt={d.pose} /> {poseTag}</span>}
+        {refs.map(a => <span key={a.id}>{a.kind === 'image' && <DirectorImage src={lab.file(a.id)} alt={a.label} />} {a.refTag}</span>)}
+        {angle && <span><DirectorImage src={actions.image(angle)} thumb={actions.image(angle, true)} alt={d.pose} /> {poseTag}</span>}
       </div>
       {pose && <>
         <div className="v2-actions">{pose.nameZh} · {pose.englishTitle}

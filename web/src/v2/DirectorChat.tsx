@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import { matchesAction, type ActionPose } from '@shared/v2/actions';
 import type { DirectorMessage, Recommendation } from '@shared/v2/director-studio';
+import { DirectorImage } from './DirectorImage';
 import { actions } from '../api/actions';
 import { useI18n } from '../store/useI18n';
 
@@ -21,10 +22,8 @@ export function Angles({ pose, selected, pick }: {
 }) {
   return <div className="v2-actions">
     {pose.images.filter(i => i.downloadStatus === 'downloaded').map(i =>
-      <Button variant="ghost" key={i.imageId} aria-pressed={selected === i.imageId}
-        title={i.angleZh + ' · ' + i.angleEn} onClick={() => pick(i.imageId)}>
-        <img src={actions.image(i.imageId, true)} loading="lazy" alt={i.angleZh + ' · ' + i.angleEn} />
-      </Button>)}
+      <DirectorImage key={i.imageId} src={actions.image(i.imageId)} thumb={actions.image(i.imageId, true)}
+        alt={i.angleZh + ' · ' + i.angleEn} selected={selected === i.imageId} pick={() => pick(i.imageId)} />)}
   </div>;
 }
 
@@ -48,7 +47,7 @@ export function DirectorChat({ poses, messages, openTrace, send, adopt, waiting 
   return <section className="rated-chat">
     <h3>{d.chat} · {poses.length} {t.actions.poses}</h3>
     <div className="rated-transcript" ref={transcript} aria-live="polite">
-      {!messages.length && <p>{d.brief}</p>}
+      {!messages.length && <p>{d.empty}</p>}
       {messages.map(m => <article key={m.messageId}>
         <strong>{m.role === 'user' ? d.you : d.chat}</strong>
         {m.traceId && <Button variant="ghost" title={m.traceId} data-director="trace"
@@ -61,7 +60,7 @@ export function DirectorChat({ poses, messages, openTrace, send, adopt, waiting 
             ?? pose.images.find(i => i.downloadStatus === 'downloaded');
           return <section key={index}>
             <div className="v2-actions">
-              {image && <img src={actions.image(image.imageId, true)} alt={image.angleEn} />}
+              {image && <DirectorImage src={actions.image(image.imageId)} thumb={actions.image(image.imageId, true)} alt={image.angleEn} />}
               <strong>{pose.nameZh} · {pose.englishTitle}</strong>
             </div>
             <small>{pose.categoryZh} · {pose.englishCategory}</small>
@@ -76,9 +75,10 @@ export function DirectorChat({ poses, messages, openTrace, send, adopt, waiting 
         })}
       </article>)}
     </div>
-    {pin && <Button variant="secondary" onClick={() => setPin(undefined)}>
-      <img src={actions.image(pin.angle, true)} alt={pin.angle} /> {pin.pose.nameZh} · {d.clear}
-    </Button>}
+    {pin && <div className="v2-actions">
+      <DirectorImage src={actions.image(pin.angle)} thumb={actions.image(pin.angle, true)} alt={pin.angle} />
+      <Button variant="secondary" onClick={() => setPin(undefined)}>{pin.pose.nameZh} · {d.clear}</Button>
+    </div>}
     <textarea rows={3} placeholder={d.brief} value={text} onChange={e => setText(e.target.value)} />
     <div className="v2-actions">
       <Button variant="secondary" onClick={() => dialog.current?.showModal()}>{d.pick}</Button>

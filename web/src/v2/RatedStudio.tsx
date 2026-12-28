@@ -7,6 +7,7 @@ import { actions } from '../api/actions';
 import { director } from '../api/director';
 import { lab } from '../api/lab';
 import { v2 } from '../api/v2';
+import { DirectorImage } from './DirectorImage';
 import { DirectorChat } from './DirectorChat';
 import { DirectorPipeline } from './DirectorPipeline';
 import ratedStyles from './rated.css?inline';
@@ -95,80 +96,87 @@ export function RatedStudio({ openTrace }: { openTrace: (id: string) => void }) 
   return <div className="rated">
     <style>{ratedStyles}</style>
     {error && <p role="alert" className="v2-fail">{error}</p>}
-    <fieldset disabled={!!busy}>
-      <div className="v2-actions">
-        {session && <select aria-label={d.session} value={session.sessionId} onChange={e => {
-          const id = e.target.value;
-          void perform('select', async () => setDetail(await director.get(id)));
-        }}>{sessions.map(s => <option key={s.sessionId} value={s.sessionId}>{s.title}</option>)}</select>}
+    <fieldset className="rated-layout" disabled={!!busy}>
+      <nav className="rated-sessions" aria-label={d.session}>
         <Button data-director="new" onClick={() => perform('new', async () => {
           const next = await director.create(d.session + ' ' + (sessions.length + 1));
           setDetail(next);
           setCatalog({ ...catalog, sessions: [next.session, ...sessions] });
         })}>{d.newSession}</Button>
-        {session && <>
-          <label>{d.model} <input value={session.model ?? ''} placeholder={model}
-            onChange={e => update({ model: e.target.value || null })} /></label>
-          <details><summary>{d.params}</summary>
-            <div className="v2-fields v2-numbers">
-              <label>{d.title}<input value={session.title} onChange={e => update({ title: e.target.value })} /></label>
-              {(['temperature', 'maxTokens', 'topP'] as const).map(key => <label key={key}>{key}
-                <input type="number" step={key === 'maxTokens' ? 1 : 0.1} value={session.params[key] ?? ''}
-                  onChange={e => update({ params: { ...session.params, [key]: e.target.value ? Number(e.target.value) : undefined } })} />
-              </label>)}
-            </div>
-            <Button disabled={active} variant="ghost" onClick={() => {
-              if (window.confirm(d.delete)) void perform('delete', async () => {
-                await director.remove(session.sessionId);
-                const rows = await director.list();
-                setCatalog({ ...catalog, sessions: rows });
-                setDetail(rows[0] && await director.get(rows[0].sessionId));
-              });
-            }}>{t.lab.remove}</Button>
-          </details>
-          {!error && <small>{saving ? d.saving : d.saved}</small>}
-        </>}
-      </div>
-      <div className="v2-actions">
-        <strong>{d.actor}</strong>
-        {assets.filter(a => a.enabledByDefault || shot?.selectedAssetIds.includes(a.id)).map(a =>
-          <label key={a.id}>
-            <input type="checkbox" disabled={!shot || active} checked={shot?.selectedAssetIds.includes(a.id) ?? a.slotRole !== 'other'}
-              onChange={e => shot && patch({ selectedAssetIds: e.target.checked ? [...shot.selectedAssetIds, a.id]
-                : shot.selectedAssetIds.filter(id => id !== a.id) })} />
-            {a.mediaKind === 'image' && <img src={lab.file(a.id)} alt={a.label} />} {t.lab[a.slotRole]}
-          </label>)}
-      </div>
-      {!shot || !detail || !session ? <p>{d.start} · {poses.length} {t.actions.poses} · {loras.length} LoRA</p> :
-        <fieldset className="rated-columns" disabled={active}>
-          <DirectorChat key={session.sessionId} messages={detail.messages} poses={poses} openTrace={openTrace}
-            waiting={busy === 'chat'} send={(message, pose, angle) => perform('chat', async () => {
-              const reply = await director.chat(session.sessionId, message, pose, angle);
-              setDetail({ ...detail, messages: [...detail.messages, reply.userMessage, reply.assistantMessage] });
-              if (reply.shotScript && !reply.assistantMessage.recommendations.length) {
-                const saved = await director.save({ ...shot, shotScript: reply.shotScript });
-                setDetail(prev => prev && { ...prev, shots: [saved] });
-              }
-            })}
-            adopt={(pose, rec) => {
-              const choices = loras.filter(a => pose.bindings.some(b => b.loraId === a.id));
-              const item = choices.find(a => a.installStatus === 'installed' && rec.suggestedLoras.includes(a.id))
-                ?? choices.find(a => a.installStatus === 'installed') ?? choices.find(a => rec.suggestedLoras.includes(a.id)) ?? choices[0];
-              patch({ poseId: pose.poseId, poseImageId: rec.imageId ?? null, loraId: item?.id ?? null,
-                loraStrength: item?.defaultStrength ?? 0.8, shotScript: rec.shotDraft ?? shot.shotScript, ref2vaPrompt: '' });
-            }} />
-          <DirectorPipeline shot={shot} patch={patch} assets={assets} pose={poses.find(p => p.poseId === shot.poseId)}
-            loras={loras} openTrace={openTrace} run={detail.run} setRun={setRun} fail={fail} waiting={busy === 'expand'}
-            expand={() => perform('expand', async () => {
-              const result = await director.expand(shot.shotId);
-              setDetail({ ...detail, shots: [result.shot] });
-              if (result.status !== 'ok') setError([result.httpStatus, result.upstreamError?.message, t.lab.manual].join(' · '));
-            })}
-            render={() => perform('render', async () => {
-              const result = await director.render(shot.shotId);
-              setDetail({ ...detail, shots: [result.shot], run: result.run });
-            })} />
-        </fieldset>}
+        {sessions.map(row => <Button key={row.sessionId} variant="ghost" data-director="session"
+          aria-pressed={row.sessionId === session?.sessionId} onClick={() =>
+            perform('select', async () => setDetail(await director.get(row.sessionId)))}>
+          <span>{row.title}<small>{new Date(row.updatedAt).toLocaleString()}</small></span>
+        </Button>)}
+        {session && <Button disabled={active} variant="ghost" onClick={() => {
+          if (window.confirm(d.delete)) void perform('delete', async () => {
+            await director.remove(session.sessionId);
+            const rows = await director.list();
+            setCatalog({ ...catalog, sessions: rows });
+            setDetail(rows[0] && await director.get(rows[0].sessionId));
+          });
+        }}>{t.lab.remove}</Button>}
+      </nav>
+      <fieldset>
+        <div className="v2-actions">
+          {session && <>
+            <label>{d.model} <input value={session.model ?? ''} placeholder={model}
+              onChange={e => update({ model: e.target.value || null })} /></label>
+            <details><summary>{d.params}</summary>
+              <div className="v2-fields v2-numbers">
+                <label>{d.title}<input value={session.title} onChange={e => update({ title: e.target.value })} /></label>
+                {(['temperature', 'maxTokens', 'topP'] as const).map(key => <label key={key}>{key}
+                  <input type="number" step={key === 'maxTokens' ? 1 : 0.1} value={session.params[key] ?? ''}
+                    onChange={e => update({ params: { ...session.params, [key]: e.target.value ? Number(e.target.value) : undefined } })} />
+                </label>)}
+              </div>
+            </details>
+            {!error && <small>{saving ? d.saving : d.saved}</small>}
+          </>}
+        </div>
+        <div className="v2-actions">
+          <strong>{d.actor}</strong>
+          {assets.filter(a => a.enabledByDefault || shot?.selectedAssetIds.includes(a.id)).map(a =>
+            <span key={a.id}>
+              {a.mediaKind === 'image' && <DirectorImage src={lab.file(a.id)} alt={a.label} />}
+              <label>
+              <input type="checkbox" disabled={!shot || active} checked={shot?.selectedAssetIds.includes(a.id) ?? a.slotRole !== 'other'}
+                onChange={e => shot && patch({ selectedAssetIds: e.target.checked ? [...shot.selectedAssetIds, a.id]
+                  : shot.selectedAssetIds.filter(id => id !== a.id) })} />
+              {t.lab[a.slotRole]}</label>
+            </span>)}
+        </div>
+        {!shot || !detail || !session ? <p>{d.start} · {poses.length} {t.actions.poses} · {loras.length} LoRA</p> :
+          <fieldset className="rated-columns" disabled={active}>
+            <DirectorChat key={session.sessionId} messages={detail.messages} poses={poses} openTrace={openTrace}
+              waiting={busy === 'chat'} send={(message, pose, angle) => perform('chat', async () => {
+                const reply = await director.chat(session.sessionId, message, pose, angle);
+                setDetail({ ...detail, messages: [...detail.messages, reply.userMessage, reply.assistantMessage] });
+                if (reply.shotScript && !reply.assistantMessage.recommendations.length) {
+                  const saved = await director.save({ ...shot, shotScript: reply.shotScript });
+                  setDetail(prev => prev && { ...prev, shots: [saved] });
+                }
+              })}
+              adopt={(pose, rec) => {
+                const choices = loras.filter(a => pose.bindings.some(b => b.loraId === a.id));
+                const item = choices.find(a => a.installStatus === 'installed' && rec.suggestedLoras.includes(a.id))
+                  ?? choices.find(a => a.installStatus === 'installed') ?? choices.find(a => rec.suggestedLoras.includes(a.id)) ?? choices[0];
+                patch({ poseId: pose.poseId, poseImageId: rec.imageId ?? null, loraId: item?.id ?? null,
+                  loraStrength: item?.defaultStrength ?? 0.8, shotScript: rec.shotDraft ?? shot.shotScript, ref2vaPrompt: '' });
+              }} />
+            <DirectorPipeline shot={shot} patch={patch} assets={assets} pose={poses.find(p => p.poseId === shot.poseId)}
+              loras={loras} openTrace={openTrace} run={detail.run} setRun={setRun} fail={fail} waiting={busy === 'expand'}
+              expand={() => perform('expand', async () => {
+                const result = await director.expand(shot.shotId);
+                setDetail({ ...detail, shots: [result.shot] });
+                if (result.status !== 'ok') setError([result.httpStatus, result.upstreamError?.message, t.lab.manual].join(' · '));
+              })}
+              render={() => perform('render', async () => {
+                const result = await director.render(shot.shotId);
+                setDetail({ ...detail, shots: [result.shot], run: result.run });
+              })} />
+          </fieldset>}
+      </fieldset>
     </fieldset>
   </div>;
 }

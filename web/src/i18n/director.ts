@@ -1,4 +1,5 @@
 export const directorEn = {
+  zoom: 'Enlarge image', empty: 'No messages yet. Enter a shot idea below or pick an action, then send your message.',
   studio: 'Rated Director Studio', flow: 'Prompts & Flow', newSession: 'New session', session: 'Session',
   delete: 'Delete this session and its script? Shared assets and renders will remain.', model: 'Model',
   params: 'Model parameters', prompt: 'System prompt', chat: 'Director chat', you: 'You', send: 'Send',
@@ -10,6 +11,7 @@ export const directorEn = {
   saved: 'Changes saved', saving: 'Saving…', actor: 'Character references', pose: 'Pose angle',
 };
 export const directorZh: typeof directorEn = {
+  zoom: '放大图片', empty: '暂无对话记录，在下方输入镜头想法或先指定动作后点击发送。',
   studio: '分级导演工作台', flow: '提示词与流程中心', newSession: '新建会话', session: '会话',
   delete: '删除此会话及脚本？共享素材与成片将保留。', model: '模型', params: '模型参数', prompt: '系统提示词',
   chat: '分级导演对话', you: '你', send: '发送', pick: '从动作库指定动作', adopt: '采纳动作与脚本',
