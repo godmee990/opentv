@@ -1,4 +1,7 @@
 import { test } from 'node:test';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -293,4 +296,31 @@ test('changing pods needs a matching checked login and explicit save against unc
   assert.equal(reopened.podReady, true);
   assert.equal(reopened.files[0].installed, undefined);
   assert.equal(catalog(root, 'old/disk').files[0].installed, 'sky.safetensors');
+});
+
+test('a new binding reuses a matching weight and leaves a conflicting file untouched', async t => {
+  const bash = process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : '/bin/bash';
+  if (!existsSync(bash) || process.platform === 'darwin') return t.skip('Requires Bash and GNU coreutils');
+  const root = await mkdtemp(join(tmpdir(), 'reuse-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const pod = { pod: 'demo', login: 'demo-user', volume: 'disk', identity: join(root, 'key'), projectsRoot: root };
+  const name = 'sky.safetensors';
+  const file = { ...(await source())[0], size: 4, sha256: createHash('sha256').update('blue').digest('hex') };
+  const mock = async (_args: string[], input: string) => {
+    const script = Buffer.from(input.split(' ')[1], 'base64').toString();
+    const body = script.slice(script.indexOf("name='"));
+    assert.ok(body.startsWith("name='sky.safetensors'"));
+    const sandbox = ['set -euo pipefail', 'dir=.', 'findmnt() { echo /workspace; }',
+      'helper() { touch download; exit 1; }', body].join('\n');
+    return execFileSync(bash, ['--noprofile', '--norc'], {
+      cwd: root, input: sandbox, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'],
+    });
+  };
+  const info = async () => Response.json({ LoraLoaderModelOnly: { input: { required: { lora_name: [[name]] } } } });
+  await writeFile(join(root, name), 'blue');
+  assert.equal(await verifyWeight(pod, file, mock, info), name);
+  await writeFile(join(root, name), 'gray');
+  await assert.rejects(verifyWeight(pod, file, mock, info));
+  assert.equal(await readFile(join(root, name), 'utf8'), 'gray');
+  assert.equal(existsSync(join(root, 'download')), false);
 });
