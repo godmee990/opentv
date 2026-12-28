@@ -4,6 +4,7 @@ import type { Grade, LoraCatalog, LoraEntry, LoraNotes } from '@shared/lora';
 import { api } from '../api/client';
 import { loraLibrary, loraProgress, matchesLora } from '../api/lora';
 import { exampleFor, LoraExample } from './LoraExample';
+import { LoraPod } from './LoraPod';
 import { LoraQuickTest } from './LoraQuickTest';
 import { LoraDraftPanel } from './LoraDraftPanel';
 import { useLoraCopy } from './useLoraCopy';
@@ -20,7 +21,7 @@ function InstallStatus({ file, detail }: { file: LoraEntry; detail?: boolean }) 
   const t = useLoraCopy();
   const state = file.progress;
   if (!state) return file.installed ? <strong className="lr-installed">{t.installed}</strong> : detail ? <small>{t.absent}</small> : null;
-  if (state.phase === 'failed') return <span role={detail ? 'alert' : undefined}>{t.failed} · {t.failures[state.at]}</span>;
+  if (state.phase === 'failed') return <span className="lr-failure" role={detail ? 'alert' : undefined}>{t.failed} · {t.stages[state.at]} · {t.failures[state.at]}</span>;
   const bytes = state.phase === 'downloading' ? state.bytes : undefined;
   return <span role={detail ? 'status' : undefined}>
     {t[state.phase]} {bytes !== undefined && Math.floor(bytes / file.size * 100) + '%'}
@@ -41,21 +42,27 @@ export default function LoraPage() {
   const [grade, setGrade] = useState('');
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
+  const transfers = useRef(new Set<string>());
+  const [stale, setStale] = useState(false);
   const revision = useRef(0);
   const refresh = useCallback(async () => {
     const request = ++revision.current;
     try {
       const next = await loraLibrary();
-      if (request === revision.current) setLibrary(next);
+      if (request === revision.current) {
+        setLibrary(next);
+        setStale(false);
+      }
     } catch {
       if (request === revision.current) {
         setStatus(t.error);
-        setLibrary(current => ({ ...current }));
+        setStale(true);
       }
     }
   }, [t.error]);
   async function install(file: LoraEntry) {
-    if (installing(file)) return;
+    if (installing(file) || transfers.current.has(file.id)) return;
+    transfers.current.add(file.id);
     revision.current++;
     setStatus('');
     setLibrary(current => ({ ...current, files: current.files.map(f =>
@@ -65,6 +72,7 @@ export default function LoraPage() {
     } catch {
       setStatus(t.error);
     }
+    transfers.current.delete(file.id);
     await refresh();
   }
   const act: Action = async (action, body) => {
@@ -79,6 +87,7 @@ export default function LoraPage() {
         setFilter('');
       }
       setLibrary(next);
+      setStale(false);
       return true;
     } catch {
       if (action === 'remove-result') {
@@ -94,7 +103,7 @@ export default function LoraPage() {
     void refresh();
   }, [refresh]);
   useEffect(() => {
-    if (!library.files.some(installing)) return;
+    if (stale || !library.files.some(installing)) return;
     const controller = new AbortController();
     const request = revision.current;
     const timer = setTimeout(async () => {
@@ -116,7 +125,7 @@ export default function LoraPage() {
       }
     }, 750);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [library, refresh]);
+  }, [library, refresh, stale]);
   const files = library.files.filter(f => matchesLora(f, query) && (!category || tags(f).includes(category)) &&
     (!grade || grade === f.personal?.grade) && (!filter || (filter === 'favorite' ? f.personal?.favorite :
       filter === 'installed' ? f.installed : f.results.some(r => r.render.comparison?.arm !== 'A'))));
@@ -124,6 +133,7 @@ export default function LoraPage() {
   return <section className="lora lora-page" data-testid="loras">
     <header className="lr-row"><div><h1>{t.title}</h1><small>Sentinel7/h3 · {t.subtitle}</small></div>
       <span role="status">{busy ? t.busy : status}</span>
+      {stale && <Button variant="plain" data-testid="lora-refresh" onClick={() => { setStatus(''); void refresh(); }}>{t.pod.reload}</Button>}
       <small>{library.synced && new Date(library.synced).toLocaleString()}</small>
       <Button variant="plain" className="primary" disabled={busy} onClick={() => act('sync')}>{t.sync}</Button>
     </header>
@@ -154,6 +164,7 @@ export default function LoraPage() {
         <Button variant="plain" type="submit" disabled={busy}>{t.add}</Button>
       </form>}
     </details>
+    {!file && library.podIssue && <LoraPod issue={library.podIssue} refresh={refresh} />}
     {file ? <div className="lr-columns">
       <aside>{files.map(f => <Button variant="plain" key={f.id} aria-pressed={file.id === f.id} onClick={() => { select(f.id); setStatus(''); }}>
         <strong>{f.personal?.favorite && '★ '}{title(f)}</strong>
@@ -164,13 +175,15 @@ export default function LoraPage() {
           {library.files.filter(f => f.model === file.model).map(f =>
             <option key={f.id} value={f.id}>{f.path} · {f.sha256.slice(0, 10)}</option>)}
         </select>
-        <Details key={[file.id, file.revision, file.available].join(':')} file={file} install={install} act={act} busy={busy} ready={!!library.podReady} />
+        <Details key={[file.id, file.revision, file.available].join(':')} file={file} install={install} act={act} busy={busy} ready={!!library.podReady && !stale}
+          connection={library.podReady || library.podIssue ? <LoraPod issue={library.podIssue} refresh={refresh} /> : null} />
       </article>
     </div> : <p>{t.empty}</p>}
   </section>;
 }
 
-function Details({ file, install, act, busy, ready }: {
+function Details({ file, install, act, busy, ready, connection }: {
+  connection: React.ReactNode;
   file: LoraEntry; install: (file: LoraEntry) => Promise<void>; act: Action; busy: boolean; ready: boolean;
 }) {
   const t = useLoraCopy();
@@ -197,11 +210,16 @@ function Details({ file, install, act, busy, ready }: {
   return <>
     <div className="lr-row"><h2>{file.title || file.path}</h2>
       <InstallStatus file={file} detail />
+      {!file.available ? t.unavailable : !file.compatible ? t.incompatible :
+        <Button variant="plain" data-testid="lora-install" disabled={!ready || busy || installing(file)} onClick={() => install(file)}>
+          {file.progress?.phase === 'failed' && file.revision !== 'local' ? t.retry : file.installed || file.revision === 'local' ? t.verify : t.download}
+        </Button>}
       <Button variant="plain" className="primary" data-testid="quick-test" disabled={unavailable}
         onClick={() => test({ prompt: example, insert: false })}>{t.test.open}</Button>
       <span role="status">{edits ? t.unsaved : saved ? t.saved : ''}</span>
       <Button variant="plain" aria-pressed={personal.favorite} onClick={() => patch({ favorite: !personal.favorite })}>★ {t.favorite}</Button>
     </div>
+    {connection || (!ready && t.config)}
     {testing && <LoraQuickTest file={file} example={testing.prompt} insertTriggers={testing.insert} strength={personal.strength ?? 1} refresh={() => act()}
       close={rate => { test(undefined); if (rate) requestAnimationFrame(() => notes.current?.focus()); }} />}
     <LoraDraftPanel file={file} lock={lock} patch={patch} busy={busy} />
@@ -209,10 +227,7 @@ function Details({ file, install, act, busy, ready }: {
     <details><summary>{t.source}</summary><code>{file.revision} / {file.path}<br />SHA256 {file.sha256}</code></details>
     <div className="lr-row">{file.tags.map(tag => <small key={tag}>{tag}</small>)}</div>
     <p>{t.triggers} · <code>{file.triggers.join(', ') || t.unknown}</code></p>
-    {!file.available ? t.unavailable : !file.compatible ? t.incompatible : !ready ? t.config :
-      <Button variant="plain" disabled={busy || installing(file)} onClick={() => install(file)}>
-        {file.progress?.phase === 'failed' && file.revision !== 'local' ? t.retry : file.installed || file.revision === 'local' ? t.verify : t.download}
-      </Button>}
+
     {cover && <video key={cover.take} controls preload="metadata" src={api.getAssetFileUrl(cover.project, cover.asset)} />}
     <form onSubmit={e => { e.preventDefault(); if (!busy && !generating) void save(); }}>
       <div className="lr-row">{t.grade}

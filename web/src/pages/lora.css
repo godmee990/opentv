@@ -17,7 +17,9 @@
 .lora :is(details,form,p) { margin-block: var(--od-space-12); }
 .lr-columns { display: grid; grid-template-columns: minmax(210px, 32%) minmax(0, 1fr); gap: var(--od-space-20); min-height: 0; }
 .lr-columns :is(aside,article) { overflow: auto; padding-right: var(--od-space-8); }
-.lora .lr-installed { color: var(--otv-danger); font-weight: 700; }
+.lr-pod input { flex: 1 1 240px; }
+.lr-pod > span:empty { display: none; }
+.lora .lr-installed, .lora .lr-failure, .lr-pod [role=alert] { color: var(--otv-danger); font-weight: 700; }
 .lora progress { display: block; max-width: 100%; }
 .lr-columns aside button { width: 100%; display: block; text-align: left; margin-bottom: var(--od-space-8); padding: var(--od-space-12); }
 .lr-draft .lr-row { margin-top: 0; }

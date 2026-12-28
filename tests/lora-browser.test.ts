@@ -212,7 +212,7 @@ test('desktop library persists ratings and the video picker dispatches only afte
     await shot('installed');
     await page.select('article select', variant.id);
     await page.type('textarea[name=name]', 'temporary');
-    await page.click('article > button');
+    await page.click('[data-testid=lora-install]');
     await page.waitForSelector('article progress[value="21"]');
     await shot('progress');
     assert.match(await page.$eval('article', el => el.innerText), /50%/);
@@ -807,13 +807,73 @@ test('changed H3 pod keeps download visible with a connection check', async t =>
   const page = await browser.newPage();
   await page.setViewport({ width: 1250, height: 900 });
   await page.setRequestInterception(true);
-  page.on('request', request => new URL(request.url()).origin === url
-    ? request.continue({ headers: { ...request.headers(), 'X-OpenTV-Token': server.apiToken! } })
-    : request.abort());
+  let ready = false;
+  let attempts = 0;
+  let offline = false;
+  const install = '[data-testid=lora-install]';
+  assert.equal((await fetch(url + '/api/loras/connection', { method: 'POST' })).status, 401);
+  page.on('request', request => {
+    const target = new URL(request.url());
+    if (target.origin !== url) return request.abort();
+    const reply = (data: unknown, status = 200) => request.respond({ status, contentType: 'application/json', body: JSON.stringify(data) });
+    if (target.pathname === '/api/loras/connection') {
+      const body = JSON.parse(request.postData()!);
+      if (body.login === 'test-user') return reply({ checked: true, ticket: 'proof' });
+      if (body.ticket === 'proof') ready = true;
+      return reply(ready ? { checked: true } : { error: 'login' });
+    }
+    if (ready && target.pathname.startsWith('/api/loras')) {
+      if (target.pathname.endsWith('/install')) {
+        attempts++;
+        if (attempts === 1) {
+          offline = true;
+          return reply({}, 400);
+        }
+      }
+      if (offline) return reply({}, 503);
+      const data = catalog(root, 'test/disk');
+      if (attempts === 1) data.files[1].progress = { phase: 'failed', at: 'checking' };
+      if (attempts === 2) data.files[1].installed = 'sky2.safetensors';
+      return reply({ ...data, podReady: true });
+    }
+    return request.continue({ headers: { ...request.headers(), 'X-OpenTV-Token': server.apiToken! } });
+  });
   await page.goto(url + '/loras?lang=zh-CN', { waitUntil: 'networkidle2' });
   await page.waitForSelector('[data-testid=quick-test]');
   if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, 'mismatch.png') });
   const actions = await page.$$eval('article button:disabled', buttons => buttons.map(b => b.textContent.trim()));
   assert.ok(actions.includes('下载到 RunPod 并校验'), 'Pod mismatch hid the disabled download action');
   assert.match(await page.$eval('article', el => el.textContent), /检查连接/);
+  await page.setViewport({ width: 390, height: 844 });
+  await page.goto(url + '/loras?lang=en-US', { waitUntil: 'networkidle2' });
+  await page.waitForSelector('.lr-pod input');
+  await page.type('.lr-pod input', 'test-user');
+  await page.click('.lr-pod button');
+  await page.waitForFunction(() => document.querySelector('.lr-pod button')?.textContent === 'Save binding');
+  assert.ok(await page.$(install + ':disabled'));
+  assert.ok(await page.$eval('article', el => el.scrollWidth <= el.clientWidth + 1));
+  if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, 'binding-en.png') });
+  await page.click('.lr-pod button');
+  await page.waitForSelector(install + ':enabled');
+  const ids = await page.$$eval('article select:first-child option', options => options.map(o => o.value));
+  await page.select('article select', ids[1]);
+  await page.type('textarea[name=notes]', 'keep me');
+  await page.$eval(install, el => { (el as HTMLButtonElement).click(); (el as HTMLButtonElement).click(); });
+  await page.waitForSelector('[data-testid=lora-refresh]');
+  assert.equal(attempts, 1);
+  offline = false;
+  await page.click('[data-testid=lora-refresh]');
+  await page.waitForSelector('article .lr-failure');
+  await page.waitForSelector(install + ':enabled');
+  assert.equal(await page.$eval('textarea[name=notes]', el => el.value), 'keep me');
+  await page.select('article select', ids[0]);
+  await page.waitForSelector('article .lr-installed');
+  await page.select('article select', ids[1]);
+  assert.match(await page.$eval(install, el => el.textContent), /Retry/);
+  await page.$eval(install, el => el.scrollIntoView({ block: 'center' }));
+  if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, 'retry-en.png') });
+  await page.click(install);
+  await page.waitForSelector('article .lr-installed');
+  assert.equal(attempts, 2);
+  assert.ok(await page.$('[data-testid=quick-test]:enabled'));
 });

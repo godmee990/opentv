@@ -1,4 +1,4 @@
-import type { LeadRole, ShotConnection, LoraSuggestion, LoraSuggestionRequest, LoraCatalog, LoraDraftRequest, LoraDraftResult, LoraEntry, LoraTestTarget } from '@shared/lora';
+import type { PodCheck, LeadRole, ShotConnection, LoraSuggestion, LoraSuggestionRequest, LoraCatalog, LoraDraftRequest, LoraDraftResult, LoraEntry, LoraTestTarget } from '@shared/lora';
 import { apiFetch } from './transport';
 import { ApiError } from './job-poll';
 
@@ -7,6 +7,15 @@ export async function loraLibrary(action?: 'sync' | 'install' | 'notes' | 'combo
     ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body ?? {}) }
     : { cache: 'no-store' });
   if (!response.ok) throw new ApiError('LoRA', response.status);
+  return response.json();
+}
+
+export async function connectPod(body: { login: string } | { ticket: string }): Promise<PodCheck> {
+  const response = await apiFetch('/loras/connection', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    signal: AbortSignal.timeout(50000),
+  });
+  if (!response.ok) throw new ApiError('RunPod', response.status);
   return response.json();
 }
 

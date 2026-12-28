@@ -17,7 +17,7 @@
 }
 ```
 
-5. 启用本地 H3 提供方，地址须为对应 Pod 的 HTTPS 8188 代理，备注包含 `engine=comfyui;ref2va=companion`。在旧转接器已停止且没有进行中的任务时运行 `node launch-int8.mjs "<workflow-file>" "<config-file>"`。仅监听 127.0.0.1 的 8199 端口。切换 Pod 后更新配置并重启转接器。
+5. 启用本地 H3 提供方，地址须为对应 Pod 的 HTTPS 8188 代理，备注包含 `engine=comfyui;ref2va=companion`。在旧转接器已停止且没有进行中的任务时运行 `node launch-int8.mjs "<workflow-file>" "<config-file>"`。仅监听 127.0.0.1 的 8199 端口。切换 Pod 后先更新 H3 代理根地址，待任务完成后重启转接器。在 LoRA 详情选择「更换 Pod」，粘贴 RunPod 给出的 `ssh <pod>-<suffix>@ssh.runpod.io` 或登录名，点击「检查连接」。检查不会下载文件。两分钟内点击「保存绑定」，只更新 Pod 与登录名，沿用本机密钥、网络卷和项目目录。旧 Pod 的安装记录仍保留。新 Pod 上点击下载会先检查同名文件，匹配时直接校验并登记。
 6. 通过有会话令牌的桌面端操作。库保存在项目根目录的 `.lora.sqlite`。升级前停止应用和转接器并备份数据库。新版保留 `installs` 的三列结构，在独立的 `legacy_names` 表中记录旧文件名。回退应用时保留当前数据库、项目、任务缓存和两种文件名，避免旧备份覆盖新增的评分与试片记录。旧版若无法识别已迁移的权重，请在节点中重新选择原文件名。
 
 ## 使用
