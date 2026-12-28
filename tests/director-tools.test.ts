@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { directorRoutes } from '../server/director-center.ts';
 import { sectionRegistry } from '../shared/h3-sections.ts';
+import { sensitiveWriter } from '../shared/treatment.ts';
 import { suggestionModel } from '../shared/lora.ts';
 import { sensitiveFraming, storyboardDirections, storyboardPlan, storyboardPreview, storySegments } from '../shared/storyboard-plan.ts';
 import { ProjectStore } from '../server/projects/store.ts';
@@ -182,4 +183,37 @@ for (const legacy of [true, false]) test('automatic H3 uses one decision and the
   assert.match(requests[1], /Return/);
   assert.equal(requests.join('\n\n'), storyboardPreview(plan, true, sensitive));
   assert.equal(node.data.takeHistory?.at(-1)?.prompt, requests.join('\n\n'));
+});
+
+test('the bench and script node use the same messages and refuse stale template previews', async t => {
+  const { root, post, keys } = await fixture(t);
+  const store = new ProjectStore(root);
+  const { project, canvas } = await store.createProject({ name: 'Lake' });
+  const expected = [];
+  const received: unknown[] = [];
+  const unexpected = async (): Promise<never> => { throw Error('Unexpected media request'); };
+  const executor = new WorkflowExecutor(store, {
+    generateImage: unexpected, generateAudio: unexpected, generateVideo: unexpected, decideWriting: unexpected,
+    async generateText(input) {
+      received.push([input.model, input.systemPrompt, input.prompt]);
+      return { model: input.model!, text: JSON.stringify({ plotPreserved: true, shots: [{ scene: 'Dock', storyEvent: 'Boat', durationSec: 3 }] }) };
+    },
+  });
+  for (const treatment of ['normal', 'sensitive'] as const) {
+    const request = { treatment, writer: 'script', model: treatment === 'normal' ? suggestionModel : sensitiveWriter.model, story: 'Boat' };
+    const preview = await (await post('/preview', request)).json();
+    assert.deepEqual(preview.templates, sectionRegistry);
+    expected.push([request.model, preview.systemPrompt, preview.prompt]);
+    await store.addNode(project.id, canvas.id, { type: 'script', id: treatment,
+      data: { prompt: request.story, scriptTreatment: treatment, model: suggestionModel } });
+    await executor.runNode(project.id, canvas.id, treatment);
+  }
+  assert.deepEqual(received, expected);
+  const request = { treatment: 'normal', writer: 'script', model: suggestionModel, story: 'Boat' };
+  const { signature } = await (await post('/preview', request)).json();
+  const normal = { ...sectionRegistry, summary: 'Scene {{shotTitles}} ({{duration}} seconds)' };
+  assert.equal((await post('/h3', { revision: 0, templates: { normal, sensitive: sectionRegistry } })).status, 200);
+  assert.deepEqual(await (await post('/generate', { ...request, signature })).json(), { error: 'stale' });
+  assert.deepEqual((await (await post('/preview', request)).json()).templates, normal);
+  assert.equal(keys(), 0);
 });

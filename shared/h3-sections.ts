@@ -12,8 +12,8 @@ export type Templates = Record<SectionKey, string>;
 export type SectionNotes = Partial<Templates> & { templates?: Partial<Templates> };
 export type H3Treatment = 'normal' | 'sensitive';
 export type H3Profiles = Record<H3Treatment, SectionNotes>;
-export type H3Edit = { revision: number; templates: Record<H3Treatment, Templates> };
-export type H3Settings = { revision: number; profiles: H3Profiles };
+export type H3Edit = { revision: number; legacyRevision: number; templates: Record<H3Treatment, Templates> };
+export type H3Settings = { revision: number; legacyRevision?: number; profiles: H3Profiles };
 export type H3Preset = { id: string; name: string; treatment: H3Treatment; templates: Templates };
 export type H3Change = { revision: number; treatment: H3Treatment } & ({ name: string; templates: Templates } | { remove: string });
 export type H3Library = { revision: number; items: H3Preset[] };
@@ -26,18 +26,18 @@ export const validNote = (value: string) => !!value.trim() && value.length <= se
   !/[<>{}\p{Cc}\p{Cf}]|@\[|[\u2028\u2029]/u.test(value) && !header.test(value);
 
 const slot = /\{\{(?:([a-zA-Z]+)|references\|([^{}|\n]+))\}\}/g;
-const reserved = new RegExp('\\b(?:' + sectionKeys.join('|') + ')\\b(?:\\s*[:：]|\\s*$)', 'im');
+const reserved = new RegExp('(?:^|\\s)(?:' + sectionKeys.join('|') + ')(?:\\s*[:：]|\\s*$)', 'im');
 
 export function validTemplate(key: SectionKey, value: string) {
-  if (!value.trim() || value.length > templateLimit || reserved.test(value)) return false;
-  const required = sectionRegistry[key].match(slot) ?? [];
+  if (!value.trim() || value.length > templateLimit) return false;
   const actual: string[] = value.match(slot) ?? [];
+  const required = sectionRegistry[key].match(slot) ?? [];
+  const fallback = value.matchAll(slot).next().value?.[2];
   if (key === 'subject_definitions') {
-    const fallback = value.matchAll(slot).next().value?.[2];
-    if (actual.length !== 1 || !fallback?.trim() || reserved.test(value.replace(slot, () => fallback))) return false;
-    if (value.replace(slot, () => fallback).includes('@[')) return false;
+    if (actual.length !== 1 || !fallback?.trim()) return false;
   } else if (actual.length !== required.length || !required.every(token => actual.includes(token))) return false;
-  return !/[<>\p{Cc}\p{Cf}]|@\[|[\u2028\u2029]/u.test(value.replaceAll('\n', '')) && !/[{}]/.test(value.replace(slot, ''));
+  const literal = value.replace(slot, () => fallback ?? ' ').normalize('NFKC');
+  return !reserved.test(literal) && !/[<>{}\p{Cc}\p{Cf}]|@\s*\[|[\u2028\u2029]/u.test(literal.replaceAll('\n', ''));
 }
 
 export function templatesFor(profile: SectionNotes): Templates {

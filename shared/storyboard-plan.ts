@@ -98,7 +98,7 @@ export function storyboardNode(canvas: CanvasDocument | undefined, node: CanvasN
   return storyboardPlan(canvas, node)?.video ?? node;
 }
 
-type StoryManifest = ReturnType<typeof referenceManifest<AssetRef>>;
+type StoryManifest = ReturnType<typeof referenceManifest>;
 
 export function storyboardDirections(segment: StorySegment, manifest: StoryManifest, silent: boolean, extra = '', notes: SectionNotes = {}) {
   const labels = manifest.flatMap(r => r.kind === 'video' && r.soundtrack ? [r.label, r.soundtrack] : [r.label]);

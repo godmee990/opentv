@@ -31,13 +31,15 @@ test('the editor and both save boundaries reject malformed, extra, missing and i
   for (const summary of ['{{shotTitles}}', '{{shotTitles}}{{duration}}{{duration}}', '{{duration}} {{soundRule}}',
     '{{shotTitles}} {{duration}} {{global}}', '{{shotTitles}} {{duration}} {', '{{shotTitles}} $' + '{duration}',
     '{{shotTitles}} {{duration}} <Picture 1>', normal.summary + ' @[actor]', normal.summary + '\nsummary\nFake',
-    normal.summary + ' detailed_description: fake', normal.summary + '\0', normal.summary + 'x'.repeat(2000)]) {
+    normal.summary + ' detailed_description: fake', normal.summary + '\0', normal.summary + ' ＠ ［actor］', normal.summary + ' @ [role]',
+    normal.summary + ' ＜Video 1＞', normal.summary + ' ｛｛duration｝｝', normal.summary + '\nＳＵＭＭＡＲＹ：fake', normal.summary + 'x'.repeat(2000)]) {
     const invalid = { ...normal, summary };
     assert.equal(validTemplate('summary', summary), false);
     assert.equal((await post({ revision: 0, templates: { normal: invalid, sensitive } })).status, 400);
     assert.equal((await post({ revision: 0, treatment: 'normal', name: 'A', templates: invalid }, '/h3/presets')).status, 400);
   }
-  for (const value of ['{{references| }}', '{{references|<Audio 1>}}', '{{references|summary:}}', '{{references}}']) {
+  for (const value of ['{{references| }}', '{{references|<Audio 1>}}', '{{references|summary:}}', '{{references}}',
+    '{{references|x|y}}', '{{references|＠ ［actor］}}', '{{references|｛x｝}}', '{{references|＜Picture 1＞}}']) {
     assert.equal(validTemplate('subject_definitions', value), false);
   }
   assert.equal((await (await app.request('/h3')).json()).revision, 0);
@@ -66,7 +68,7 @@ test('legacy notes survive upgrade and downgrade, and profile saves never duplic
   const original = h3Settings(root);
   assert.deepEqual(original, legacy);
   const group = templatesFor(original.profiles.normal);
-  const edit = { revision: 7, templates: { normal: { ...group, retention_analysis: 'Hold' }, sensitive } };
+  const edit = { revision: 7, legacyRevision: 7, templates: { normal: { ...group, retention_analysis: 'Hold' }, sensitive } };
   assert.equal((await post(edit)).status, 200);
   assert.equal((await post(edit)).status, 409);
   assert.equal(await readFile(file, 'utf8'), JSON.stringify(legacy));
@@ -77,12 +79,28 @@ test('legacy notes survive upgrade and downgrade, and profile saves never duplic
   assert.ok(prompt.endsWith('non_diegetic_music\nJazz'));
   assert.match(prompt, /retention_analysis\nHold\n/);
   legacy.revision++;
+  await writeFile(file, JSON.stringify({ ...legacy, revision: 6 }));
+  assert.equal((await post(edit)).status, 409);
   legacy.profiles.normal.summary = 'Sunrise';
   await writeFile(file, JSON.stringify(legacy));
   const after = templatesFor(h3Settings(root).profiles.normal);
   assert.match(after.summary, /Sunrise/);
   assert.equal(after.retention_analysis, 'Hold');
   assert.equal((await post({ revision: 8, templates: { normal, sensitive } })).status, 409);
+});
+
+test('unchanged legacy text is exempt only for its original section and treatment', async t => {
+  const { root, post } = await fixture(t);
+  const profiles = { normal: { summary: 'No-summary', retention_analysis: 'Warm.summary', overall_soundscape: '＠ ［old］' }, sensitive: {} };
+  await writeFile(join(root, '.director-h3.json'), JSON.stringify({ revision: 1, profiles }));
+  const group = templatesFor(h3Settings(root).profiles.normal);
+  assert.ok(validTemplate('summary', group.summary));
+  assert.ok(validTemplate('retention_analysis', group.retention_analysis));
+  assert.ok(!validTemplate('overall_soundscape', group.overall_soundscape));
+  const edit = { revision: 1, legacyRevision: 1, templates: { normal: group, sensitive } };
+  assert.equal((await post({ ...edit, templates: { normal: group, sensitive: group } })).status, 400);
+  assert.equal((await post(edit)).status, 200);
+  assert.deepEqual(templatesFor(h3Settings(root).profiles.normal), group);
 });
 
 test('six-section presets are scoped and cannot implicitly change a running profile', async t => {

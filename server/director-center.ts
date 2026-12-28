@@ -91,9 +91,10 @@ const h3Schema = z.strictObject({ revision, profiles: z.strictObject({ normal: s
 const h3File = '.director-h3.json';
 
 const treatments = ['normal', 'sensitive'] as const;
-const templates = z.record(z.enum(sectionKeys), z.string()).refine(group =>
+const fields = z.record(z.enum(sectionKeys), z.string());
+const templates = fields.refine(group =>
   sectionKeys.every(key => validTemplate(key, group[key])));
-const templateEdit = z.strictObject({ revision, templates: z.strictObject({ normal: templates, sensitive: templates }) });
+const templateEdit = z.strictObject({ revision, legacyRevision: revision.default(0), templates: z.strictObject({ normal: fields, sensitive: fields }) });
 const templateFile = '.director-h3-templates.json';
 const overrides = z.partialRecord(z.enum(sectionKeys), z.string()).refine(group =>
   sectionKeys.every(key => group[key] === undefined || validTemplate(key, group[key])));
@@ -125,7 +126,7 @@ export function h3Settings(root: string): H3Settings {
     }
     if (Object.keys(changes).length) profile.templates = changes;
   }
-  return { revision: legacy.revision + saved.revision, profiles: legacy.profiles };
+  return { revision: legacy.revision + saved.revision, legacyRevision: legacy.revision, profiles: legacy.profiles };
 }
 
 export function directorRoutes(root: string, providers?: Pick<ProviderService, 'getAgentProviderApiKey'>) {
@@ -221,13 +222,15 @@ export function directorRoutes(root: string, providers?: Pick<ProviderService, '
     const edit = templateEdit.safeParse(c.get('body')).data;
     if (edit) {
       const legacy = legacySettings(root);
-      if (edit.revision !== h3Settings(root).revision) return c.json({ error: 'conflict' }, 409);
+      if (edit.legacyRevision !== legacy.revision || edit.revision !== h3Settings(root).revision) return c.json({ error: 'conflict' }, 409);
       const changes: Record<typeof treatments[number], Partial<Templates>> = { normal: {}, sensitive: {} };
       for (const route of treatments) {
         const original = templatesFor(legacy.profiles[route]);
         for (const key of sectionKeys) {
           const value = edit.templates[route][key];
-          if (value !== original[key]) changes[route][key] = value;
+          if (value === original[key]) continue;
+          if (!validTemplate(key, value)) return c.json({ error: 'invalid' }, 400);
+          changes[route][key] = value;
         }
       }
       persist(root, templateFile, { revision: edit.revision - legacy.revision + 1, base: legacy.profiles, overrides: changes });
@@ -236,7 +239,14 @@ export function directorRoutes(root: string, providers?: Pick<ProviderService, '
     const body = h3Schema.safeParse(c.get('body'));
     if (!body.success) return c.json({ error: 'invalid' }, 400);
     const { revision, profiles } = body.data;
-    if (revision !== legacySettings(root).revision || revision !== h3Settings(root).revision) return c.json({ error: 'conflict' }, 409);
+    const current = legacySettings(root);
+    if (revision !== current.revision || revision !== h3Settings(root).revision) return c.json({ error: 'conflict' }, 409);
+    for (const route of treatments) {
+      const group = templatesFor(profiles[route]);
+      if (sectionKeys.some(key => profiles[route][key] !== current.profiles[route][key] && !validTemplate(key, group[key]))) {
+        return c.json({ error: 'invalid' }, 400);
+      }
+    }
     const saved = { revision: revision + 1, profiles };
     persist(root, h3File, saved);
     return c.json(saved);
