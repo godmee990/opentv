@@ -140,7 +140,7 @@ export function LoraQuickTest({ file, example, insertTriggers, strength, refresh
       set({ phase: 'review', target, signature, host: refs.host, prompt: row.h3?.prompt ?? preview });
     } catch (error) {
       const body = error instanceof ApiError ? error.body : undefined;
-      const code = body && typeof body === 'object' && 'code' in body ? body.code : undefined;
+      const code = body && typeof body === 'object' && 'reason' in body ? body.reason : undefined;
       const message = code === 'h3_ref2va_config' ? t.ref2va.configure
         : typeof code === 'string' && code.startsWith('video_ref_') ? q.references : q.error;
       set({ phase: 'error', message, target: state.phase === 'error' ? state.target : undefined });

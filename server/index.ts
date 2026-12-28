@@ -85,7 +85,7 @@ import {
   inspectLocalAgent,
   saveCustomAgent,
 } from './agents/discovery.ts';
-import { confirmRun, reviewRun, comparisonReview } from './workflows/run-review.ts';
+import { confirmRun, reviewRun, reviewProvider, comparisonReview } from './workflows/run-review.ts';
 import type { RunConfirmation } from '../shared/run-review.ts';
 import { type ExpectedVideoSpecs, parseWorkflowScope } from '../shared/workflow-scope.ts';
 import { validFirstTurn, type CreateSessionInput, type UpdateAgentSessionPatch } from '../shared/agent-session-utils.ts';
@@ -1556,8 +1556,8 @@ export async function createServer(
 
   async function checkRun(c: Context, projectId: string, canvasId: string, scope: ReturnType<typeof parseWorkflowScope>, revision: unknown, compare?: unknown) {
     if (!revision || typeof revision !== 'string') throw new NodeValidationError('Check the canvas revision again.');
-    const { models, warnings } = await providers.listModelsWithWarnings({ refresh: true });
     const canvas = await store.getCanvas(projectId, canvasId);
+    const { models, warnings } = await providers.listModelsWithWarnings({ refresh: true, providerId: store.hosted ? undefined : reviewProvider(canvas, scope) });
     if (warnings.some(w => w.code === 'media_catalog_failed') && canvas.nodes.some(n =>
       ('all' in scope || scope.nodeIds.includes(n.id)) &&
       (n.data.model?.startsWith('opendesign:') || n.data.providerId === 'opendesign-account'))) {

@@ -135,6 +135,13 @@ export async function prepareTakeHistory(store: ProjectStore, projectId: string,
   };
 }
 
+export function reviewProvider(canvas: CanvasDocument, scope: WorkflowScope) {
+  if (!('nodeIds' in scope) || scope.nodeIds.length !== 1) return;
+  const node = canvas.nodes.find(n => n.id === scope.nodeIds[0]);
+  if (node?.type === 'video' && node.data.model === 'local/minimax-h3-ref2va' &&
+      node.data.providerId === 'local-minimax-h3' && node.data.loras?.some(slot => slot.enabled)) return node.data.providerId;
+}
+
 export async function reviewRun(store: ProjectStore, projectId: string, canvasId: string, scope: WorkflowScope,
   revision: string, models: readonly ModelDescriptor[], canAccessProject: ProjectAccess, providers: ProviderService,
   agent?: { preferH3?: boolean; requiredProviderIds: import('./execution-guard.ts').ExecutionOptions['requiredProviderIds'];

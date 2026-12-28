@@ -155,6 +155,18 @@ test('two-character Ref2VA LoRA review requires an explicit companion and preser
   } });
   const review = () => reviewRun(store, ...ids, { nodeIds: ['clip'] }, current.revision!, [descriptor], () => true, server.providers);
   await assert.rejects(review(), { code: 'h3_ref2va_config' });
+  const catalogs = t.mock.method(server.providers, 'listModelsWithWarnings');
+  const response = await server.app.request('/api/projects/' + project.id + '/canvases/' + canvas.id + '/run-review', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ nodeIds: ['clip'], expectedRevision: current.revision }),
+  });
+  assert.equal(response.status, 400);
+  const failure = await response.json();
+  assert.equal(failure.code, 'node_validation_error');
+  assert.equal(failure.reason, 'h3_ref2va_config');
+  assert.equal(catalogs.mock.calls[0].arguments[0]?.providerId, providerId);
+  await save('engine=freevideo;ref2va=companion');
+  await assert.rejects(review(), { code: 'h3_ref2va_config' });
   await save('engine=comfyui;ref2va=companion');
   const [row] = (await review()).rows;
   assert.equal(row.state, 'confirm');
