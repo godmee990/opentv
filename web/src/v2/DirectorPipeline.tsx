@@ -44,10 +44,10 @@ export function DirectorPipeline({ shot: s, patch, assets, pose, poses, loras, r
         {refs.map(a => <span key={a.id}>{a.kind === 'image' && <DirectorImage src={lab.file(a.id)} alt={a.label} />} {a.refTag}</span>)}
         {angle && <span><DirectorImage src={actions.image(angle)} thumb={actions.image(angle, true)} alt={d.pose} /> {poseTag}</span>}
       </div>
-      <label>{d.pose}
+      <label>{d.pick}
         <select name="poseId" value={s.poseId ?? ''} onChange={event =>
           patch({ poseId: event.target.value || null, poseImageId: null })}>
-          <option value="">{d.none}</option>
+          <option value="">{d.noPose}</option>
           {poses.map(p => <option key={p.poseId} value={p.poseId}>{p.nameZh} · {p.englishTitle}</option>)}
         </select>
       </label>

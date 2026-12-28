@@ -13,7 +13,7 @@ export const directorEn = {
   expand: 'Local Ref2VA expansion', generate: 'Generate six-section Ref2VA prompt', confirm: 'Review and render',
   render: 'Confirm and submit video to H3', none: 'No LoRA', missing: 'Write or generate a prompt before submitting.',
   start: 'Create a session to direct your first shot.', title: 'Session title', bound: 'Bound LoRAs',
-  saved: 'Changes saved', saving: 'Saving…', actor: 'Character references', pose: 'Pose angle',
+  saved: 'Changes saved', saving: 'Saving…', actor: 'Character references', pose: 'Pose angle', noPose: 'No action selected',
 };
 export const directorZh: typeof directorEn = {
   linked: '本动作关联 LoRA', others: '其他全部 LoRA', triggers: '本镜带入触发词',
@@ -29,5 +29,5 @@ export const directorZh: typeof directorEn = {
   expand: '本地 Ref2VA 扩写', generate: '生成本地 Ref2VA 六段提示词', confirm: '人工确认与提交 H3 出片',
   render: '确认提交 H3 生成视频', none: '不使用 LoRA', missing: '请先填写或生成六段提示词。',
   start: '新建会话，开始创作第一个镜头。', title: '会话标题', bound: '已绑定 LoRA',
-  saved: '已保存', saving: '保存中…', actor: '角色素材', pose: '动作角度图',
+  saved: '已保存', saving: '保存中…', actor: '角色素材', pose: '动作角度图', noPose: '未选择动作',
 };
