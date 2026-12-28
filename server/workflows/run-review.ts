@@ -8,7 +8,7 @@ import { bindExecutionProvider } from './execution-provider.ts';
 import { storyboardNode, storyboardPlan } from '../../shared/storyboard-plan.ts';
 import { usesRef2vaCompanion } from '../providers/local-ref2va.ts';
 import { workflowEditOrders } from '../../shared/video-order-inputs.ts';
-import { fluxVideo, type VideoUpscaleReview } from '../../shared/video-upscale.ts';
+import { fluxVideo, videoUpscaleProtocol, type VideoUpscaleReview } from '../../shared/video-upscale.ts';
 import { referencePlan, withReferenceDependencies } from '../../shared/canvas-inputs.ts';
 import { referenceProtocol, unsupportedReferenceOptions, type ReferenceReview } from '../../shared/video-references.ts';
 import type { ProviderService } from '../providers/store.ts';
@@ -214,6 +214,10 @@ export async function reviewRun(store: ProjectStore, projectId: string, canvasId
     const h3 = model?.id === 'local/minimax-h3-ref2va'
       ? (await providers.listProviders()).find(p => p.id === model.providerId && usesRef2vaCompanion(p, model.id))
       : undefined;
+    if (node.type === 'video' && node.data.model === 'local/minimax-h3-ref2va' && rows[i].state !== 'reuse' &&
+        node.data.loras?.some(slot => slot.enabled) && (!h3?.enabled || node.data.providerId !== h3.id)) {
+      throw new NodeValidationError(validationMessage('h3_ref2va_config', 'en-US'), 'h3_ref2va_config');
+    }
     const reference = model && (h3 || referenceProtocol(model.compatible?.protocol));
     if (reference && resolveCanvasVideoMode(canvas, node) !== 'reference-to-video') {
       throw new NodeValidationError(validationMessage('video_ref_role', 'en-US'), 'video_ref_role');
@@ -254,7 +258,7 @@ export async function reviewRun(store: ProjectStore, projectId: string, canvasId
         const { createWorkflowProviderAdapter } = await import('../providers/store.ts');
         rows[i].h3 = await new WorkflowExecutor(store, createWorkflowProviderAdapter(providers)).previewH3(project, local, node, planned, canAccessProject);
       }
-    } else if (rows[i].state === 'confirm' && node.type === 'video') {
+    } else if (rows[i].state === 'confirm' && node.type === 'video' && videoUpscaleProtocol(node.data.model)) {
       const local = await localizeTemplateInputs(store, project, canvas, node, planned, canAccessProject);
       const refs = collectConsumedNodeMediaRefs(local, node, { entities: project.entities, plannedUpstreamNodeIds: planned });
       // The consumed list may contain just the first video even with multiple connected inputs.
@@ -268,7 +272,7 @@ export async function reviewRun(store: ProjectStore, projectId: string, canvasId
       const source = refs.length ? await resolveInputAsset(store, refs[0].sourceProjectId || projectId,
         refs[0].relativePath, canAccessProject) : node.data.videoUpscaleUrl;
       rows[i].videoUpscale = await providers.reviewVideoUpscale(node.data, model, source);
-    } else if (rows[i].state === 'confirm') {
+    } else if (rows[i].state === 'confirm' && node.type === 'image') {
       const { model, providerId, outscale, batchCount, mode, resolution } = node.data;
       const local = await localizeTemplateInputs(store, project, canvas, node, planned, canAccessProject);
       const refs = collectConsumedNodeMediaRefs(local, node, { entities: project.entities, plannedUpstreamNodeIds: planned });
@@ -278,6 +282,8 @@ export async function reviewRun(store: ProjectStore, projectId: string, canvasId
       }
       const file = await resolveInputAsset(store, refs[0].sourceProjectId || projectId, refs[0].relativePath, canAccessProject);
       rows[i].upscale = await providers.reviewRunway([projectId, canvasId, node.id], file, model, providerId, outscale);
+    } else if (rows[i].state === 'confirm') {
+      throw new NodeValidationError(validationMessage('video_ref_unsupported', 'en-US'), 'video_ref_unsupported');
     }
     const input = verified.get(node.id) ?? fingerprint(await captureRunInputs(store, project, canvas, node, canAccessProject,
       planned, model));

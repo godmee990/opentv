@@ -23,6 +23,10 @@
     "zh-CN": "请检查参考素材的类型、大小和时长。每类音视频总长最多 15 秒，Runway 本地文件编码后每个最多 5 MB。",
     "en-US": "Check reference types, sizes and durations. Video and audio each allow 15 seconds total. Each local Runway file must fit in 5 MB after encoding."
   },
+  "h3_ref2va_config": {
+    "zh": "请在本地 H3 设置中检查 ComfyUI 地址和 ref2va=companion，再到 LoRA 检查连接。",
+    "en": "Check the ComfyUI URL and ref2va=companion in local H3 settings, then check the LoRA connection."
+  },
   "video_ref_role": {
     "zh-CN": "请切回全能参考，或先移除不符合当前模式的参考素材。",
     "en-US": "Return to Reference mode or remove references that do not match this mode."

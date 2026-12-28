@@ -65,7 +65,7 @@ export type NodeValidationReasonCode =
   | 'video_flf_missing_last_frame'
   | 'FFMPEG_UNAVAILABLE' | 'UNSAFE_URL' | 'DOWNLOAD_FAILED'
   | 'video_ref_missing_image'
-  | 'video_ref_unsupported' | 'video_ref_https' | 'video_ref_local' | 'video_ref_invalid' | 'video_ref_role'
+  | 'video_ref_unsupported' | 'video_ref_https' | 'video_ref_local' | 'video_ref_invalid' | 'video_ref_role' | 'h3_ref2va_config'
   | 'video_extend_missing_video'
   | 'video_upscale_missing_video' | 'video_upscale_url' | 'video_upscale_single' | 'video_upscale_unsupported'
   | 'video_v2v_missing_video'
@@ -90,7 +90,6 @@ export interface NodeValidationIssue {
   nodeType: NodeType;
   mode?: string;
 }
-
 export class NodeValidationError extends Error {
   readonly statusCode = 400;
   readonly code?: NodeValidationReasonCode;
@@ -182,6 +181,7 @@ const VALIDATION_MESSAGES: Record<
   },
   video_ref_unsupported: { zh: videoErrorCopy.video_ref_unsupported['zh-CN'], en: videoErrorCopy.video_ref_unsupported['en-US'] },
   video_ref_invalid: { zh: videoErrorCopy.video_ref_invalid['zh-CN'], en: videoErrorCopy.video_ref_invalid['en-US'] },
+  h3_ref2va_config: videoErrorCopy.h3_ref2va_config,
   video_ref_role: { zh: videoErrorCopy.video_ref_role['zh-CN'], en: videoErrorCopy.video_ref_role['en-US'] },
   video_ref_missing_image: {
     zh: '全能参考视频模式需要连接上游图片节点或上传参考图。',
