@@ -1,0 +1,51 @@
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import type { CallSummary, LlmCallRecord } from '../../shared/v2/types.ts';
+
+export function auditStore(dir: string) {
+  function run<T>(work: (db: DatabaseSync) => T): T {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const db = new DatabaseSync(join(dir, 'llm-audit.sqlite'));
+    try {
+      db.exec(`PRAGMA busy_timeout = 5000;
+        CREATE TABLE IF NOT EXISTS calls (traceId TEXT PRIMARY KEY, record TEXT NOT NULL)`);
+      return work(db);
+    } finally {
+      db.close();
+    }
+  }
+
+  function append(record: LlmCallRecord) {
+    run(db => db.prepare('INSERT INTO calls VALUES (?, ?)').run(record.traceId, JSON.stringify(record)));
+  }
+
+  function get(traceId: string): LlmCallRecord | null {
+    const row = run(db => db.prepare('SELECT record FROM calls WHERE traceId = ?').get(traceId));
+    return row ? JSON.parse(String(row.record)) : null;
+  }
+
+  function list(query: Record<string, string>) {
+    const where: string[] = [];
+    const args: string[] = [];
+    for (const field of ['entryPoint', 'promptSlotId', 'model', 'status']) {
+      if (query[field]) {
+        where.push(`json_extract(record, '$.${field}') = ?`);
+        args.push(query[field]);
+      }
+    }
+    if (query.q) {
+      where.push("instr(lower(json_extract(record, '$.messages', '$.rawResponse', '$.upstreamError')), lower(?)) > 0");
+      args.push(query.q);
+    }
+    const limit = Math.min(100, Math.max(1, Math.trunc(Number(query.limit)) || 30));
+    const offset = Math.max(0, Math.trunc(Number(query.offset)) || 0);
+    const columns = ['timestamp', 'entryPoint', 'promptSlotId', 'model', 'status', 'httpStatus', 'latencyMs']
+      .map(field => `json_extract(record, '$.${field}') AS ${field}`);
+    const rows = run(db => db.prepare(`SELECT traceId, ${columns.join(', ')} FROM calls
+      ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY rowid DESC LIMIT ? OFFSET ?`)
+      .all(...args, limit + 1, offset));
+    return { items: rows.slice(0, limit) as CallSummary[], hasMore: rows.length > limit };
+  }
+  return { append, get, list };
+}
