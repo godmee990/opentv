@@ -84,6 +84,8 @@ export const en = {
     locked: 'Locked',
     width: 'Width',
     height: 'Height',
+    qualityPreset: 'Output Quality',
+    qualities: { fast: 'Fast Test', standard: 'Standard Preview', portrait_fast: 'Portrait Fast', hd: 'HD Final' },
     durationSec: 'Duration (s)',
     steps: 'Steps',
     seed: 'Seed',

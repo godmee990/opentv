@@ -25,7 +25,7 @@ export const labEn = {
   reuseDraft: 'Use draft', missing: 'Some references were deleted. Check the mapping before rendering.',
   queued: 'Queued', running: 'Running', succeeded: 'Completed', failed: 'Failed', empty: 'No shots yet',
   hint: 'Expansion sends selected media to OpenRouter. H3 uses the edited text directly.',
-  limits: 'Use multiples of 32 from 256 to 2048, and a duration of 1 to 15 seconds.',
+  limits: 'Choose a duration of 1 to 15 seconds.',
 };
 export const labZh: typeof labEn = {
   installStatus: '安装状态', badges: { installed: '已安装', not_installed: '未安装', downloading: '下载中', failed: '失败' },
@@ -54,5 +54,5 @@ export const labZh: typeof labEn = {
   reuseDraft: '复用草稿', missing: '部分参考素材已删除，请核对映射后再提交。',
   queued: '排队中', running: '生成中', succeeded: '已完成', failed: '失败', empty: '暂无试片',
   hint: '扩写会将所选素材发送至 OpenRouter。H3 直接使用编辑后的文本。',
-  limits: '宽高须为 256 至 2048 之间的 32 的倍数，时长为 1 至 15 秒。',
+  limits: '时长为 1 至 15 秒。',
 };

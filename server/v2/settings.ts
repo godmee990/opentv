@@ -1,3 +1,4 @@
+import { outputSize, qualityKeys } from '../../shared/v2/quality.ts';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -12,7 +13,7 @@ const defaults: V2Settings = {
   localH3: {
     bridgeUrl: 'http://127.0.0.1:8199', comfyUrl: 'https://k3zz17fthmdff4-8188.proxy.runpod.net',
     podId: 'k3zz17fthmdff4', networkVolumeId: 'q3gzmbb472', promptProvider: 'none',
-    defaults: { width: 1280, height: 720, durationSec: 5, steps: 30, seed: -1, loraStrength: 1 },
+    defaults: { ...outputSize(), durationSec: 15, steps: 30, seed: -1, loraStrength: 1 },
   },
 };
 
@@ -36,7 +37,7 @@ const schema = z.object({
     bridgeUrl: endpoint, comfyUrl: endpoint, podId: z.string().regex(/^[a-z0-9]+$/i), networkVolumeId: z.string().regex(/^[a-z0-9-]+$/i),
     promptProvider: z.literal('none'),
     defaults: z.object({
-      width: positive, height: positive, durationSec: z.number().positive(), steps: positive,
+      qualityPreset: z.enum(qualityKeys).default('fast'), width: positive, height: positive, durationSec: z.int().min(1).max(15), steps: positive,
       seed: z.int(), loraStrength: z.number(),
     }),
   }),
@@ -61,9 +62,15 @@ function saveJson(file: string, value: unknown) {
 }
 
 export function settingsStore(dir: string) {
+  function parse(value: unknown) {
+    const settings = schema.parse(value);
+    const output = settings.localH3.defaults;
+    Object.assign(output, outputSize(output.qualityPreset));
+    return settings;
+  }
   const file = join(dir, 'settings.json');
   function read(): V2Settings {
-    return existsSync(file) ? schema.parse(JSON.parse(readFileSync(file, 'utf8'))) : structuredClone(defaults);
+    return existsSync(file) ? parse(JSON.parse(readFileSync(file, 'utf8'))) : structuredClone(defaults);
   }
   function update(input: unknown) {
     const patch = patchSchema.parse(input);
@@ -84,7 +91,7 @@ export function settingsStore(dir: string) {
     else if (urlPod && target?.podId && target.podId !== old.localH3.podId) {
       localH3.comfyUrl = 'https://' + target.podId + '-8188.proxy.runpod.net';
     } else if (urlPod) localH3.podId = urlPod;
-    const next = schema.parse({ openrouter, localH3 });
+    const next = parse({ openrouter, localH3 });
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     if (target && (target.podId || target.comfyUrl || target.networkVolumeId)) {
       const binding = join(dir, 'lora-runpod.json');

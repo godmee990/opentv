@@ -1,3 +1,4 @@
+import { OutputQuality } from './OutputQuality';
 import { ActionKB } from './ActionKB';
 import type { Lora } from '@shared/v2/lab';
 import { DirectorCenter } from './DirectorCenter';
@@ -121,7 +122,9 @@ export function StudioSettings() {
               }} /></label>)}
           </div>
           <div className="v2-fields v2-numbers">
-            {(['width', 'height', 'durationSec', 'steps', 'seed', 'loraStrength'] as const).map(name =>
+            <OutputQuality value={h3.defaults} patch={data => setSettings({ ...settings,
+              localH3: { ...h3, defaults: { ...h3.defaults, ...data } } })} />
+            {(['steps', 'seed', 'loraStrength'] as const).map(name =>
               <label key={name}>{t[name]}<input type="number" step="any" value={h3.defaults[name]}
                 onChange={e => setSettings({ ...settings, localH3: { ...h3,
                   defaults: { ...h3.defaults, [name]: e.target.valueAsNumber } } })} /></label>)}

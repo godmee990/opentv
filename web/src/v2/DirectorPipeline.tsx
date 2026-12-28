@@ -1,3 +1,4 @@
+import { OutputQuality } from './OutputQuality';
 import { useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import type { ActionPose } from '@shared/v2/actions';
@@ -118,9 +119,7 @@ export function DirectorPipeline({ shot: s, patch, assets, pose, loras, openTrac
       <div className="v2-fields v2-numbers">
         <label>{t.seed}<input type="number" min="0" placeholder={l.random} value={s.seed ?? ''}
           onChange={e => patch({ seed: e.target.value ? Number(e.target.value) : null })} /></label>
-        {(['width', 'height', 'durationSec'] as const).map(key => <label key={key}>{t[key]}
-          <input type="number" value={s[key]} step={key === 'durationSec' ? 1 : 32}
-            onChange={e => patch({ [key]: Number(e.target.value) })} /></label>)}
+        <OutputQuality value={s} patch={patch} />
       </div>
       <label><input type="checkbox" checked={s.seed !== null} onChange={e =>
         patch({ seed: e.target.checked ? run?.seed ?? Math.floor(Math.random() * 2147483647) : null })} /> {l.lock}</label>

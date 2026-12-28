@@ -1,3 +1,4 @@
+import type { QualityPreset } from './quality.ts';
 export interface SshBinding {
   sshHost: string; sshPort: number; sshUser: string; sshKeyPath: string; remoteLorasDir: string;
   podId: string; networkVolumeId: string;
@@ -19,6 +20,7 @@ export interface V2Settings {
     networkVolumeId: string;
     promptProvider: 'none';
     defaults: {
+      qualityPreset: QualityPreset;
       width: number;
       height: number;
       durationSec: number;

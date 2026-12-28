@@ -107,7 +107,7 @@ test('LoRA Lab retains references and edits, audits multimodal expansion and reu
   completion = () => Response.json({ choices: [{ message: { content: ' ' } }] });
   assert.equal((await expand()).status, 'error');
   const count = calls.length;
-  const input = { ...shot, finalPrompt: 'edited', seed: 12, loraStrength: 0.8, width: 1280, height: 736,
+  const input = { ...shot, finalPrompt: 'edited', seed: 12, loraStrength: 0.8, qualityPreset: 'hd', width: 999, height: 999,
     durationSec: 5, llmTraceId: result.traceId, prompt_provider: 'other' };
   const run = await request('/lora-test/render', 'POST', input);
   assert.equal(run.status, 'running', run.error);
@@ -178,7 +178,7 @@ test('digest review requires the installed file identity before manual H3 submis
   form.set('file', new File(['fixture'], 'asset.png'));
   const asset = await post('/assets', form);
   const input = { loraId: item.id, assetIds: [asset.id], finalPrompt: 'Manual shot', seed: 0,
-    loraStrength: 1, width: 512, height: 512, durationSec: 4 };
+    loraStrength: 1 };
   assert.equal((await post('/lora-test/render', input)).status, 'failed');
   assert.equal(submissions.length, 0);
   writeFileSync(join(dir, 'lora-runpod.json'), JSON.stringify({ projectsRoot: dir, pod: 'stale', volume: 'vol' }));
@@ -196,6 +196,8 @@ test('digest review requires the installed file identity before manual H3 submis
   const run = await post('/lora-test/render', input);
   assert.equal(run.status, 'running', run.error);
   assert.equal(run.llmTraceId, null);
+  assert.equal(run.qualityPreset, 'fast');
+  assert.deepEqual(JSON.parse(String(submissions[0].get('settings'))), { width: 640, height: 352, duration: 15, seed: 0 });
   assert.deepEqual(JSON.parse(String(submissions[0].get('loras'))),
     [{ id: 'reviewed', name: item.fileName, strength: 1, sha256, revision: 3 }]);
   const catalog = new DatabaseSync(join(dir, '.lora.sqlite'));

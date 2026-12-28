@@ -1,3 +1,4 @@
+import { settingsStore } from './settings.ts';
 import { randomUUID } from 'node:crypto';
 import type { SQLOutputValue } from 'node:sqlite';
 import { directorSlot, type DirectorMessage, type DirectorSession, type DirectorShot } from '../../shared/v2/director-studio.ts';
@@ -28,14 +29,14 @@ export function directorStore(dir: string) {
       shot_index INTEGER DEFAULT 1, pose_id TEXT, pose_image_id TEXT, selected_asset_ids_json TEXT DEFAULT '[]',
       lora_id TEXT, lora_strength REAL DEFAULT 0.8, include_trigger_words INTEGER DEFAULT 1 CHECK(include_trigger_words IN (0,1)),
       shot_script TEXT DEFAULT '', job_type TEXT DEFAULT 'standard', ref2va_prompt TEXT DEFAULT '', expand_trace_id TEXT,
-      seed INTEGER, width INTEGER DEFAULT 832, height INTEGER DEFAULT 480, duration_sec INTEGER DEFAULT 5,
+      seed INTEGER, width INTEGER DEFAULT 640, height INTEGER DEFAULT 352, duration_sec INTEGER DEFAULT 15,
       run_id TEXT, status TEXT DEFAULT 'draft', created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
       UNIQUE(session_id, shot_index));`));
 
   run(db => transaction(db, () => {
     const columns = new Set(db.prepare('PRAGMA table_info(v2_director_shots)').all().map(row => row.name));
     for (const [name, type] of Object.entries({
-      custom_trigger_words: 'TEXT', ref2va_prompt_zh: "TEXT DEFAULT ''",
+      quality_preset: "TEXT DEFAULT 'fast'", custom_trigger_words: 'TEXT', ref2va_prompt_zh: "TEXT DEFAULT ''",
       ref2va_zh_dirty: 'INTEGER DEFAULT 0', translate_trace_id: 'TEXT',
     })) {
       if (!columns.has(name)) db.exec('ALTER TABLE v2_director_shots ADD COLUMN ' + name + ' ' + type);
@@ -61,13 +62,15 @@ export function directorStore(dir: string) {
       .all(id).map(row => decode<DirectorMessage>(row)));
   }
   function create(input: Pick<DirectorSession, 'title' | 'model' | 'params'>, assets: string[]) {
+    const { qualityPreset, width, height, durationSec } = settingsStore(dir).read().localH3.defaults;
     const id = randomUUID();
     const now = new Date().toISOString();
     run(db => transaction(db, () => {
       db.prepare(`INSERT INTO v2_director_sessions(session_id,title,model,params_json,created_at,updated_at)
         VALUES (?,?,?,?,?,?)`).run(id, input.title, input.model, JSON.stringify(input.params), now, now);
-      db.prepare(`INSERT INTO v2_director_shots(shot_id,session_id,selected_asset_ids_json,include_trigger_words,created_at,updated_at)
-        VALUES (?,?,?,1,?,?)`).run(randomUUID(), id, JSON.stringify(assets), now, now);
+      db.prepare(`INSERT INTO v2_director_shots(shot_id,session_id,selected_asset_ids_json,include_trigger_words,
+        quality_preset,width,height,duration_sec,created_at,updated_at) VALUES (?,?,?,1,?,?,?,?,?,?)`)
+        .run(randomUUID(), id, JSON.stringify(assets), qualityPreset, width, height, durationSec, now, now);
     }));
     return id;
   }
@@ -85,11 +88,11 @@ export function directorStore(dir: string) {
       db.prepare(`UPDATE v2_director_shots SET pose_id=?,pose_image_id=?,selected_asset_ids_json=?,lora_id=?,
         lora_strength=?,include_trigger_words=?,shot_script=?,job_type=?,ref2va_prompt=?,expand_trace_id=?,
         custom_trigger_words=?,ref2va_prompt_zh=?,ref2va_zh_dirty=?,translate_trace_id=?,
-        seed=?,width=?,height=?,duration_sec=?,run_id=?,status=?,updated_at=? WHERE shot_id=?`)
+        seed=?,quality_preset=?,width=?,height=?,duration_sec=?,run_id=?,status=?,updated_at=? WHERE shot_id=?`)
         .run(s.poseId, s.poseImageId, JSON.stringify(s.selectedAssetIds), s.loraId, s.loraStrength,
           Number(s.includeTriggerWords), s.shotScript, s.jobType, s.ref2vaPrompt, s.expandTraceId,
           s.customTriggerWords, s.ref2vaPromptZh, Number(s.ref2vaZhDirty), s.translateTraceId, s.seed,
-          s.width, s.height, s.durationSec, s.runId, s.status, now, s.shotId);
+          s.qualityPreset, s.width, s.height, s.durationSec, s.runId, s.status, now, s.shotId);
       db.prepare('UPDATE v2_director_sessions SET updated_at=? WHERE session_id=?').run(now, s.sessionId);
     }));
     return shot(s.shotId);

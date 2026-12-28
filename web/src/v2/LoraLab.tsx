@@ -1,3 +1,5 @@
+import { OutputQuality } from './OutputQuality';
+import { outputSize } from '@shared/v2/quality';
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import { buildRef2vaManifest, expansionModel, roles, type Expansion, type Lora, type LoraRun,
@@ -14,7 +16,6 @@ import labCss from './lab.css?inline';
 
 const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 const sampleDraft = (item: Lora) => item.recommendedParams?.samplePrompt?.trim() || item.examples?.[0]?.prompt?.trim() || '';
-const dimension = (value: number) => Math.max(256, Math.min(2048, Math.round(value / 32) * 32));
 
 export function LoraLab({ settings, openTrace, configure, reference }: {
   reference?: { assetId: string; lora?: Lora };
@@ -36,7 +37,7 @@ export function LoraLab({ settings, openTrace, configure, reference }: {
   const defaults = settings.localH3.defaults;
   const [shot, setShot] = useState<Render>(() => ({
     loraId: '', assetIds: [], jobType: 'standard', contentMode: 'normal', userDraft: '', finalPrompt: '',
-    llmTraceId: null, reusedPromptFromRunId: null, width: dimension(defaults.width), height: dimension(defaults.height),
+    llmTraceId: null, reusedPromptFromRunId: null, ...outputSize(defaults.qualityPreset),
     steps: defaults.steps, durationSec: defaults.durationSec, seed: defaults.seed < 0 ? randomSeed() : defaults.seed, loraStrength: defaults.loraStrength,
   }));
   const fail = useCallback((err: Error) => setError(err.message), []);
@@ -114,8 +115,8 @@ export function LoraLab({ settings, openTrace, configure, reference }: {
     setResult(undefined);
     const ids = run.assetIds.filter(id => assets.some(asset => asset.id === id));
     setError(ids.length === run.assetIds.length ? '' : copy.missing);
-    const { userDraft, finalPrompt, width, height, durationSec, seed, loraStrength, contentMode, jobType, llmTraceId } = run;
-    setShot({ steps: run.steps, cfg: run.cfg, userDraft, finalPrompt, width, height, durationSec, seed, loraStrength, contentMode, jobType, llmTraceId,
+    const { userDraft, finalPrompt, qualityPreset, durationSec, seed, loraStrength, contentMode, jobType, llmTraceId } = run;
+    setShot({ steps: run.steps, cfg: run.cfg, userDraft, finalPrompt, ...outputSize(qualityPreset), durationSec, seed, loraStrength, contentMode, jobType, llmTraceId,
       assetIds: ids, loraId: run.loraId, reusedPromptFromRunId: run.runId });
     setLocked(true);
     final.current?.focus();
@@ -232,12 +233,12 @@ export function LoraLab({ settings, openTrace, configure, reference }: {
           <textarea ref={final} aria-label={copy.final} name="finalPrompt" rows={10} value={shot.finalPrompt}
             onChange={e => patch({ finalPrompt: e.target.value, reusedPromptFromRunId: null })} />
           <div className="v2-fields v2-numbers">
-            {(['loraStrength', 'seed', 'width', 'height', 'durationSec'] as const).map(key => {
-              const size = key === 'width' || key === 'height';
+            <OutputQuality value={shot} patch={patch} />
+            {(['loraStrength', 'seed'] as const).map(key => {
               return <label key={key}>{t[key]}<input type="number" name={key} required
-                min={size ? 256 : key === 'loraStrength' ? -2 : key === 'seed' ? 0 : 1}
-                max={size ? 2048 : key === 'loraStrength' ? 2 : key === 'seed' ? Number.MAX_SAFE_INTEGER : 15}
-                step={size ? 32 : key === 'loraStrength' ? 'any' : 1} value={Number.isNaN(shot[key]) ? '' : shot[key]}
+                min={key === 'loraStrength' ? -2 : 0}
+                max={key === 'loraStrength' ? 2 : Number.MAX_SAFE_INTEGER}
+                step={key === 'loraStrength' ? 'any' : 1} value={Number.isNaN(shot[key]) ? '' : shot[key]}
                 onChange={e => patch({ [key]: e.target.valueAsNumber })} /></label>;
             })}
           </div>

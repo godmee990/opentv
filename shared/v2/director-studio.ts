@@ -1,3 +1,4 @@
+import type { QualityPreset } from './quality.ts';
 import type { ActionPose } from './actions.ts';
 import type { Lora, LoraRun, Transfer } from './lab.ts';
 
@@ -20,7 +21,7 @@ export interface DirectorShot {
   selectedAssetIds: string[]; loraId: string | null; loraStrength: number; includeTriggerWords: boolean;
   customTriggerWords: string | null; ref2vaPromptZh: string; ref2vaZhDirty: boolean; translateTraceId: string | null;
   shotScript: string; jobType: 'standard' | 'replacement'; ref2vaPrompt: string; expandTraceId: string | null;
-  seed: number | null; width: number; height: number; durationSec: number; runId: string | null;
+  seed: number | null; qualityPreset: QualityPreset; width: number; height: number; durationSec: number; runId: string | null;
   status: 'draft' | 'script_ready' | 'ref2va_ready' | 'rendering' | 'done';
   createdAt: string; updatedAt: string;
 }

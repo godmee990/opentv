@@ -18,18 +18,16 @@ export function LabCard({ item, shot, patch, update, saveTriggers, fail, openTra
   const examples = item.examples ?? [];
   const example = examples[index];
   const params = item.recommendedParams ?? { strength: item.defaultStrength };
-  const fields = ['strength', 'width', 'height', 'durationSec', 'steps', 'cfg'] as const;
+  const fields = ['strength', 'durationSec', 'steps', 'cfg'] as const;
   const label = (key: typeof fields[number]) => key === 'strength' ? t.loraStrength : key === 'cfg' ? 'CFG' : t[key];
   function readParams(form: HTMLFormElement) {
     const data = new FormData(form);
-    const values: Parameters = { samplePrompt: String(data.get('samplePrompt')) };
+    const values: Parameters = { ...params, samplePrompt: String(data.get('samplePrompt')) };
     for (const key of fields) if (data.get(key + 'Param')) values[key] = Number(data.get(key + 'Param'));
     return values;
   }
   function apply(values: Parameters, seed?: number) {
-    const dimensions = (n: number) => Math.min(2048, Math.max(256, Math.round(n / 32) * 32));
     patch({ userDraft: values.samplePrompt || shot.userDraft || item.displayName, loraStrength: values.strength ?? shot.loraStrength,
-      width: dimensions(values.width ?? shot.width), height: dimensions(values.height ?? shot.height),
       durationSec: values.durationSec ?? shot.durationSec, steps: values.steps ?? shot.steps, cfg: values.cfg ?? shot.cfg,
       seed: seed ?? shot.seed });
   }

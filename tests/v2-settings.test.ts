@@ -10,6 +10,13 @@ test('v2 settings mask and preserve credentials while enforcing H3 and endpoint 
   t.after(() => rmSync(dir, { recursive: true }));
   const store = settingsStore(dir);
   assert.equal(store.read().openrouter.sensitiveModel, '');
+  const output = store.read().localH3.defaults;
+  assert.deepEqual([output.qualityPreset, output.width, output.height, output.durationSec], ['fast', 640, 352, 15]);
+  const { defaults } = store.update({ localH3: { defaults: { qualityPreset: 'hd', width: 17, durationSec: 1 } } }).localH3;
+  assert.deepEqual([defaults.qualityPreset, defaults.width, defaults.height, defaults.durationSec], ['hd', 1280, 736, 1]);
+  for (const invalid of [{ durationSec: 16 }, { durationSec: 0 }, { qualityPreset: 'custom' }]) {
+    assert.throws(() => store.update({ localH3: { defaults: invalid } }));
+  }
   const saved = store.update({ openrouter: { apiKey: 'synthetic-1234' } });
   assert.equal(saved.openrouter.hasApiKey, true);
   assert.equal(saved.openrouter.last4, '1234');

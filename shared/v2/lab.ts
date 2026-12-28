@@ -1,3 +1,4 @@
+import type { QualityPreset } from './quality.ts';
 import type { LlmCallRecord, PublicSettings } from './types.ts';
 
 export const roles = ['male', 'female', 'other'] as const;
@@ -59,6 +60,7 @@ export type Expansion = ReturnType<typeof expansionModel> & Pick<LlmCallRecord,
   assetManifest: ReturnType<typeof buildRef2vaManifest>;
 };
 export type Render = Shot & {
+  qualityPreset: QualityPreset;
   steps?: number; cfg?: number;
   finalPrompt: string; loraStrength: number; seed: number; width: number; height: number; durationSec: number;
   llmTraceId: string | null; reusedPromptFromRunId: string | null;

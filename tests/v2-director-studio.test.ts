@@ -85,6 +85,7 @@ test('rated director keeps reference order and reuses the confirmed shot without
   const path = root + '/' + session.sessionId;
   const target = '/director-studio/shots/' + shot.shotId;
   assert.equal(shot.includeTriggerWords, true);
+  assert.deepEqual([shot.qualityPreset, shot.width, shot.height, shot.durationSec], ['fast', 640, 352, 15]);
   assert.equal(shot.selectedAssetIds.length, 2);
   const slot = '/prompts/' + directorSlot;
   const custom = await request(slot, 'PUT', { customText: 'custom direction' });
@@ -153,7 +154,11 @@ test('rated director keeps reference order and reuses the confirmed shot without
   lab.loras.save(lora.id, { ...lora, installStatus: 'installed' });
   const count = calls.length;
   for (let i = 0; i < 2; i++) {
-    const { run } = await request(target + '/render', 'POST', { confirmed: true });
+    const qualityPreset = i ? 'portrait_fast' : 'standard';
+    const { run, shot: saved } = await request(target + '/render', 'POST', { confirmed: true, qualityPreset, durationSec: 9 });
+    assert.equal(saved.qualityPreset, qualityPreset);
+    assert.equal(run.qualityPreset, qualityPreset);
+    assert.deepEqual(JSON.parse(String(forms[i].get('settings'))), { width: i ? 352 : 832, height: i ? 640 : 480, duration: 9, seed: 42 });
     assert.equal(run.seed, 42);
     assert.equal(forms[i].get('prompt_provider'), 'none');
     assert.equal(forms[i].get('prompt'), translation);

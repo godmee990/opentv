@@ -1,3 +1,4 @@
+import { outputSize, qualityKeys } from '../../shared/v2/quality.ts';
 import { randomInt } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,13 +19,12 @@ const sessionInput = z.object({
   params: z.object({ temperature: z.number().min(0).max(2), maxTokens: z.int().positive(),
     topP: z.number().min(0).max(1) }).partial(),
 }).partial();
-const size = z.int().min(256).max(2048).multipleOf(32);
 const shotInput = z.object({
   poseId: id.nullable(), poseImageId: id.nullable(), selectedAssetIds: z.array(id).max(12),
   loraId: id.nullable(), loraStrength: strength, includeTriggerWords: z.boolean(), shotScript: z.string(),
   customTriggerWords: z.string().nullable(), ref2vaPromptZh: z.string(),
   jobType: z.enum(['standard', 'replacement']), ref2vaPrompt: z.string(),
-  seed: z.int().nonnegative().nullable(), width: size, height: size, durationSec: z.int().min(1).max(15),
+  seed: z.int().nonnegative().nullable(), qualityPreset: z.enum(qualityKeys), durationSec: z.int().min(1).max(15),
 }).partial();
 const chat = z.object({ message: z.string().trim().min(1), pinnedPoseId: id.optional(),
   pinnedImageId: id.optional(), shotId: id.optional() });
@@ -132,7 +132,7 @@ export function directorRoutes(dir: string, send: typeof fetch, engine: Engine) 
   api.put('/shots/:id', async c => {
     const patch = shotInput.parse(await c.req.json());
     const old = editable(c.req.param('id'));
-    const s = { ...old, ...patch };
+    const s = { ...old, ...patch, ...outputSize(patch.qualityPreset ?? old.qualityPreset) };
     if (s.poseId !== old.poseId && patch.poseImageId === undefined) s.poseImageId = null;
     if (s.poseId && s.poseId !== old.poseId && !actions.run(db =>
       db.prepare('SELECT 1 FROM v2_action_poses WHERE pose_id=?').get(s.poseId))) throw new LabError('Unknown pose');
@@ -170,8 +170,13 @@ export function directorRoutes(dir: string, send: typeof fetch, engine: Engine) 
   });
   api.post('/shots/:id/:operation', async c => {
     const operation = z.enum(['expand', 'render']).parse(c.req.param('operation'));
-    if (operation === 'render') z.object({ confirmed: z.literal(true) }).parse(await c.req.json());
+    const output = operation === 'render' ? shotInput.pick({ qualityPreset: true, durationSec: true })
+      .extend({ confirmed: z.literal(true) }).parse(await c.req.json()) : undefined;
     const s = editable(c.req.param('id'));
+    if (output) {
+      Object.assign(s, outputSize(output.qualityPreset ?? s.qualityPreset));
+      s.durationSec = output.durationSec ?? s.durationSec;
+    }
     return locked(s.sessionId, async () => {
       const lora = s.loraId ? loras.get(s.loraId) : undefined;
       const files = references(s);
@@ -203,7 +208,7 @@ export function directorRoutes(dir: string, send: typeof fetch, engine: Engine) 
       if (lora && lora.installStatus !== 'installed') throw new LabError('Install this LoRA on RunPod before rendering');
       if (!s.ref2vaPrompt.trim()) throw new LabError('Confirm a non-empty Ref2VA prompt');
       const run = await engine.submit({ ...input, finalPrompt: s.ref2vaPrompt, loraStrength: s.loraStrength,
-        width: s.width, height: s.height, durationSec: s.durationSec, seed: s.seed ?? randomInt(2147483647),
+        ...outputSize(s.qualityPreset), durationSec: s.durationSec, seed: s.seed ?? randomInt(2147483647),
         llmTraceId: actions.run(db => db.prepare("SELECT traceId FROM calls WHERE traceId=? AND json_extract(record,'$.status')='ok'")
           .get(s.expandTraceId)) ? s.expandTraceId : null, reusedPromptFromRunId: null }, files, lora);
       return c.json({ shot: store.save({ ...s, runId: run.runId, status: 'rendering' }), run });

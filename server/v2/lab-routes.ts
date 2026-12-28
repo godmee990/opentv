@@ -1,3 +1,4 @@
+import { outputSize, qualityKeys } from '../../shared/v2/quality.ts';
 import { directorRoutes } from './director-studio.ts';
 import { randomUUID } from 'node:crypto';
 import { lstatSync, rmSync } from 'node:fs';
@@ -23,11 +24,10 @@ const shot = z.object({
   jobType: z.enum(['standard', 'replacement']).default('standard'),
   contentMode: z.enum(['normal', 'sensitive']).default('normal'),
 });
-const dimension = z.int().min(256).max(2048).multipleOf(32);
 const render = shot.extend({
   finalPrompt: z.string().refine(text => !!text.trim()), loraStrength: strength, seed: z.int().nonnegative(),
   steps: z.int().positive().optional(), cfg: z.number().optional(),
-  width: dimension, height: dimension, durationSec: z.int().min(1).max(15),
+  qualityPreset: z.enum(qualityKeys).default('fast'), durationSec: z.int().min(1).max(15).default(15),
   llmTraceId: z.string().nullable().default(null), reusedPromptFromRunId: z.string().nullable().default(null),
 });
 const formats = new Map(Object.entries({
@@ -160,7 +160,7 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch, ho
       if (previous.loraId !== input.loraId || previous.finalPrompt !== input.finalPrompt) throw new LabError('Prompt mismatch');
       input.llmTraceId = previous.llmTraceId;
     }
-    return c.json(await submit(input, files, lora));
+    return c.json(await submit({ ...input, ...outputSize(input.qualityPreset) }, files, lora));
   });
   async function submit(input: Render, files: ReferenceAsset[], lora?: Lora) {
     const log = input.llmTraceId ? audit.get(input.llmTraceId) : null;
