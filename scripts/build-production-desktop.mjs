@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, cpSync, readdirSync, statSync } from 'node:fs';
 import { checkBudgets } from '../desktop/scripts/budgets.cjs';
 import { join, resolve } from 'node:path';
-import { labRevision, dockRevision, modeRevision, centerRevision as desktopRevision, directorRevision, integrationBase as ref2vaRevision, bindingRevision, tagsRevision } from './production-bundles.mjs';
+import { labRevision, dockRevision, modeRevision, centerRevision as desktopRevision, directorRevision, ref2vaRevision, integrationBase as templatesRevision, bindingRevision, tagsRevision } from './production-bundles.mjs';
 import { compilePrompt } from './deploy-opentv-prompts.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -106,6 +106,10 @@ function prepare(dir) {
     .replace(' import { workflowEditOrders }', ' import { isVideoEditOrder, workflowEditOrders }')
     .replace("   | 'video_ref_missing_image'\n", "   | 'video_ref_missing_image' | 'video_ref_single_image'\n"));
   run(dir, 'git', 'apply', '--no-index', ref2va);
+  const templates = join(dir, 'director-templates.patch');
+  run(root, 'git', 'diff', '-U1', '--output=' + templates, ref2vaRevision, templatesRevision,
+    '--', 'server', 'shared', 'web/src');
+  run(dir, 'git', 'apply', '--no-index', templates);
   const client = join(dir, 'web/src/api/client.ts');
   write(client, read(client)
     .replace("mediaChoice?: import('@shared/media-retry').MediaChoice,", "mediaChoice?: import('@shared/media-retry').MediaChoice, onSubmitted?: (job: WorkflowJob) => void,")
