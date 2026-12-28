@@ -27,9 +27,10 @@ export function Angles({ pose, selected, pick }: {
   </div>;
 }
 
-export function DirectorChat({ poses, messages, openTrace, send, adopt, waiting }: {
+export function DirectorChat({ poses, messages, openTrace, send, adopt, onPin, waiting }: {
   poses: ActionPose[]; messages: DirectorMessage[]; openTrace: (id: string) => void; waiting: boolean;
   send: (message: string, pose?: string, angle?: string) => Promise<boolean>;
+  onPin: (pose: ActionPose) => void;
   adopt: (pose: ActionPose, rec: Recommendation) => void;
 }) {
   const t = useI18n().v2;
@@ -106,6 +107,7 @@ export function DirectorChat({ poses, messages, openTrace, send, adopt, waiting 
           <strong>{pose.nameZh} · {pose.englishTitle}</strong>
           <Angles pose={pose} pick={angle => {
             setPin({ pose, angle });
+            onPin(pose);
             dialog.current?.close();
           }} />
         </section>)}

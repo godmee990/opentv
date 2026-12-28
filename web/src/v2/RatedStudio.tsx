@@ -70,9 +70,14 @@ export function RatedStudio({ openTrace }: { openTrace: (id: string) => void }) 
       next.customTriggerWords = catalog?.loras.find(item => item.id === next.loraId)?.triggerWords ?? null;
     }
     if (next.ref2vaPromptZh !== shot.ref2vaPromptZh) next.ref2vaZhDirty = !!next.ref2vaPromptZh.trim();
-    setDetail({ ...detail, shots: [next] });
+    const pose = (data.poseId || data.poseImageId) && catalog?.poses.find(p => p.poseId === next.poseId);
+    const session = pose ? { ...detail.session, title: pose.nameZh } : detail.session;
+    setDetail({ ...detail, session, shots: [next] });
+    if (pose) setCatalog(prev => prev && { ...prev, sessions: prev.sessions.map(row =>
+      row.sessionId === session.sessionId ? session : row) });
     queue(async () => {
       const saved = await director.save(next);
+      if (pose && next.poseId === shot.poseId && next.poseImageId === shot.poseImageId) await director.update(session);
       touch(saved.sessionId, saved.updatedAt);
     });
   }
@@ -109,7 +114,7 @@ export function RatedStudio({ openTrace }: { openTrace: (id: string) => void }) 
     <fieldset className="rated-layout" disabled={!!busy}>
       <nav className="rated-sessions" aria-label={d.session}>
         <Button data-director="new" onClick={() => perform('new', async () => {
-          const next = await director.create(d.session + ' ' + (sessions.length + 1));
+          const next = await director.create(d.session + ' 1');
           setDetail(next);
           setCatalog({ ...catalog, sessions: [next.session, ...sessions] });
         })}>{d.newSession}</Button>
@@ -159,6 +164,7 @@ export function RatedStudio({ openTrace }: { openTrace: (id: string) => void }) 
         {!shot || !detail || !session ? <p>{d.start} · {poses.length} {t.actions.poses} · {loras.length} LoRA</p> :
           <fieldset className="rated-columns" disabled={active}>
             <DirectorChat key={session.sessionId} messages={detail.messages} poses={poses} openTrace={openTrace}
+              onPin={pose => update({ title: pose.nameZh })}
               waiting={busy === 'chat'} send={(message, pose, angle) => perform('chat', async () => {
                 const reply = await director.chat(session.sessionId, message, pose, angle);
                 touch(session.sessionId, reply.assistantMessage.createdAt);
@@ -176,7 +182,7 @@ export function RatedStudio({ openTrace }: { openTrace: (id: string) => void }) 
                   loraStrength: item?.defaultStrength ?? 0.8, shotScript: rec.shotDraft ?? shot.shotScript,
                   ref2vaPrompt: '', ref2vaPromptZh: '', translateTraceId: null, expandTraceId: null });
               }} />
-            <DirectorPipeline key={shot.shotId} shot={shot} patch={patch} assets={assets} pose={poses.find(p => p.poseId === shot.poseId)}
+            <DirectorPipeline key={shot.shotId} shot={shot} patch={patch} assets={assets} poses={poses} pose={poses.find(p => p.poseId === shot.poseId)}
               loras={loras} openTrace={openTrace} run={detail.run} setRun={setRun} fail={fail}
               waiting={busy === 'expand'} translating={busy === 'translate'}
               translate={() => perform('translate', async () => {

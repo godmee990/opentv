@@ -91,6 +91,7 @@ test('rated director keeps reference order and reuses the confirmed shot without
   const custom = await request(slot, 'PUT', { customText: 'custom direction' });
   const chat = () => request(path + '/chat', 'POST', { message: 'hello', pinnedPoseId: 'p', pinnedImageId: 'angle' });
   const reply = await chat();
+  assert.equal((await request(path)).session.title, 'e');
   assert.equal(calls[0].messages[0].content, 'custom direction');
   assert.equal(calls[0].model, 'rated');
   assert.match(calls[0].messages[1].content, /actionKB.*staging cue.*angle/);
@@ -196,4 +197,25 @@ test('upgrading an existing shot preserves opt-out and enables triggers for new 
   assert.equal(existing.ref2vaZhDirty, false);
   assert.equal(existing.customTriggerWords, null);
   assert.equal(directorStore(dir).shots(upgraded.create(input, []))[0].includeTriggerWords, true);
+});
+
+test('director numbers empty sessions uniquely and migrates only generic action titles', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'v2-titles-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const store = directorStore(dir);
+  const create = (title: string) => store.create({ title, model: null, params: {} }, []);
+  const first = create('Session 1');
+  const next = create('Session 1');
+  store.remove(first);
+  const last = create('Session 1');
+  assert.equal(store.session(next).title, 'Session 2');
+  assert.equal(store.session(last).title, 'Session 3');
+  const custom = create('Custom');
+  const zh = create('\u4f1a\u8bdd 1');
+  actionStore(dir).run(db => db.exec(`INSERT INTO v2_action_poses(pose_id,system_zh,pose_code,category_zh,category_en,name_zh,name_en)
+    VALUES ('p','a','b','c','d','Action','f'); UPDATE v2_director_shots SET pose_id='p'`));
+  const upgraded = directorStore(dir);
+  assert.equal(upgraded.session(next).title, 'Action');
+  assert.equal(upgraded.session(zh).title, 'Action');
+  assert.equal(upgraded.session(custom).title, 'Custom');
 });

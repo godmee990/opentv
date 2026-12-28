@@ -12,11 +12,11 @@ import { Angles, Waiting } from './DirectorChat';
 import { useTransfers } from './LabInstall';
 import { LabHistory } from './LabHistory';
 
-export function DirectorPipeline({ shot: s, patch, assets, pose, loras, openTrace, expand, render,
+export function DirectorPipeline({ shot: s, patch, assets, pose, poses, loras, openTrace, expand, render,
   run, setRun, fail, waiting, translating, translate }: {
   translating: boolean; translate: () => void;
   shot: DirectorShot; patch: (data: Partial<DirectorShot>) => void; assets: ReferenceAsset[];
-  pose?: ActionPose; loras: Lora[]; openTrace: (id: string) => void; expand: () => void; render: () => void;
+  poses: ActionPose[]; pose?: ActionPose; loras: Lora[]; openTrace: (id: string) => void; expand: () => void; render: () => void;
   run: LoraRun | null; setRun: (run: LoraRun | null) => void; fail: (e: Error) => void; waiting: boolean;
 }) {
   const t = useI18n().v2;
@@ -44,6 +44,13 @@ export function DirectorPipeline({ shot: s, patch, assets, pose, loras, openTrac
         {refs.map(a => <span key={a.id}>{a.kind === 'image' && <DirectorImage src={lab.file(a.id)} alt={a.label} />} {a.refTag}</span>)}
         {angle && <span><DirectorImage src={actions.image(angle)} thumb={actions.image(angle, true)} alt={d.pose} /> {poseTag}</span>}
       </div>
+      <label>{d.pose}
+        <select name="poseId" value={s.poseId ?? ''} onChange={event =>
+          patch({ poseId: event.target.value || null, poseImageId: null })}>
+          <option value="">{d.none}</option>
+          {poses.map(p => <option key={p.poseId} value={p.poseId}>{p.nameZh} · {p.englishTitle}</option>)}
+        </select>
+      </label>
       {pose && <>
         <div className="v2-actions">{pose.nameZh} · {pose.englishTitle}
           <Button variant="ghost" onClick={() => patch({ poseId: null, poseImageId: null })}>{d.clear}</Button>

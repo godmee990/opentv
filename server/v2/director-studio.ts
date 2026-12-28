@@ -84,7 +84,7 @@ export function directorRoutes(dir: string, send: typeof fetch, engine: Engine) 
     const data = sessionInput.parse(await c.req.json());
     const active = orderAssets(assets.list()).filter(a => a.enabledByDefault && a.mediaKind === 'image');
     const ids = ['male', 'female'].flatMap(role => active.filter(a => a.slotRole === role).slice(0, 1).map(a => a.id));
-    return c.json(detail(store.create({ title: 'Shot 1', model: null, params: {}, ...data }, ids)));
+    return c.json(detail(store.create({ title: 'Session 1', model: null, params: {}, ...data }, ids)));
   });
   api.get('/sessions/:id', c => c.json(detail(c.req.param('id'))));
   api.put('/sessions/:id', async c => {
@@ -120,7 +120,7 @@ export function directorRoutes(dir: string, send: typeof fetch, engine: Engine) 
       const refs = buildRef2vaManifest(selected(s.selectedAssetIds)).map(a => a.refTag + ' ' + a.slotRole);
       if (input.pinnedImageId || s.poseImageId) refs.push('<Picture ' + (refs.filter(r => r.startsWith('<Picture')).length + 1) + '> pose');
       const reply = await directorChat(dir, send, session, messages, input.message, list, pin, input.pinnedImageId, refs);
-      store.append(reply.userMessage, reply.assistantMessage);
+      store.append(reply.userMessage, reply.assistantMessage, pin?.nameZh);
       return c.json(reply);
     });
   });
@@ -134,8 +134,9 @@ export function directorRoutes(dir: string, send: typeof fetch, engine: Engine) 
     const old = editable(c.req.param('id'));
     const s = { ...old, ...patch, ...outputSize(patch.qualityPreset ?? old.qualityPreset) };
     if (s.poseId !== old.poseId && patch.poseImageId === undefined) s.poseImageId = null;
-    if (s.poseId && s.poseId !== old.poseId && !actions.run(db =>
-      db.prepare('SELECT 1 FROM v2_action_poses WHERE pose_id=?').get(s.poseId))) throw new LabError('Unknown pose');
+    const selectedPose = s.poseId && (s.poseId !== old.poseId || s.poseImageId !== old.poseImageId)
+      ? poses().find(p => p.poseId === s.poseId) : undefined;
+    if (s.poseId && s.poseId !== old.poseId && !selectedPose) throw new LabError('Unknown pose');
     if (!s.ref2vaPrompt && !s.ref2vaPromptZh && (old.ref2vaPrompt || old.ref2vaPromptZh)) {
       s.expandTraceId = null;
       s.translateTraceId = null;
@@ -149,7 +150,7 @@ export function directorRoutes(dir: string, send: typeof fetch, engine: Engine) 
     }
     references(s);
     s.status = ready(s);
-    return c.json(store.save(s));
+    return c.json(store.save(s, selectedPose?.nameZh));
   });
   api.post('/shots/:id/translate-en', async c => {
     const body = await c.req.text();

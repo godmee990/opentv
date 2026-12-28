@@ -2,9 +2,9 @@ import { settingsStore } from './settings.ts';
 import { randomUUID } from 'node:crypto';
 import type { SQLOutputValue } from 'node:sqlite';
 import { directorSlot, type DirectorMessage, type DirectorSession, type DirectorShot } from '../../shared/v2/director-studio.ts';
-import { transaction } from './action-store.ts';
+import { actionStore, transaction } from './action-store.ts';
 import { LabError } from './lab-store.ts';
-import { auditStore } from './llm-audit-store.ts';
+const numbered = /^(Session|\u4f1a\u8bdd) (\d+)$/;
 
 function decode<T>(row?: Record<string, SQLOutputValue>): T {
   if (!row) throw new LabError('Director record not found', 404);
@@ -15,7 +15,7 @@ function decode<T>(row?: Record<string, SQLOutputValue>): T {
 }
 
 export function directorStore(dir: string) {
-  const { run } = auditStore(dir);
+  const { run } = actionStore(dir);
   run(db => db.exec(`
     CREATE TABLE IF NOT EXISTS v2_director_sessions (
       session_id TEXT PRIMARY KEY, title TEXT NOT NULL, model TEXT, params_json TEXT DEFAULT '{}',
@@ -40,6 +40,13 @@ export function directorStore(dir: string) {
       ref2va_zh_dirty: 'INTEGER DEFAULT 0', translate_trace_id: 'TEXT',
     })) {
       if (!columns.has(name)) db.exec('ALTER TABLE v2_director_shots ADD COLUMN ' + name + ' ' + type);
+    }
+    const existing = db.prepare(`SELECT s.session_id, s.title, p.name_zh FROM v2_director_sessions s
+      JOIN v2_director_shots h USING(session_id) JOIN v2_action_poses p USING(pose_id)
+      ORDER BY h.updated_at DESC`).all();
+    const rename = db.prepare('UPDATE v2_director_sessions SET title=? WHERE session_id=? AND title=?');
+    for (const row of existing) {
+      if (numbered.test(String(row.title))) rename.run(row.name_zh, row.session_id, row.title);
     }
   }));
 
@@ -66,8 +73,15 @@ export function directorStore(dir: string) {
     const id = randomUUID();
     const now = new Date().toISOString();
     run(db => transaction(db, () => {
+      const prefix = numbered.exec(input.title)?.[1];
+      let title = input.title;
+      if (prefix) {
+        const numbers = db.prepare('SELECT title FROM v2_director_sessions').all()
+          .map(row => Number(numbered.exec(String(row.title))?.[2] ?? 0));
+        title = prefix + ' ' + (Math.max(0, ...numbers) + 1);
+      }
       db.prepare(`INSERT INTO v2_director_sessions(session_id,title,model,params_json,created_at,updated_at)
-        VALUES (?,?,?,?,?,?)`).run(id, input.title, input.model, JSON.stringify(input.params), now, now);
+        VALUES (?,?,?,?,?,?)`).run(id, title, input.model, JSON.stringify(input.params), now, now);
       db.prepare(`INSERT INTO v2_director_shots(shot_id,session_id,selected_asset_ids_json,include_trigger_words,
         quality_preset,width,height,duration_sec,created_at,updated_at) VALUES (?,?,?,1,?,?,?,?,?,?)`)
         .run(randomUUID(), id, JSON.stringify(assets), qualityPreset, width, height, durationSec, now, now);
@@ -82,7 +96,7 @@ export function directorStore(dir: string) {
   function remove(id: string) {
     run(db => db.prepare('DELETE FROM v2_director_sessions WHERE session_id=?').run(id));
   }
-  function save(s: DirectorShot) {
+  function save(s: DirectorShot, title?: string) {
     const now = new Date().toISOString();
     run(db => transaction(db, () => {
       db.prepare(`UPDATE v2_director_shots SET pose_id=?,pose_image_id=?,selected_asset_ids_json=?,lora_id=?,
@@ -93,16 +107,18 @@ export function directorStore(dir: string) {
           Number(s.includeTriggerWords), s.shotScript, s.jobType, s.ref2vaPrompt, s.expandTraceId,
           s.customTriggerWords, s.ref2vaPromptZh, Number(s.ref2vaZhDirty), s.translateTraceId, s.seed,
           s.qualityPreset, s.width, s.height, s.durationSec, s.runId, s.status, now, s.shotId);
-      db.prepare('UPDATE v2_director_sessions SET updated_at=? WHERE session_id=?').run(now, s.sessionId);
+      db.prepare('UPDATE v2_director_sessions SET updated_at=?, title=coalesce(?,title) WHERE session_id=?')
+        .run(now, title ?? null, s.sessionId);
     }));
     return shot(s.shotId);
   }
-  function append(user: DirectorMessage, assistant: DirectorMessage) {
+  function append(user: DirectorMessage, assistant: DirectorMessage, title?: string) {
     run(db => transaction(db, () => {
       const insert = db.prepare('INSERT INTO v2_director_messages VALUES (?,?,?,?,?,?,?,?,?)');
       for (const m of [user, assistant]) insert.run(m.messageId, m.sessionId, m.role, m.content,
         m.pinnedPoseId, m.pinnedImageId, JSON.stringify(m.recommendations), m.traceId, m.createdAt);
-      db.prepare('UPDATE v2_director_sessions SET updated_at=? WHERE session_id=?').run(assistant.createdAt, user.sessionId);
+      db.prepare('UPDATE v2_director_sessions SET updated_at=?, title=coalesce(?,title) WHERE session_id=?')
+        .run(assistant.createdAt, title ?? null, user.sessionId);
     }));
   }
   return { list, session, shot, shots, messages, create, update, remove, save, append };
