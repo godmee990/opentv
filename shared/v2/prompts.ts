@@ -1,6 +1,6 @@
 export const stageIds = [
   'user_input', 'assistant', 'prompt_edit', 'story_director', 'reference', 'adaptation',
-  'storyboard_script', 'entity_analysis', 'production', 'review', 'ref2va_expand', 'h3_render',
+  'storyboard_script', 'entity_analysis', 'production', 'review', 'ref2va_expand', 'h3_render', 'action_knowledge',
 ] as const;
 export type StageId = typeof stageIds[number];
 

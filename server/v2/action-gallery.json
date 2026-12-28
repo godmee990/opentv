@@ -1,0 +1,35 @@
+{
+  "system": "双人缠绵",
+  "categories": {
+    "正常位（传教士）": "Missionary", "后入位": "Rear entry", "背向坐位": "Back-to-chest sitting",
+    "骑乘位": "Straddle", "贴脸系": "Face contact", "立位贴身": "Standing embrace",
+    "立位": "Standing", "侧卧位": "Side lying", "坐位": "Seated", "面对面坐位": "Face-to-face sitting",
+    "贴身": "Close embrace", "趴卧": "Prone", "坐位贴身": "Seated embrace"
+  },
+  "titles": {
+    "P001": "Face-to-face single knee lift", "P002": "Prone embrace between knees",
+    "P003": "Raised ankles in a V", "P004": "Forward lean with legs over shoulders",
+    "P005": "Raised hips with faces close", "P006": "Inverted overlapping embrace",
+    "P007": "Standing forward lean with hands on knees", "P008": "Interlaced legs and joined hands",
+    "P009": "Rear embrace on lap", "P010": "Sideways lap embrace", "P011": "Extended overlapping legs",
+    "P013": "All fours with partner kneeling behind", "P014": "Supported wheelbarrow",
+    "P015": "All fours between knees", "P016": "Reclining lap support", "P017": "Waist-wrapped embrace",
+    "P018": "Reverse straddle", "P019": "Backward lap squat", "P020": "Side lying with leg over shoulder",
+    "P021": "Overlapping bodies with legs extended", "P022": "Wrists crossed overhead with knees tucked",
+    "P023": "Face-to-face straddle", "P024": "Supine with knee support", "P025": "Forward lap lean",
+    "P026": "Supine high hip lift", "P030": "Forward reach with waist support",
+    "P031": "Seated against raised knee", "P032": "Crossed body overlap", "P034": "Kneeling face straddle",
+    "P036": "Hand-supported seat with legs intertwined", "P037": "Single raised leg embrace",
+    "P040": "Forward lean with chest kiss", "P041": "Chest down with raised hips",
+    "P042": "Cross-legged embrace", "P043": "Ankles held with knees to shoulders",
+    "P044": "Over-the-back reach", "P045": "Deep forward fold with hands grounded",
+    "P046": "Long sitting", "P047": "Crossed legs over shoulder", "P048": "Prone single leg lift",
+    "P049": "Intertwined standing embrace", "P050": "Standing rear leg extension",
+    "P051": "Whisper with cheek touch", "P052": "Wrists held overhead", "P053": "Rear standing embrace",
+    "P054": "Reclined bridal carry", "P055": "Side seat with high leg extension",
+    "P056": "Elbow support with downward gaze", "P057": "Sleeping with legs draped",
+    "P058": "Chin rest between knees", "P059": "Wide bent-knee hold", "P060": "Knees to chest",
+    "P061": "Forward fold with rear waist support", "P062": "Lap embrace with legs around waist",
+    "P063": "Back support with knees apart"
+  }
+}

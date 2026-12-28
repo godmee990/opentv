@@ -1,5 +1,6 @@
 {
-  "user_input": {"titleZh":"创作输入","titleEn":"Creative input","summaryZh":"接收故事、语音或参考素材","summaryEn":"Receive a brief, voice command or source material","downstreamStageIds":["assistant","prompt_edit","reference","ref2va_expand"]},
+  "action_knowledge": {"titleZh":"动作知识库","titleEn":"Action knowledge","summaryZh":"识别双人动作与镜头调度","summaryEn":"Identify partner poses and camera blocking","downstreamStageIds":["storyboard_script"]},
+  "user_input": {"titleZh":"创作输入","titleEn":"Creative input","summaryZh":"接收故事、语音或参考素材","summaryEn":"Receive a brief, voice command or source material","downstreamStageIds":["assistant","prompt_edit","reference","ref2va_expand","action_knowledge"]},
   "assistant": {"titleZh":"交互助手","titleEn":"Assistant","summaryZh":"根据口述或屏幕内容规划操作","summaryEn":"Plan actions from speech and screen context","downstreamStageIds":["story_director"]},
   "prompt_edit": {"titleZh":"提示词加工","titleEn":"Prompt editing","summaryZh":"润色、翻译或在本地补全文本","summaryEn":"Refine, translate or complete drafts locally","downstreamStageIds":["story_director","production"]},
   "story_director": {"titleZh":"创意导演","titleEn":"Story director","summaryZh":"规划画布、故事和镜头","summaryEn":"Plan canvas actions, stories and shots","downstreamStageIds":["storyboard_script","entity_analysis","production"]},

@@ -1,3 +1,4 @@
+import { actionRoutes } from './action-routes.ts';
 import { z } from 'zod';
 import { definitions, edges, promptStore, resolvePromptSlot, stages, withPromptDirectory } from './prompt-registry.ts';
 import { Hono } from 'hono';
@@ -82,7 +83,7 @@ export function v2Routes(dir: string, send: typeof fetch = fetch, configDir = di
       const config = settings.read().openrouter;
       const { traceId, status, httpStatus, rawResponse } = await callOpenRouter(config, audit, {
         entryPoint: 'director.prompt_test', promptSlotId: id,
-        model: id === 'v2.ref2va.sensitive_framing' && config.sensitiveModel || config.defaultModel,
+        model: definitions.get(id)?.group === 'v2_sensitive' && config.sensitiveModel || config.defaultModel,
         params: { maxTokens: 512, temperature: 0 },
         messages: [{ role: 'system', text: preview.effectivePrompt },
           { role: 'user', text: parsed.data.userMessage || 'A traveler arrives at a station at dawn.' }],
@@ -90,6 +91,7 @@ export function v2Routes(dir: string, send: typeof fetch = fetch, configDir = di
       return c.json({ traceId, status, httpStatus, preview: rawResponse?.text.slice(0, 500) ?? '' });
     });
   }
+  api.route('/actions', actionRoutes(dir, send));
   api.route('/', labRoutes(dir, configDir, send, home));
   return api;
 }

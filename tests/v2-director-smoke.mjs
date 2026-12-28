@@ -14,7 +14,7 @@ export async function verifyDirector(page, label) {
       {}, button, label);
     await page.click(button);
     await page.waitForSelector(stage);
-    assert.equal(await page.$$eval('[data-stage]', nodes => nodes.length), 12);
+    assert.equal(await page.$$eval('[data-stage]', nodes => nodes.length), 13);
     await page.click(stage);
     await page.waitForSelector('[data-stage="h3_render"].v2-down');
     await page.waitForSelector('[data-stage="user_input"].v2-up');
