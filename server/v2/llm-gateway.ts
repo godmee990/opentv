@@ -19,7 +19,7 @@ function sanitize(record: LlmCallRecord, key: string): LlmCallRecord {
 }
 
 export async function callOpenRouter(config: Router, audit: ReturnType<typeof auditStore>, call: LlmCall,
-  send: typeof fetch = fetch): Promise<LlmCallRecord> {
+  send: typeof fetch = fetch, media: string[] = []): Promise<LlmCallRecord> {
   const start = performance.now();
   const record: LlmCallRecord = {
     ...call, traceId: randomUUID(), timestamp: new Date().toISOString(), provider: 'openrouter',
@@ -41,7 +41,16 @@ export async function callOpenRouter(config: Router, audit: ReturnType<typeof au
         body: JSON.stringify({
           ...extra, model: call.model, temperature, max_tokens: maxTokens, top_p: topP,
           response_format: responseFormat, stream: false,
-          messages: call.messages.map(({ role, text }) => ({ role, content: text })),
+          messages: call.messages.map(({ role, text, attachments }) => ({
+            role, content: attachments && media.length ? [
+              { type: 'text', text },
+              ...attachments.flatMap(({ kind, refTag }, i) => [
+                { type: 'text', text: refTag + ':' },
+                kind === 'image' ? { type: 'image_url', image_url: { url: media[i] } }
+                  : { type: 'video_url', video_url: { url: media[i] } },
+              ]),
+            ] : text,
+          })),
         }),
       });
       record.httpStatus = response.status;
@@ -51,7 +60,7 @@ export async function callOpenRouter(config: Router, audit: ReturnType<typeof au
       const error = data?.error ?? choice?.error;
       const text = choice?.message?.content ?? choice?.message?.refusal;
       const refused = !!choice?.message?.refusal || ['content_filter', 'refusal'].includes(choice?.finish_reason);
-      if (!response.ok || error || (!refused && typeof text !== 'string')) {
+      if (!response.ok || error || (!refused && (typeof text !== 'string' || !text.trim()))) {
         record.upstreamError = {
           code: String(error?.code ?? response.status),
           message: String(error?.message ?? (response.ok ? 'Invalid completion' : response.statusText || 'HTTP error')),
@@ -61,6 +70,7 @@ export async function callOpenRouter(config: Router, audit: ReturnType<typeof au
         break;
       }
       record.status = refused ? 'refused' : 'ok';
+      if (refused) record.upstreamError = { code: 'refused', message: choice.message?.refusal || 'Completion refused' };
       record.rawResponse = {
         text: text || choice.message?.refusal || '', finishReason: choice.finish_reason,
         usage: data.usage, modelReturned: data.model,

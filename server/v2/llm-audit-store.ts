@@ -10,6 +10,11 @@ export function auditStore(dir: string) {
     try {
       db.exec(`PRAGMA busy_timeout = 5000;
         CREATE TABLE IF NOT EXISTS calls (traceId TEXT PRIMARY KEY, record TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS v2_loras (id TEXT PRIMARY KEY, record TEXT NOT NULL,
+          fileName TEXT GENERATED ALWAYS AS (json_extract(record,'$.fileName')) UNIQUE);
+        CREATE TABLE IF NOT EXISTS v2_reference_assets (id TEXT PRIMARY KEY, record TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS v2_lora_runs (id TEXT PRIMARY KEY, record TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS runs_by_lora ON v2_lora_runs(json_extract(record,'$.loraId'));
         CREATE TABLE IF NOT EXISTS v2_prompt_overrides (
           slot_id TEXT PRIMARY KEY, custom_text TEXT NOT NULL, note TEXT NOT NULL, updated_at TEXT NOT NULL)`);
       return work(db);

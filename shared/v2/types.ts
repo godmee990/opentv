@@ -30,6 +30,7 @@ export type PublicSettings = {
 };
 
 export interface LlmCall {
+  activeSlotIds?: string[];
   entryPoint: string;
   promptSlotId: string | null;
   model: string;
