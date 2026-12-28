@@ -132,7 +132,8 @@ export function directorRoutes(dir: string, send: typeof fetch, engine: Engine) 
     const old = editable(c.req.param('id'));
     const s = { ...old, ...patch };
     if (s.poseId !== old.poseId && patch.poseImageId === undefined) s.poseImageId = null;
-    if (s.poseId && !poses().some(p => p.poseId === s.poseId)) throw new LabError('Unknown pose');
+    if (s.poseId && s.poseId !== old.poseId && !actions.run(db =>
+      db.prepare('SELECT 1 FROM v2_action_poses WHERE pose_id=?').get(s.poseId))) throw new LabError('Unknown pose');
     if (s.loraId) {
       const lora = loras.get(s.loraId);
       if (old.loraId !== s.loraId && patch.loraStrength === undefined) s.loraStrength = lora.defaultStrength ?? 0.8;
