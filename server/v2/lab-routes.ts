@@ -9,6 +9,9 @@ import { buildRef2vaManifest, expansionModel, orderAssets, type LoraRun } from '
 import { labStore, LabError, loraInput, assetInput, review, strength } from './lab-store.ts';
 import { auditStore } from './llm-audit-store.ts';
 import { settingsStore } from './settings.ts';
+import { stage, timing } from './progress.ts';
+import { installRoutes } from './install-routes.ts';
+import { syncCatalog } from './catalog.ts';
 import { discover, h3Summary, submission, renderStep } from './h3-render.ts';
 import { resolvePromptSlot } from './prompt-registry.ts';
 import { callOpenRouter } from './llm-gateway.ts';
@@ -21,6 +24,7 @@ const shot = z.object({
 const dimension = z.int().min(256).max(2048).multipleOf(32);
 const render = shot.extend({
   finalPrompt: z.string().refine(text => !!text.trim()), loraStrength: strength, seed: z.int().nonnegative(),
+  steps: z.int().positive().optional(), cfg: z.number().optional(),
   width: dimension, height: dimension, durationSec: z.int().min(1).max(15),
   llmTraceId: z.string().nullable().default(null), reusedPromptFromRunId: z.string().nullable().default(null),
 });
@@ -29,7 +33,7 @@ const formats = new Map(Object.entries({
   '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.mkv': 'video/x-matroska',
 }));
 
-export function labRoutes(dir: string, configDir: string, send: typeof fetch) {
+export function labRoutes(dir: string, configDir: string, send: typeof fetch, home?: string) {
   const api = new Hono();
   const { loras, assets, runs, upsert, selected } = labStore(dir);
   const settings = settingsStore(dir);
@@ -39,6 +43,7 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch) {
     if (error instanceof z.ZodError || error instanceof SyntaxError) return c.json({ error: 'Invalid lab input' }, 400);
     return c.json({ error: 'Cannot access LoRA Lab storage or bridge' }, 500);
   });
+  api.route('/', installRoutes(dir, configDir, send, home));
   api.get('/loras', c => {
     const { q, tag, rating } = c.req.query();
     return c.json(loras.list().filter(item => (!rating || item.rating === rating) && (!tag || item.tags.includes(tag))
@@ -47,8 +52,7 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch) {
   });
   api.post('/loras/sync', async c => {
     const names = await discover(settings.read().localH3, send);
-    for (const fileName of names) upsert({ fileName }, undefined, true);
-    return c.json({ count: names.length });
+    return c.json(syncCatalog(dir, configDir, settings.read().localH3, names));
   });
   api.post('/loras', async c => c.json(upsert(loraInput.parse(await c.req.json()))));
   api.put('/loras/:id', async c => c.json(upsert(loraInput.parse(await c.req.json()), c.req.param('id'))));
@@ -94,6 +98,8 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch) {
     return serveStatic({ root: dir, path: assets.get(c.req.param('id')).storagePath })(c, next);
   });
 
+  const expanding = new Set<string>();
+  api.get('/lora-test/expand/:id', c => c.json({ requesting: expanding.has(c.req.param('id')) }));
   api.post('/lora-test/expand', async c => {
     const input = shot.extend({ modelOverride: z.string().optional(), userDraft: z.string().trim().min(1) }).parse(await c.req.json());
     const lora = loras.get(input.loraId);
@@ -110,11 +116,13 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch) {
     const attachments = assetManifest.map(({ kind, name, refTag, mimeType, byteSize }) => ({ kind, name, refTag, mimeType, byteSize }));
     const media = await Promise.all(files.map(async file =>
       'data:' + file.mimeType + ';base64,' + await readFile(join(dir, file.storagePath), 'base64')));
+    const requestId = c.req.header('X-Expansion-Id');
+    if (requestId) expanding.add(requestId);
     const result = await callOpenRouter(config, audit, {
       entryPoint: 'lora-test.expand', model: model.modelUsed, promptSlotId, activeSlotIds,
       params: { temperature: 0.3, maxTokens: 4096 },
       messages: [{ role: 'system', text: system }, { role: 'user', text, attachments }],
-    }, send, media);
+    }, send, media).finally(() => { if (requestId) expanding.delete(requestId); });
     const { traceId, status, httpStatus, upstreamError } = result;
     return c.json({ traceId, status, httpStatus, upstreamError, ...model, promptSlotId, activeSlotIds, assetManifest,
       expandedPrompt: status === 'ok' ? result.rawResponse?.text : '' });
@@ -125,16 +133,17 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch) {
     if (active.has(run.runId)) return run;
     active.add(run.runId);
     try {
-      await renderStep(settings.read().localH3, dir, send, run, await submit?.());
+      await renderStep(settings.read().localH3, dir, send, run, await submit?.(), () => runs.save(run.runId, run));
     } catch (error) {
       run.status = 'failed';
+      stage(run, 'failed');
       run.error = error instanceof LabError ? error.message : 'H3 request failed';
     } finally {
       active.delete(run.runId);
     }
     run.updatedAt = new Date().toISOString();
     run.latencyMs = Date.now() - Date.parse(run.createdAt);
-    return runs.save(run.runId, run);
+    return runs.save(run.runId, timing(run));
   }
   api.post('/lora-test/render', async c => {
     const input = render.parse(await c.req.json());
@@ -148,13 +157,13 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch) {
     }
     const log = input.llmTraceId ? audit.get(input.llmTraceId) : null;
     if (input.llmTraceId && (log?.entryPoint !== 'lora-test.expand' || log.status !== 'ok')) throw new LabError('Invalid expansion trace');
-    const payload = h3Summary(input, files, lora.fileName);
+    const payload = h3Summary(input, files, lora.installedFileName ?? lora.fileName);
     const now = new Date().toISOString();
     const runId = randomUUID();
     const run = runs.save(runId, {
-      ...input, runId, loraFileName: lora.fileName, assetManifestJson: JSON.stringify(buildRef2vaManifest(files)),
+      ...input, runId, loraFileName: payload.loras[0].name, assetManifestJson: JSON.stringify(buildRef2vaManifest(files)),
       h3PayloadSummaryJson: JSON.stringify(payload), promptSlotId: log?.promptSlotId ?? null, modelUsed: log?.model ?? null,
-      status: 'queued', h3JobId: null, outputVideoPath: null, outputVideoUrl: null, error: null, rating: null, notes: '',
+      stage: 'submitting', status: 'queued', h3JobId: null, outputVideoPath: null, outputVideoUrl: null, error: null, rating: null, notes: '',
       latencyMs: 0, createdAt: now, updatedAt: now,
     });
     return c.json(await advance(run, () => submission(settings.read().localH3, configDir, dir, send, payload, files)));
@@ -163,11 +172,11 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch) {
   api.get(path, c => {
     const { loraId, rating, status } = c.req.query();
     const rows = loraId ? runs.list(" WHERE json_extract(record,'$.loraId')=?", loraId) : runs.list();
-    return c.json(rows.filter(row => (!rating || row.rating === rating) && (!status || row.status === status)));
+    return c.json(rows.map(timing).filter(row => (!rating || row.rating === rating) && (!status || row.status === status)));
   });
   api.get('/lora-test/runs/:id', async c => {
     const run = runs.get(c.req.param('id'));
-    return c.json(run.status === 'running' || run.status === 'queued' ? await advance(run) : run);
+    return c.json(timing(run.status === 'running' || run.status === 'queued' ? await advance(run) : run));
   });
   api.put('/lora-test/runs/:id', async c => {
     const patch = review.partial().parse(await c.req.json());

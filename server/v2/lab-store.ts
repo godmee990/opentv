@@ -5,8 +5,20 @@ import { auditStore } from './llm-audit-store.ts';
 
 export const review = z.object({ rating: z.enum(ratings).nullable(), notes: z.string() });
 export const strength = z.number().min(-2).max(2);
+const params = z.object({
+  strength, width: z.int().positive(), height: z.int().positive(), durationSec: z.number().positive(),
+  steps: z.int().positive(), cfg: z.number(), samplePrompt: z.string(),
+}).partial();
 export const loraInput = review.extend({
   fileName: z.string().min(1).refine(name => !!name.trim()), displayName: z.string().trim().min(1),
+  civitaiModelId: z.string(), civitaiVersionId: z.string(),
+  usageGuide: z.string(), recommendedParams: params, downloadUrl: z.string(), sourceUrl: z.string(),
+  sha256: z.string().regex(/^[a-f0-9]{64}$/), fileSizeBytes: z.int().positive(),
+  examples: z.array(params.extend({
+    id: z.string(), mediaKind: z.enum(['image', 'video']), url: z.url({ protocol: /^https$/ }),
+    thumbnailUrl: z.url({ protocol: /^https$/ }).optional(), prompt: z.string().optional(),
+    negativePrompt: z.string().optional(), seed: z.int().optional(), notes: z.string().optional(),
+  })),
   triggerWords: z.string(), defaultStrength: strength, category: z.string(), tags: z.array(z.string()),
 }).partial();
 export const assetInput = z.object({
@@ -38,20 +50,24 @@ export function labStore(dir: string) {
   const loras = table<Lora>('v2_loras');
   const assets = table<ReferenceAsset>('v2_reference_assets');
   const runs = table<LoraRun>('v2_lora_runs');
-  function upsert(input: z.infer<typeof loraInput>, id?: string, sync = false) {
+  function upsert(input: z.infer<typeof loraInput>, id?: string) {
     const existing = id ? loras.get(id) : undefined;
     const fileName = input.fileName ?? existing?.fileName;
     if (!fileName) throw new LabError('Missing LoRA filename');
     const duplicate = loras.list(' WHERE fileName=?', fileName).at(0);
-    if (!sync && duplicate && duplicate.id !== id) throw new LabError('Duplicate LoRA', 409);
-    if (sync && duplicate?.sourceStatus === 'synced') return duplicate;
-    const old = existing ?? duplicate;
+    if (duplicate && duplicate.id !== id) throw new LabError('Duplicate LoRA', 409);
+    const old = existing;
     const now = new Date().toISOString();
     const item: Lora = {
       id: randomUUID(), displayName: fileName, triggerWords: '', defaultStrength: 1, category: '',
       tags: [], rating: null, notes: '', createdAt: now, ...old, ...input, fileName, updatedAt: now,
-      sourceStatus: sync ? 'synced' : old?.fileName === fileName ? old.sourceStatus : 'manual',
+      sourceStatus: old?.fileName === fileName ? old.sourceStatus : 'manual',
     };
+    item.editedFields = [...new Set([...old?.editedFields ?? [], ...Object.keys(input)])];
+    if (old?.fileName !== fileName) {
+      item.installStatus = 'not_installed';
+      item.installedFileName = undefined;
+    }
     return loras.save(item.id, item);
   }
   function selected(ids: string[]) {

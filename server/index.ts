@@ -395,7 +395,7 @@ export async function createServer(
     repoRoot: REPO_ROOT,
   });
 
-  const { app, studio } = studioApp(env.OPENTV_V2_DATA_DIR || path.join(store.projectsRoot, 'v2-state'), path.dirname(providers.configPath));
+  const { app, studio } = studioApp(env.OPENTV_V2_DATA_DIR || path.join(store.projectsRoot, 'v2-state'), path.dirname(providers.configPath), env);
   const { server, mountStream } = await createVoiceHttpServer(app, env, !!options.canAccessProject);
   boot?.watch(server);
   const http = httpShutdown(server);

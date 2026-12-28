@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { standaloneApiPrefix } from '../../shared/api-prefix.ts';
 import type { ReferenceAsset, LoraRun, Render } from '../../shared/v2/lab.ts';
 import type { V2Settings } from '../../shared/v2/types.ts';
+import { stage, rendering } from './progress.ts';
 import { LabError } from './lab-store.ts';
 
 type H3 = V2Settings['localH3'];
@@ -56,7 +57,7 @@ export function h3Summary(input: Render, assets: ReferenceAsset[], name: string)
   const { width, height, durationSec: duration, seed } = input;
   return {
     prompt_provider: 'none', prompt: input.finalPrompt,
-    settings: { width, height, duration, seed },
+    settings: { width, height, duration, seed, steps: input.steps, cfg: input.cfg },
     loras: [{ name, strength: input.loraStrength }],
     references_json: { references: assets.map((asset, i) => ({
       kind: asset.mediaKind, file: 'ref-' + i + extname(asset.fileName),
@@ -81,7 +82,7 @@ export async function submission(config: H3, configDir: string, dir: string, sen
   return form;
 }
 
-export async function renderStep(config: H3, dir: string, send: typeof fetch, run: LoraRun, body?: FormData) {
+export async function renderStep(config: H3, dir: string, send: typeof fetch, run: LoraRun, body?: FormData, publish?: () => void) {
   const url = bridgeUrl(config) + '/' + run.runId;
   const options = { redirect: 'error' as const, signal: AbortSignal.timeout(300000) };
   const res = await send(url, { ...options, method: body ? 'POST' : 'GET', body });
@@ -91,10 +92,11 @@ export async function renderStep(config: H3, dir: string, send: typeof fetch, ru
   }
   run.h3JobId = data.prompt_id;
   if (res.status === 202) {
-    run.status = 'running';
-    return;
+    return rendering(run, data, config.comfyUrl, send);
   }
   if (data.url !== new URL(url).pathname + '/result.mp4') throw new LabError('Invalid H3 result URL', 502);
+  stage(run, 'downloading');
+  publish?.();
   const video = await send(url + '/result.mp4', options);
   if (!video.ok) throw new LabError('Cannot download H3 result', 502);
   const bytes = Buffer.from(await video.arrayBuffer());
@@ -105,4 +107,5 @@ export async function renderStep(config: H3, dir: string, send: typeof fetch, ru
   run.outputVideoPath = output;
   run.outputVideoUrl = standaloneApiPrefix + '/v2/lora-test/runs/' + run.runId + '/video';
   run.status = 'succeeded';
+  stage(run, 'succeeded');
 }
