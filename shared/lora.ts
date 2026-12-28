@@ -81,7 +81,12 @@ export interface LoraEntry extends LoraFile {
   results: LoraResult[];
 }
 
+export type PodIssue = 'provider' | 'settings' | 'mismatch';
+export type PodCheck = { error: PodIssue | 'login' | 'ssh' | 'mount' | 'comfy' | 'changed' | 'save' } |
+  { checked: true; ticket?: string };
+
 export interface LoraCatalog {
+  podIssue?: PodIssue;
   podReady?: boolean;
   synced?: string;
   files: LoraEntry[];

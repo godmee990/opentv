@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readFileSync, renameSync, writeFileSync } from 'node:fs';
+import type { PodCheck } from '../shared/lora.ts';
 import { dirname, join, isAbsolute, resolve } from 'node:path';
 import { spawnManaged } from './child-processes.ts';
 import { digest, hashedName, safeName, isTurbo, type LoraFile, type LoraSlot, type LoraTransfer } from '../shared/lora.ts';
@@ -20,18 +21,74 @@ export function binding(pod: Pod) {
   return pod.pod + '/' + pod.volume;
 }
 
-export async function getPod(config: string, providers: ProviderConfig[], root?: string) {
-  const pod: Pod = JSON.parse(await readFile(join(dirname(config), 'lora-runpod.json'), 'utf8'));
+function settings(config: string, providers: ProviderConfig[], root?: string) {
   const provider = providers.find(p => p.id === 'local-minimax-h3');
-  if (typeof pod.pod !== 'string' || typeof pod.volume !== 'string' || typeof pod.login !== 'string' ||
-      !provider?.enabled || provider.kind !== 'local-video' || detectLocalVideoEngine(provider) !== 'comfyui' ||
-      !/^[a-z0-9]+$/.test(pod.pod) || !/^[a-zA-Z0-9-]+$/.test(pod.volume) ||
-      !/^[a-zA-Z0-9-]+$/.test(pod.login) || !pod.login.startsWith(pod.pod + '-') ||
-      !isAbsolute(pod.identity) || !isAbsolute(pod.projectsRoot) || (root && resolve(root) !== resolve(pod.projectsRoot)) ||
-      provider.baseUrl?.replace(/\/+$/, '') !== 'https://' + pod.pod + '-8188.proxy.runpod.net') {
-    throw Error('Check RunPod settings');
+  const target = provider?.baseUrl?.match(/^https:\/\/([a-z0-9]+)-8188\.proxy\.runpod\.net\/?$/)?.[1];
+  if (!target || !provider?.enabled || provider.kind !== 'local-video' || detectLocalVideoEngine(provider) !== 'comfyui') {
+    return { error: 'provider' } as const;
   }
-  return pod;
+  const path = join(dirname(config), 'lora-runpod.json');
+  try {
+    const raw = readFileSync(path, 'utf8');
+    const pod: Pod = JSON.parse(raw);
+    if (typeof pod.pod === 'string' && /^[a-z0-9]+$/.test(pod.pod) &&
+        typeof pod.volume === 'string' && /^[a-zA-Z0-9-]+$/.test(pod.volume) &&
+        isAbsolute(pod.identity) && !/[\x00-\x1f]/.test(pod.identity) && isAbsolute(pod.projectsRoot) &&
+        (!root || resolve(root) === resolve(pod.projectsRoot))) return { target, path, raw, pod };
+  } catch {
+    return { error: 'settings' } as const;
+  }
+  return { error: 'settings' } as const;
+}
+
+function matches(pod: Pod, target: string) {
+  return pod.pod === target && typeof pod.login === 'string' &&
+    /^[a-z0-9]+-[a-zA-Z0-9]+$/.test(pod.login) && pod.login.startsWith(target + '-');
+}
+
+export function podStatus(config: string, providers: ProviderConfig[], root?: string) {
+  const state = settings(config, providers, root);
+  if (state.error) return state;
+  return matches(state.pod, state.target) ? { pod: state.pod } : { error: 'mismatch' } as const;
+}
+
+export async function getPod(config: string, providers: ProviderConfig[], root?: string) {
+  const state = podStatus(config, providers, root);
+  if (!state.pod) throw Error('Check RunPod settings');
+  return state.pod;
+}
+
+export function podConnection(config: string, root: string, providers: () => Promise<ProviderConfig[]>, check = checkConnection) {
+  let pending: { ticket: string; raw: string; pod: Pod; expires: number } | undefined;
+  return async (body: Record<string, unknown>): Promise<PodCheck> => {
+    const state = settings(config, await providers(), root);
+    if (state.error) return state;
+    if (Object.keys(body).length !== 1) return { error: 'login' };
+    if ('ticket' in body) {
+      if (!pending || pending.ticket !== body.ticket || pending.expires < Date.now() ||
+          pending.raw !== state.raw || pending.pod.pod !== state.target) return { error: 'changed' };
+      const temp = state.path + '.' + randomUUID();
+      const next = pending.pod;
+      pending = undefined;
+      try {
+        writeFileSync(temp, JSON.stringify(next, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
+        renameSync(temp, state.path);
+        return { checked: true };
+      } catch {
+        return { error: 'save' };
+      }
+    }
+    if (typeof body.login !== 'string') return { error: 'login' };
+    const login = /^(?:ssh +)?([a-z0-9]+-[a-zA-Z0-9]+)@ssh\.runpod\.io$/.exec(body.login)?.[1] ?? body.login;
+    const pod = body.login ? { ...state.pod, pod: state.target, login: login ?? '' } : state.pod;
+    if (!matches(pod, state.target)) return { error: body.login ? 'login' : 'mismatch' };
+    const error = await check(pod);
+    if (error) return { error };
+    if (pod.login === state.pod.login && pod.pod === state.pod.pod) return { checked: true };
+    const ticket = randomUUID();
+    pending = { ticket, raw: state.raw, pod, expires: Date.now() + 120000 };
+    return { checked: true, ticket };
+  };
 }
 
 async function ssh(args: string[], input: string, signal?: AbortSignal, stream?: (chunk: string) => void) {
@@ -55,6 +112,53 @@ async function ssh(args: string[], input: string, signal?: AbortSignal, stream?:
   });
 }
 
+function preflight(pod: Pod) {
+  return [
+    'set -euo pipefail',
+    'test "$RUNPOD_POD_ID" = ' + pod.pod,
+    'export RUNPOD_VOLUME_ID=' + pod.volume,
+    'bytes=$(base64 -w0 /workspace/opentv/runpod-volume.sh)',
+    'test "$(echo "$bytes" | base64 -d | sha256sum | cut -d" " -f1)" = c62f189a22dfbaa25c556dd06cf42e2c6e0dc35e64bd3ff7ac488b5316540d4d',
+    'helper() { echo "$bytes" | base64 -d | bash -s -- "$@"; }',
+    'helper --check',
+    'dir=/workspace/ComfyUI/models/loras',
+    'test "$(realpath "$dir")" = "$dir"',
+    'test "$(findmnt -n -T "$dir" -o TARGET)" = /workspace',
+  ];
+}
+
+async function runScript(pod: Pod, script: string, command: typeof ssh, signal?: AbortSignal, stream?: (chunk: string) => void) {
+  const encoded = Buffer.from(script).toString('base64');
+  const input = encoded.length <= 3800 ? 'echo ' + encoded :
+    '(\n' + encoded.match(/.{1,3000}/g)!.map(part => 'echo ' + part).join('\n') + '\n)';
+  return command(['-F', 'none', '-tt', '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes',
+    '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=12', '-i', pod.identity, pod.login + '@ssh.runpod.io'],
+    input + ' | base64 -d | bash; exit $?\n', signal, stream);
+}
+
+async function models(pod: Pod, request: typeof fetch, signal?: AbortSignal) {
+  const res = await request('https://' + pod.pod + '-8188.proxy.runpod.net/object_info/LoraLoaderModelOnly',
+    { redirect: 'error', signal: AbortSignal.any([AbortSignal.timeout(15000), ...(signal ? [signal] : [])]) });
+  const names = res.ok && (await res.json()).LoraLoaderModelOnly.input.required.lora_name[0];
+  return names;
+}
+
+export async function checkConnection(pod: Pod, command = ssh, request = fetch) {
+  const marker = randomUUID();
+  const script = ['(', ...preflight(pod), ')', 'if [ $? -eq 0 ]; then echo ' + marker + '; fi'].join('\n');
+  try {
+    const output = await runScript(pod, script, command, AbortSignal.timeout(30000));
+    if (!output.replaceAll('\r', '').split('\n').includes(marker)) return 'mount';
+  } catch {
+    return 'ssh';
+  }
+  try {
+    if (!Array.isArray(await models(pod, request))) return 'comfy';
+  } catch {
+    return 'comfy';
+  }
+}
+
 export async function verifyWeight(pod: Pod, file: LoraFile, command = ssh, request = fetch, installed?: string, signal?: AbortSignal,
   report?: (state: LoraTransfer) => void, alias = false) {
   const local = file.revision === 'local';
@@ -72,13 +176,7 @@ export async function verifyWeight(pod: Pod, file: LoraFile, command = ssh, requ
   const marker = randomUUID();
   const monitor = report && !local && !installed;
   const script = [
-    'set -euo pipefail',
-    'test "$RUNPOD_POD_ID" = ' + pod.pod,
-    'export RUNPOD_VOLUME_ID=' + pod.volume,
-    'bytes=$(base64 -w0 /workspace/opentv/runpod-volume.sh)',
-    'test "$(echo "$bytes" | base64 -d | sha256sum | cut -d" " -f1)" = c62f189a22dfbaa25c556dd06cf42e2c6e0dc35e64bd3ff7ac488b5316540d4d',
-    'helper() { echo "$bytes" | base64 -d | bash -s -- "$@"; }',
-    'helper --check',
+    ...preflight(pod),
     ...(monitor ? [
       'export tag=' + marker,
       'curl() {',
@@ -94,9 +192,6 @@ export async function verifyWeight(pod: Pod, file: LoraFile, command = ssh, requ
       '}',
       'export -f curl',
     ] : []),
-    'dir=/workspace/ComfyUI/models/loras',
-    'test "$(realpath "$dir")" = "$dir"',
-    'test "$(findmnt -n -T "$dir" -o TARGET)" = /workspace',
     "name='" + name + "'",
     'path="$dir/$name"',
     'check() {',
@@ -138,19 +233,12 @@ export async function verifyWeight(pod: Pod, file: LoraFile, command = ssh, requ
       else if (/^\d+$/.test(value) && Number(value) <= file.size) report?.({ phase: 'downloading', bytes: Number(value) });
     }
   };
-  const encoded = Buffer.from(script).toString('base64');
-  const input = encoded.length <= 3800 ? 'echo ' + encoded :
-    '(\n' + encoded.match(/.{1,3000}/g)!.map(part => 'echo ' + part).join('\n') + '\n)';
-  const out = await command(['-F', 'none', '-tt', '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes',
-    '-o', 'StrictHostKeyChecking=yes', '-o', 'ConnectTimeout=12', '-i', pod.identity, pod.login + '@ssh.runpod.io'],
-    input + ' | base64 -d | bash; exit $?\n', signal, report && stream);
+  const out = await runScript(pod, script, command, signal, report && stream);
   const lines = out.replaceAll('\r', '').split('\n');
   const verified = lines[lines.indexOf(marker) - 1];
   if (verified !== expected) throw Error('Weight verification failed');
   report?.({ phase: 'registering' });
-  const res = await request('https://' + pod.pod + '-8188.proxy.runpod.net/object_info/LoraLoaderModelOnly',
-    { redirect: 'error', signal: AbortSignal.any([AbortSignal.timeout(15000), ...(signal ? [signal] : [])]) });
-  const names = res.ok && (await res.json()).LoraLoaderModelOnly.input.required.lora_name[0];
+  const names = await models(pod, request, signal);
   if (!Array.isArray(names) || !names.includes(verified)) throw Error('Refresh ComfyUI models');
   return verified;
 }

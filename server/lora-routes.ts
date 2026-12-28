@@ -4,14 +4,14 @@ import type { ProjectStore } from './projects/store.ts';
 import { Hono } from 'hono';
 import { draftRoutes } from './lora-draft.ts';
 import type { ProviderService } from './providers/store.ts';
-import { binding, getPod, verifyWeight, type Pod } from './lora-pod.ts';
+import { binding, getPod, verifyWeight, podConnection, podStatus, checkConnection } from './lora-pod.ts';
 import { fileId, importH3, readCard } from './lora-source.ts';
 import { database, catalog, checkStack, clearInstall, recordInstall, removeResult, saveCombo, saveNotes, syncFiles } from './lora-library.ts';
 
 type InstallJob = Pick<LoraFile, 'id' | 'revision' | 'sha256'> & { target: string; basename: string; progress: LoraProgress };
 
 export function loraRoutes(providers: Pick<ProviderService, 'configPath' | 'listProviders' | 'getAgentProviderApiKey'>, storage: string | ProjectStore, desktop: boolean,
-  source?: () => Promise<LoraFile[]>, install = verifyWeight) {
+  source?: () => Promise<LoraFile[]>, install = verifyWeight, check = checkConnection) {
   const root = typeof storage === 'string' ? storage : storage.projectsRoot;
   const app = new Hono();
   if (desktop) app.route('/draft', draftRoutes(providers, root));
@@ -22,13 +22,9 @@ export function loraRoutes(providers: Pick<ProviderService, 'configPath' | 'list
   const key = (target: string, file: LoraFile) => [target, file.id, file.revision, file.sha256].join(':');
   const library = async () => {
     if (!desktop) return { ...catalog(root), podReady: false };
-    let target: Pod;
-    try {
-      target = await pod();
-    } catch (error) {
-      if (!(error instanceof Error)) throw error;
-      return { ...catalog(root), podReady: false };
-    }
+    const state = podStatus(providers.configPath, await providers.listProviders(), root);
+    if (!state.pod) return { ...catalog(root), podReady: false, podIssue: state.error };
+    const target = state.pod;
     const result = catalog(root, binding(target));
     for (const file of result.files) file.progress = jobs.get(key(binding(target), file))?.progress;
     return { ...result, podReady: true };
@@ -42,6 +38,11 @@ export function loraRoutes(providers: Pick<ProviderService, 'configPath' | 'list
       ({ id, revision, sha256, progress })));
   });
   if (desktop) {
+    const connect = podConnection(providers.configPath, root, () => providers.listProviders(), check);
+    app.post('/connection', bodyLimit({ maxSize: 1024 }), async c => {
+      c.header('Cache-Control', 'no-store');
+      return c.json(await connect(await c.req.json()));
+    });
     app.get('/lead/:role', c => {
       const role = leadRoles.find(value => value === c.req.param('role'));
       if (!role) return c.notFound();

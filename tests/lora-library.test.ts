@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { importH3, readCard } from '../server/lora-source.ts';
 import { catalog, checkStack, clearInstall, recordInstall, recordResult, saveNotes, syncFiles } from '../server/lora-library.ts';
-import { getPod, verifyWeight } from '../server/lora-pod.ts';
+import { checkConnection, getPod, verifyWeight } from '../server/lora-pod.ts';
 import { slotFor } from '../shared/lora.ts';
 import { loraRoutes } from '../server/lora-routes.ts';
 
@@ -229,4 +229,68 @@ test('removing history clears only the matching cover and cannot be undone by ch
   assert.deepEqual({ ...a.personal, cover: a.personal?.cover }, { ...personal, cover: undefined });
   assert.deepEqual(b.personal, personal);
   assert.equal(b.results.length, 2);
+});
+
+test('changing pods needs a matching checked login and explicit save against unchanged settings', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'binding-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const path = join(root, 'lora-runpod.json');
+  const old = { pod: 'old', login: 'old-test', volume: 'disk', identity: join(root, 'private'), projectsRoot: root };
+  const base = 'https://demo-8188.proxy.runpod.net/';
+  const provider = { id: 'local-minimax-h3', kind: 'local-video' as const, name: 'H3', enabled: true,
+    notes: 'engine=comfyui;ref2va=companion', baseUrl: base };
+  const config = { configPath: join(root, 'config.json'), listProviders: async () => [provider], getAgentProviderApiKey: async () => undefined };
+  const [file] = await source();
+  syncFiles(root, [file]);
+  recordInstall(root, 'old/disk', file, 'sky.safetensors');
+  let calls = 0;
+  const app = loraRoutes(config, root, true, source, undefined, async pod => {
+    calls++;
+    return checkConnection(pod, async (args, input) => {
+      assert.equal(args.at(-1), 'demo-user@ssh.runpod.io');
+      const script = Buffer.from(input.split(' ')[1], 'base64').toString();
+      assert.doesNotMatch(script, /curl|resolve\/|huggingface/);
+      assert.match(script, /helper --check/);
+      return script.split('echo ').at(-1)!.split(';')[0] + '\r\n';
+    }, async url => {
+      assert.equal(url, base + 'object_info/LoraLoaderModelOnly');
+      return Response.json({ LoraLoaderModelOnly: { input: { required: { lora_name: [[]] } } } });
+    });
+  });
+  const state = async () => (await app.request('/')).json();
+  const submit = async (body: object) => (await app.request('/connection', { method: 'POST', body: JSON.stringify(body) })).json();
+  assert.equal((await loraRoutes(config, root, false).request('/connection', { method: 'POST' })).status, 404);
+  assert.equal((await state()).podIssue, 'settings');
+  await assert.rejects(readFile(path));
+  await writeFile(path, JSON.stringify({ ...old, projectsRoot: join(root, 'wrong') }));
+  assert.equal((await submit({ login: 'demo-user' })).error, 'settings');
+  await writeFile(path, JSON.stringify(old));
+  for (const url of [base + 'path', base + '?x', base.replace('https', 'http'), base.replace('.net', '.net.example')]) {
+    provider.baseUrl = url;
+    assert.equal((await submit({ login: 'demo-user' })).error, 'provider');
+  }
+  provider.baseUrl = base;
+  assert.equal((await state()).podIssue, 'mismatch');
+  for (const login of ['old-user', 'demo-user;echo', 'ssh demo-user@other', 'demo-user -V', 'demo-']) {
+    assert.equal((await submit({ login })).error, 'login');
+  }
+  assert.equal(calls, 0);
+  const checked = await submit({ login: 'ssh demo-user@ssh.runpod.io' });
+  assert.ok(checked.ticket);
+  assert.doesNotMatch(JSON.stringify(checked), /private|user|disk/);
+  assert.equal(await readFile(path, 'utf8'), JSON.stringify(old));
+  provider.baseUrl = base.replace('demo', 'other');
+  assert.equal((await submit({ ticket: checked.ticket })).error, 'changed');
+  provider.baseUrl = base;
+  await writeFile(path, JSON.stringify({ ...old, volume: 'new' }));
+  assert.equal((await submit({ ticket: checked.ticket })).error, 'changed');
+  await writeFile(path, JSON.stringify(old));
+  const { ticket } = await submit({ login: 'demo-user' });
+  assert.deepEqual(await submit({ ticket }), { checked: true });
+  assert.equal((await submit({ ticket })).error, 'changed');
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { ...old, pod: 'demo', login: 'demo-user' });
+  const reopened = await (await loraRoutes(config, root, true).request('/')).json();
+  assert.equal(reopened.podReady, true);
+  assert.equal(reopened.files[0].installed, undefined);
+  assert.equal(catalog(root, 'old/disk').files[0].installed, 'sky.safetensors');
 });
