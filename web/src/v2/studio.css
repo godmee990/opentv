@@ -54,3 +54,6 @@
 }
 .v2-detail pre { white-space: pre-wrap; }
 .v2-detail::backdrop { background: var(--od-overlay); }
+
+.v2-studio .lab-progress { display: grid; gap: var(--od-space-6); }
+.v2-studio .lab-progress progress { width: 100%; }

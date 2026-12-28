@@ -9,21 +9,21 @@ import { lab } from '../api/lab';
 import { actions } from '../api/actions';
 import { DirectorImage } from './DirectorImage';
 import { Angles, Waiting } from './DirectorChat';
-import { useTransfers } from './LabInstall';
+import { DownloadProgress, useTransfers } from './LabInstall';
 import { LabHistory } from './LabHistory';
 
-export function DirectorPipeline({ shot: s, patch, assets, pose, poses, loras, openTrace, expand, render,
+export function DirectorPipeline({ shot: s, patch, assets, pose, poses, loras, refresh, openTrace, expand, render,
   run, setRun, fail, waiting, translating, translate }: {
   translating: boolean; translate: () => void;
   shot: DirectorShot; patch: (data: Partial<DirectorShot>) => void; assets: ReferenceAsset[];
-  poses: ActionPose[]; pose?: ActionPose; loras: Lora[]; openTrace: (id: string) => void; expand: () => void; render: () => void;
+  refresh: () => void; poses: ActionPose[]; pose?: ActionPose; loras: Lora[]; openTrace: (id: string) => void; expand: () => void; render: () => void;
   run: LoraRun | null; setRun: (run: LoraRun | null) => void; fail: (e: Error) => void; waiting: boolean;
 }) {
   const t = useI18n().v2;
   const d = t.rated;
   const l = t.lab;
   const item = loras.find(a => a.id === s.loraId);
-  const { transfers, install } = useTransfers(item, fail);
+  const { transfers, install } = useTransfers(item, fail, refresh);
   const status = item && (transfers[item.id]?.status ?? item.installStatus ?? 'not_installed');
   const blocked = !!s.loraId && status !== 'installed';
   const { linked, others } = groupDirectorLoras(loras, pose, transfers);
@@ -72,12 +72,13 @@ export function DirectorPipeline({ shot: s, patch, assets, pose, poses, loras, o
           onChange={e => patch({ loraStrength: Number(e.target.value) })} /></label>
       </div>
       <div className="v2-actions">
-        {status && <strong className={blocked ? 'v2-fail' : 'v2-pass'}>{l.badges[status]}</strong>}
+        {status && <strong className={status === 'downloading' ? '' : blocked ? 'v2-fail' : 'v2-pass'}>{l.badges[status]}</strong>}
         {blocked && item && <Button variant="secondary" disabled={status === 'downloading'}
-          onClick={() => install(item.id).catch(fail)}>{l.install}</Button>}
+          onClick={() => install(item.id).catch(fail)}>{status === 'failed' ? l.retryInstall : l.install}</Button>}
         <label><input type="checkbox" checked={s.includeTriggerWords}
           onChange={e => patch({ includeTriggerWords: e.target.checked })} /> {l.includeTriggerWords}</label>
       </div>
+      {item && <DownloadProgress transfer={transfers[item.id]} />}
       {item && transfers[item.id]?.error && <p role="alert">{transfers[item.id].error}</p>}
     </section>
     <section>

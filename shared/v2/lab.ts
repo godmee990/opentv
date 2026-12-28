@@ -13,7 +13,7 @@ export type Example = Parameters & {
 };
 export type Transfer = {
   status: 'installed' | 'not_installed' | 'downloading' | 'failed'; percent: number;
-  bytesDownloaded: number; totalBytes: number; fileName: string; error?: string;
+  verifying?: boolean; bytesDownloaded: number; totalBytes: number; fileName: string; error?: string;
 };
 export type Lora = Review & {
   installedVolumeId?: string; installedFileName?: string; legacyId?: string; originalFileName?: string; legacyFileNames?: string[]; installStatus?: Transfer['status'];

@@ -1,6 +1,7 @@
 export const labEn = {
   installStatus: 'Install status', badges: { installed: 'Installed', not_installed: 'Not installed', downloading: 'Downloading', failed: 'Failed' },
   installed: 'Installed on RunPod', not_installed: 'Not installed on RunPod', downloading: 'Downloading',
+  connecting: 'Connecting to RunPod SSH', verifying: 'Verifying the file and refreshing ComfyUI',
   install: 'Install on RunPod', installFailed: 'Download failed', retryInstall: 'Retry download', check: 'Check RunPod SSH',
   bind: 'Save SSH binding', checked: 'Connection verified', sshHost: 'Host', sshUser: 'User', sshPort: 'Port',
   remoteLorasDir: 'LoRA directory', sshKeyPath: 'Private key path', importUrl: 'Import URL or Civitai model',
@@ -30,6 +31,7 @@ export const labEn = {
 export const labZh: typeof labEn = {
   installStatus: '安装状态', badges: { installed: '已安装', not_installed: '未安装', downloading: '下载中', failed: '失败' },
   installed: '已安装到 RunPod', not_installed: '未安装到 RunPod', downloading: '下载中',
+  connecting: '连接 RunPod SSH', verifying: '校验并刷新 ComfyUI',
   install: '下载并安装到 RunPod', installFailed: '下载失败', retryInstall: '重试下载', check: '检查 RunPod SSH 连接',
   bind: '保存 SSH 绑定', checked: '已验证连接', sshHost: 'SSH 主机', sshUser: '用户名', sshPort: '端口',
   remoteLorasDir: 'LoRA 目录', sshKeyPath: '私钥路径', importUrl: '导入 URL 或 Civitai 模型',

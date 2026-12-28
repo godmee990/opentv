@@ -42,6 +42,16 @@ export function installRoutes(dir: string, configDir: string, send: typeof fetch
   const settings = settingsStore(dir);
   const { loras, upsert } = labStore(dir);
   const progress = new Map<string, Transfer>();
+  api.get('/loras', c => {
+    const { q, tag, rating } = c.req.query();
+    const items = loras.list();
+    for (const item of items) {
+      if (progress.get(item.id)?.status === 'downloading') item.installStatus = 'downloading';
+    }
+    return c.json(items.filter(item => (!rating || item.rating === rating) && (!tag || item.tags.includes(tag))
+      && (!q || [item.displayName, item.fileName, item.triggerWords, item.category, item.notes, ...item.tags]
+        .some(value => value.toLowerCase().includes(q.toLowerCase())))));
+  });
   function defaults() {
     const config = settings.read().localH3;
     const local = legacyBinding(configDir);
@@ -105,6 +115,7 @@ export function installRoutes(dir: string, configDir: string, send: typeof fetch
       state.bytesDownloaded = bytes;
       if (state.totalBytes) state.percent = Math.min(99, Math.floor(bytes * 100 / state.totalBytes));
     }).then(async () => {
+      state.verifying = true;
       if (!(await discover(config, send)).includes(state.fileName)) throw new LabError('Refresh ComfyUI models', 502);
       const row = loras.get(item.id);
       loras.save(item.id, { ...row, installStatus: 'installed', installedVolumeId: target.networkVolumeId, installedFileName: state.fileName });

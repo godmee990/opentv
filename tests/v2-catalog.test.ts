@@ -117,9 +117,12 @@ test('SSH settings and retry transfer expose bytes until ComfyUI registration su
   const partial = await request(path, 'POST');
   assert.equal(partial.percent, 50);
   assert.equal(partial.bytesDownloaded, 100);
+  assert.equal((await request('/loras'))[0].installStatus, 'downloading');
+  assert.deepEqual(await request(path + '-status'), partial);
   gate.resolve();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal((await request(path + '-status')).status, 'installed');
+  assert.equal((await request('/loras'))[0].installStatus, 'installed');
 });
 
 test('queue estimates yield to exact steps and expansion reports only the active gateway request', async t => {

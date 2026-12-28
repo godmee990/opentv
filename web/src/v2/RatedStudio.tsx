@@ -183,6 +183,7 @@ export function RatedStudio({ openTrace }: { openTrace: (id: string) => void }) 
                   ref2vaPrompt: '', ref2vaPromptZh: '', translateTraceId: null, expandTraceId: null });
               }} />
             <DirectorPipeline key={shot.shotId} shot={shot} patch={patch} assets={assets} poses={poses} pose={poses.find(p => p.poseId === shot.poseId)}
+              refresh={() => lab.loras().then(rows => setCatalog(prev => prev && { ...prev, loras: rows })).catch(fail)}
               loras={loras} openTrace={openTrace} run={detail.run} setRun={setRun} fail={fail}
               waiting={busy === 'expand'} translating={busy === 'translate'}
               translate={() => perform('translate', async () => {

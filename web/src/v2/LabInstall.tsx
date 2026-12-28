@@ -5,7 +5,7 @@ import type { SshBinding } from '@shared/v2/types';
 import { lab } from '../api/lab';
 import { useI18n } from '../store/useI18n';
 
-export function useTransfers(item: Lora | undefined, fail: (error: Error) => void) {
+export function useTransfers(item: Lora | undefined, fail: (error: Error) => void, refresh?: () => void) {
   const [transfers, setTransfers] = useState<Record<string, Transfer>>({});
   useEffect(() => {
     if (!item) return;
@@ -20,6 +20,7 @@ export function useTransfers(item: Lora | undefined, fail: (error: Error) => voi
     for (const [id, current] of Object.entries(transfers)) {
       if (current.status !== 'downloading') continue;
       lab.transfer(id).then(next => {
+        if (next.status === 'installed') refresh?.();
         setTransfers(prev => prev[id] === current ? { ...prev, [id]: next } : prev);
       }).catch(fail);
     }
@@ -37,6 +38,18 @@ export function useTransfers(item: Lora | undefined, fail: (error: Error) => voi
     setTransfers(prev => Object.fromEntries(Object.entries(prev).filter(([, value]) => value.status === 'downloading')));
   }
   return { transfers, install, synced };
+}
+
+export function DownloadProgress({ transfer }: { transfer?: Transfer }) {
+  const copy = useI18n().v2.lab;
+  if (transfer?.status !== 'downloading') return null;
+  const { percent, bytesDownloaded, totalBytes, verifying } = transfer;
+  const mb = (bytes: number) => (bytes / 1_000_000).toFixed(1) + ' MB';
+  return <div className="lab-progress" role="status">
+    <progress aria-label={copy.downloading} value={totalBytes ? percent : undefined} max={100} />
+    <span>{verifying ? copy.verifying : bytesDownloaded ? copy.downloading : copy.connecting}
+      {totalBytes ? ' · ' + percent + '% · ' + mb(bytesDownloaded) + ' / ' + mb(totalBytes) : ' · ' + mb(bytesDownloaded)}</span>
+  </div>;
 }
 
 export function LabInstall({ item, transfer, install, fail }: {
@@ -76,10 +89,7 @@ export function LabInstall({ item, transfer, install, fail }: {
     <small>{transfer?.fileName ?? item.fileName}
       {item.installedFileName && item.installedFileName !== transfer?.fileName && ' · ' + item.installedFileName}
       {!item.downloadUrl && status !== 'installed' && copy.noSource}</small>
-    {transfer && pending && <div className="lab-progress">
-      <progress value={transfer.totalBytes ? transfer.percent : undefined} max={100} />
-      {transfer.bytesDownloaded.toLocaleString()} / {transfer.totalBytes.toLocaleString()} B
-    </div>}
+    <DownloadProgress transfer={transfer} />
     {transfer?.error && <p role="alert">{transfer.error}</p>}
     <details>
       <summary>{copy.check} · {copy.bind}</summary>

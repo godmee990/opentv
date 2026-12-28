@@ -46,12 +46,6 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch, ho
     return c.json({ error: 'Cannot access LoRA Lab storage or bridge' }, 500);
   });
   api.route('/', installRoutes(dir, configDir, send, home));
-  api.get('/loras', c => {
-    const { q, tag, rating } = c.req.query();
-    return c.json(loras.list().filter(item => (!rating || item.rating === rating) && (!tag || item.tags.includes(tag))
-      && (!q || [item.displayName, item.fileName, item.triggerWords, item.category, item.notes, ...item.tags]
-        .some(value => value.toLowerCase().includes(q.toLowerCase())))));
-  });
   api.post('/loras/sync', async c => {
     const names = await discover(settings.read().localH3, send);
     return c.json(syncCatalog(dir, configDir, settings.read().localH3, names));
