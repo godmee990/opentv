@@ -118,6 +118,7 @@ async function ssh(args: string[], input: string, signal?: AbortSignal, stream?:
 function preflight(pod: Pod) {
   return [
     'set -euo pipefail',
+    'echo',
     'test "$RUNPOD_POD_ID" = ' + pod.pod,
     'export RUNPOD_VOLUME_ID=' + pod.volume,
     'bytes=$(base64 -w0 /workspace/opentv/runpod-volume.sh)',

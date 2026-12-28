@@ -254,7 +254,8 @@ test('changing pods needs a matching checked login and explicit save against unc
       const script = Buffer.from(input.split(' ')[1], 'base64').toString();
       assert.doesNotMatch(script, /curl|resolve\/|huggingface/);
       assert.match(script, /helper --check/);
-      return script.split('echo ').at(-1)!.split(';')[0] + '\r\n';
+      const marker = script.split('echo ').at(-1)!.split(';')[0];
+      return '\x1b[?2004l' + (script.includes('\necho\n') ? '\r\n' : '') + marker + '\r\n';
     }, async url => {
       assert.equal(url, base + 'object_info/LoraLoaderModelOnly');
       return Response.json({ LoraLoaderModelOnly: { input: { required: { lora_name: [[]] } } } });
