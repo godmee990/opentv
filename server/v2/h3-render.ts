@@ -57,7 +57,8 @@ function approval(configDir: string, config: H3, name: string, item?: Lora) {
       const files = db.prepare(`SELECT id, source, ${aliases ? `EXISTS (SELECT 1 FROM legacy_names l
         WHERE l.id=files.id AND l.name=$name AND substr(l.pod, -length($volume)-1)='/' || $volume)` : '0'} AS alias
         FROM files WHERE available=1 AND NOT EXISTS (SELECT 1 FROM installs WHERE id=files.id)`);
-      for (const row of files.all(...(aliases ? [{ $name: name, $volume: volume }] : []))) {
+      const candidates = aliases ? files.all({ $name: name, $volume: volume }) : files.all();
+      for (const row of candidates) {
         if (item.legacyId && row.id !== item.legacyId) continue;
         const source = JSON.parse(String(row.source));
         if (item.sha256 && source.sha256 !== item.sha256) continue;
