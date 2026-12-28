@@ -3,7 +3,22 @@ import type { LlmCallRecord, PublicSettings } from './types.ts';
 export const roles = ['male', 'female', 'other'] as const;
 export const ratings = ['normal', 'good', 'excellent'] as const;
 export type Review = { rating: typeof ratings[number] | null; notes: string };
+export type Parameters = {
+  strength?: number; width?: number; height?: number; durationSec?: number; steps?: number; cfg?: number; samplePrompt?: string;
+};
+export type Example = Parameters & {
+  id: string; mediaKind: 'image' | 'video'; url: string; thumbnailUrl?: string; localPath?: string;
+  prompt?: string; negativePrompt?: string; seed?: number; notes?: string;
+};
+export type Transfer = {
+  status: 'installed' | 'not_installed' | 'downloading' | 'failed'; percent: number;
+  bytesDownloaded: number; totalBytes: number; fileName: string; error?: string;
+};
 export type Lora = Review & {
+  installedFileName?: string; legacyId?: string; originalFileName?: string; legacyFileNames?: string[]; installStatus?: Transfer['status'];
+  downloadUrl?: string; fileSizeBytes?: number; sha256?: string; usageGuide?: string; recommendedParams?: Parameters;
+  examples?: Example[]; sourceUrl?: string; civitaiModelId?: string; civitaiVersionId?: string;
+  editedFields?: string[];
   id: string; fileName: string; displayName: string; triggerWords: string; defaultStrength: number;
   category: string; tags: string[]; sourceStatus: 'manual' | 'synced'; createdAt: string; updatedAt: string;
 };
@@ -44,10 +59,14 @@ export type Expansion = ReturnType<typeof expansionModel> & Pick<LlmCallRecord,
   assetManifest: ReturnType<typeof buildRef2vaManifest>;
 };
 export type Render = Shot & {
+  steps?: number; cfg?: number;
   finalPrompt: string; loraStrength: number; seed: number; width: number; height: number; durationSec: number;
   llmTraceId: string | null; reusedPromptFromRunId: string | null;
 };
+export type Stage = 'submitting' | 'queued' | 'running' | 'downloading' | 'succeeded' | 'failed';
 export type LoraRun = Render & Review & {
+  stage?: Stage; stageLabel?: string; progressPercent?: number; currentStep?: number; totalSteps?: number;
+  elapsedMs?: number; queuePosition?: number; estimated?: boolean;
   runId: string; loraFileName: string; assetManifestJson: string; h3PayloadSummaryJson: string;
   modelUsed: string | null; promptSlotId: string | null; h3JobId: string | null;
   status: 'queued' | 'running' | 'succeeded' | 'failed'; outputVideoPath: string | null;

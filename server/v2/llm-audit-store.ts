@@ -17,6 +17,16 @@ export function auditStore(dir: string) {
         CREATE INDEX IF NOT EXISTS runs_by_lora ON v2_lora_runs(json_extract(record,'$.loraId'));
         CREATE TABLE IF NOT EXISTS v2_prompt_overrides (
           slot_id TEXT PRIMARY KEY, custom_text TEXT NOT NULL, note TEXT NOT NULL, updated_at TEXT NOT NULL)`);
+      const columns = new Set(db.prepare('PRAGMA table_xinfo(v2_loras)').all().map(row => row.name));
+      for (const key of ['installStatus', 'legacyFileNamesJson', 'downloadUrl', 'fileSizeBytes', 'sha256', 'usageGuide',
+        'recommendedParamsJson', 'examplesJson', 'sourceUrl', 'civitaiModelId', 'civitaiVersionId']) {
+        if (columns.has(key)) continue;
+        const field = key.replace(/Json$/, '');
+        const type = key === 'fileSizeBytes' ? 'INTEGER' : 'TEXT';
+        db.exec("ALTER TABLE v2_loras ADD COLUMN " + key + " " + type +
+          " GENERATED ALWAYS AS (json_extract(record,'$." + field + "'))");
+      }
+      db.exec('CREATE TABLE IF NOT EXISTS v2_legacy_loras (id TEXT PRIMARY KEY, record TEXT NOT NULL)');
       return work(db);
     } finally {
       db.close();
