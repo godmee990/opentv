@@ -11,20 +11,21 @@ export const previousModules = {
   'web/dist/assets/media-refs-aNk89gor.js': 'cef07bc5eb61d60454fc32bd515b47971674c1ed992440b7102683d6b7905479',
 };
 export const labRevision = '3edabeaa47cd04b3de33ad75fee0efab7a6fe48f';
-export const integrationBase = '334e9517d2cdb47cbe6e7b88ba731cdcc170b7a9';
+export const integrationBase = '9902727f337ad336b333dd1a3b714e13e075d148';
+export const directorRevision = '334e9517d2cdb47cbe6e7b88ba731cdcc170b7a9';
 export const centerRevision = '6e010674357914a20e01ca3790a49cd627c178ff';
 export const tagsRevision = 'f04789ed4f42c6cf2ab85458e0a7e9c2a3afbff6';
 export const modeRevision = '47ddc286fce88a4697d114d03d797e5a380a7335';
 export const dockRevision = '30e006173d3616621e21855174779ef64fc64f1b';
-export const targetTree = '520a46aed93a04f11dc877f35a93dafe4c31a350e5ea7298e9cb0d6ea30f5cbb';
-export const originalFiles = '1049a149be50a4b00a23d6a2b944e81940b8f896c9e97ec0159e16e9ce4260a3';
+export const targetTree = '8206a1a39a71747be06fecaa7a57b599aa2e1c9e6a42d02924dada7c86ef4209';
+export const originalFiles = '32136e474eeccc20ebf713befdab3ac4fc846b605cc1cd9da953f1d75e25cde0';
 export const recoveryServer = '01295e191d3a7130214a5b31b1676bc7f1373c63d92a3180b4b723847a863fd0';
 export const timedServer = 'd7c279b4174250bf3d7877ae3ef0826994809513c44f1cba73cd546542173f4c';
 export const freeformServer = '2bae770cc14ba38ab1570b7a05c88f7334c5c38321cf0758cbf8450f43478cfe';
 export const freeformWeb = '65e829d767320b6c4718365f1c0e7a163adfd28af345605c9c908e7811165606';
 export const independentServer = '6ca70caaa338d918be40ec76454da369ea271ffa74e41bcb2de993c423a035e9';
 export const draftServer = '5dcc32ec84613b7a5689565f52a65616c61f4c77421cfd997241b89395596c2c';
-export const productionServer = 'ab7c15a79325ffc0dd3f68c42b3ff014bec3313f1fda8d73713fb1f4d6e554ae';
+export const productionServer = '4aa301d3489099b96291ea8ba8c8726d1df937aa8a033ce65315a605d7d2f680';
 export const modeServer = 'f9ead31cc4acc9e5d6373cd6c71faa00c2c6c7487ef99d00c4ddeea05958d398';
 export const dockServer = '1c3509e76e94cd902712f4d8d407e687ffc77a6a0284513e6a167f91e462c2f8';
 export const historyServer = 'c9aec1ecbc6acf2ea3caaad10ce0b654554dd568f668af1545525bb55da54463';
@@ -33,7 +34,7 @@ export const timedWeb = 'def67f7d8e9f8801021e06b4433df139734b288dcf7e942cac9b2b0
 export const independentWeb = '7a8315aaecb91863e0588d5216151c053d9951db1c1b997b8b0ca2652de2ccb1';
 export const draftWeb = '050133e5cdd1a6dd5356b4f2655dcbc9d5790517c154f765e348aa03529f94f8';
 export const flLoraWeb = '2a28d8ef350efbdcd699682d429ca95c4e2de8bc23cb6a8066461f75ec4aea8e';
-export const productionWeb = '0b83e68af3a541913b1cca34dcc20c7149700f9cbbfbd0afeda0bd2e6d690342';
+export const productionWeb = '8fb4d81239c21789a2d015e3eddf8e71032ae20f96aa11840281b215e056aa14';
 export const modeWeb = '922f8c664ee6d2783a35fcdf7798b8e71ac91cdc434cdd336b2d10609892d42e';
 export const dockWeb = 'b239a855a9be0d78c2ccf11e63eac0b40f4e7505a1eff0ea76a6fa2d5cf3eec8';
 export const historyWeb = '8a48ef1350bfddeefc901f33d32a5010521cd610f155338837c203cc812272eb';
@@ -178,10 +179,17 @@ export const centerV2Modules = {
   'chunks/chunk-T33KJBYI.mjs': 'e706a1c5f73f67356624d3fd2321165749c6229017097e7c42d751000f4c9d04',
   'web/dist/assets/media-refs-CHi_ZyqG.js': '19c74633b2fdc983549d381a864489c212a274725473f16f72fcec956837c3d0'
 };
-export const promptModules = {
+export const centerV3Server = 'ab7c15a79325ffc0dd3f68c42b3ff014bec3313f1fda8d73713fb1f4d6e554ae';
+export const centerV3Web = '0b83e68af3a541913b1cca34dcc20c7149700f9cbbfbd0afeda0bd2e6d690342';
+export const centerV3Modules = {
   'chunks/chunk-T33KJBYI.mjs': 'e706a1c5f73f67356624d3fd2321165749c6229017097e7c42d751000f4c9d04',
   'chunks/chunk-T6QLHSRT.mjs': 'a73c89fd9bbfb847990eedc7a71d1ec201831c4f1de83c21ef15f87f5c99e1c6',
   'web/dist/assets/storyboard-plan-DAds4iwX.js': '432406e1f40f3bb8a23e5b75784e9bb375754af45cb23b018e01905d9eb067dd'
+};
+export const promptModules = {
+  'chunks/chunk-T33KJBYI.mjs': 'e706a1c5f73f67356624d3fd2321165749c6229017097e7c42d751000f4c9d04',
+  'chunks/chunk-T6QLHSRT.mjs': 'a73c89fd9bbfb847990eedc7a71d1ec201831c4f1de83c21ef15f87f5c99e1c6',
+  'web/dist/assets/storyboard-plan-28Dcd77r.js': '0f4df5c98bf5ea3ed954ed98fdfe7686fd9fd9e81cc8ac974040781937e5782b'
 };
 export const modeModules = {
   'chunks/chunk-272ESWQU.mjs': '0e724592cf2df715e782e67fb4767be83ce4c3da0a44f8940acb5452516c4631',

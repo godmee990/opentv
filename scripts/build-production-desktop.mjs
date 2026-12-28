@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, existsSync, cpSync, readdirSync, statSync } from 'node:fs';
 import { checkBudgets } from '../desktop/scripts/budgets.cjs';
 import { join, resolve } from 'node:path';
-import { labRevision, dockRevision, modeRevision, centerRevision as desktopRevision, integrationBase as directorRevision, tagsRevision } from './production-bundles.mjs';
+import { labRevision, dockRevision, modeRevision, centerRevision as desktopRevision, directorRevision, integrationBase as bindingRevision, tagsRevision } from './production-bundles.mjs';
 import { compilePrompt } from './deploy-opentv-prompts.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -95,6 +95,10 @@ function prepare(dir) {
     '--', 'server', 'shared', 'web/src', ':!server/index.ts', ':!server/workflows/execution-guard.ts',
     ':!server/workflows/executor.ts', ':!server/workflows/run-review.ts');
   run(dir, 'git', 'apply', '--no-index', director, join(root, 'scripts/opentv-director-0.1.13.patch'));
+  const binding = join(dir, 'lora-binding.patch');
+  run(root, 'git', 'diff', '--output=' + binding, directorRevision, bindingRevision,
+    '--', 'server', 'shared', 'web/src');
+  run(dir, 'git', 'apply', '--no-index', binding);
   const client = join(dir, 'web/src/api/client.ts');
   write(client, read(client)
     .replace("mediaChoice?: import('@shared/media-retry').MediaChoice,", "mediaChoice?: import('@shared/media-retry').MediaChoice, onSubmitted?: (job: WorkflowJob) => void,")
