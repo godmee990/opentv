@@ -5,13 +5,14 @@ import { h3Binding } from '@shared/h3-routing';
 import { leadRoles, loraPrompt, slotFor, testPrompt, validTestPrompt, type LeadRole, type LoraEntry, type LoraTestTarget } from '@shared/lora';
 import type { AssetRef } from '@shared/types';
 import { api } from '../api/client';
-import { loadLead, saveLead, prepareLoraTest } from '../api/lora';
+import { ApiError } from '../api/job-poll';
+import { checkRef2va, loadLead, saveLead, prepareLoraTest } from '../api/lora';
 import { useAppStore } from '../store/useAppStore';
 import { useLoraCopy } from './useLoraCopy';
 
 type State = { phase: 'draft' | 'reviewing' | 'submitting' | 'running' }
   | { phase: 'review'; target: LoraTestTarget; signature: string; host: string; prompt: string }
-  | { phase: 'error'; target?: LoraTestTarget }
+  | { phase: 'error'; target?: LoraTestTarget; message?: string }
   | { phase: 'complete'; project: string; asset: AssetRef };
 
 function LeadImage({ image, role, change }: { image?: File; role: LeadRole; change: (file?: File) => void }) {
@@ -114,6 +115,13 @@ export function LoraQuickTest({ file, example, insertTriggers, strength, refresh
         }
         throw Error('No confirmed result');
       } else {
+        if (roles.length) {
+          const status = await checkRef2va();
+          if (status !== 'ready') {
+            set({ phase: 'error', message: t.ref2va[status] });
+            return;
+          }
+        }
         const form = new FormData();
         for (const [key, value] of Object.entries({ id: slot.id, revision: slot.revision, installed: slot.name,
           prompt, seed, strength: weight, insert })) form.set(key, String(value));
@@ -130,8 +138,12 @@ export function LoraQuickTest({ file, example, insertTriggers, strength, refresh
         throw Error('Invalid H3 review');
       }
       set({ phase: 'review', target, signature, host: refs.host, prompt: row.h3?.prompt ?? preview });
-    } catch {
-      set({ phase: 'error', target: state.phase === 'error' ? state.target : undefined });
+    } catch (error) {
+      const body = error instanceof ApiError ? error.body : undefined;
+      const code = body && typeof body === 'object' && 'code' in body ? body.code : undefined;
+      const message = code === 'h3_ref2va_config' ? t.ref2va.configure
+        : typeof code === 'string' && code.startsWith('video_ref_') ? q.references : q.error;
+      set({ phase: 'error', message, target: state.phase === 'error' ? state.target : undefined });
     } finally {
       lock.current = false;
     }
@@ -194,7 +206,7 @@ export function LoraQuickTest({ file, example, insertTriggers, strength, refresh
       <h3>{q.complete}</h3><video controls src={api.getAssetFileUrl(state.project, state.asset)} />
       <Button variant="plain" onClick={() => close(true)}>{q.rate}</Button>
     </>}
-    {((sync === 'ready' && !valid) || state.phase === 'error') && <p role="alert">{state.phase === 'error' && state.target ? q.uncertain : q.error}</p>}
+    {((sync === 'ready' && !valid) || state.phase === 'error') && <p role="alert">{state.phase === 'error' ? state.target ? q.uncertain : state.message : q.error}</p>}
     <div className="lr-row">
       {(state.phase === 'review' || (state.phase === 'error' && state.target)) &&
         <Button variant="plain" onClick={() => set({ phase: 'draft' })}>{q.edit}</Button>}

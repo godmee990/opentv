@@ -1,7 +1,7 @@
 import { Button } from 'open-design-ui/button';
 import { useState } from 'react';
 import type { PodIssue } from '@shared/lora';
-import { connectPod } from '../api/lora';
+import { checkRef2va, connectPod } from '../api/lora';
 import { useLoraCopy } from './useLoraCopy';
 
 export function LoraPod({ issue, refresh }: { issue?: PodIssue; refresh: () => Promise<void> }) {
@@ -18,11 +18,11 @@ export function LoraPod({ issue, refresh }: { issue?: PodIssue; refresh: () => P
     show('');
     confirm(undefined);
     try {
-      const result = await connectPod(ticket ? { ticket } : { login: login.trim() });
+      const [result, status] = await Promise.all([connectPod(ticket ? { ticket } : { login: login.trim() }), checkRef2va()]);
       if ('error' in result) fail(t.pod[result.error]);
       else {
         confirm(result.ticket);
-        show(result.ticket ? t.pod.checked : ticket ? t.pod.saved : t.pod.success);
+        show((result.ticket ? t.pod.checked : ticket ? t.pod.saved : t.pod.success) + ' ' + t.ref2va[status]);
         if (!result.ticket) edit('');
       }
     } catch {

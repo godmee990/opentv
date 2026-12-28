@@ -1,6 +1,14 @@
 declare const __OPENTV_MOUNTED__: boolean;
 const mounted = typeof __OPENTV_MOUNTED__ !== 'undefined' && __OPENTV_MOUNTED__;
 const zh = {
+  ref2va: {
+    ready: 'Ref2VA 参考图与 LoRA 摘要校验可用。',
+    configure: '请检查本地 H3 的 ComfyUI 地址和提供方备注 ref2va=companion，再检查连接。',
+    unreachable: '无法连接 Ref2VA。请启动本机 8199 转接器并检查 ComfyUI。',
+    originMismatch: 'Ref2VA 地址不匹配。请用当前 H3 地址重启本机 8199 转接器。',
+    referencePack: '请检查 ComfyUI 连接和 MiniMaxH3ReferencePack 节点。',
+    digestReview: '请更新并重启本机 8199 转接器，启用 LoRA 摘要校验。',
+  },
   directorCenter: 'AI 导演中心',
   removeResult: '删除记录', removeConfirm: '从此 LoRA 的测试记录中删除本条？项目、视频文件和其他 LoRA 的记录都会保留。', removeFailed: '删除失败或记录已更改，请核对后重试。',
   fallback: '提示词参考（由触发词和标题组成）',
@@ -26,7 +34,7 @@ const zh = {
     ssh: 'SSH 连接失败。请检查 Pod、登录名、密钥和已信任的主机记录。',
     mount: '无法确认 Pod、校验脚本或 /workspace 挂载卷。', comfy: '无法读取 ComfyUI 的 LoRA 列表。请检查 8188 端口。',
     changed: '设置已更改或检查已过期，请重新检查。', save: '无法保存绑定，请检查文件权限。',
-    open: '更换 Pod', check: '检查连接', apply: '保存绑定', success: '连接正常', checked: '检查通过，确认后保存新绑定。',
+    open: '更换 Pod', check: '检查连接', apply: '保存绑定', success: '权重连接正常。FL2VA 无需 Ref2VA。', checked: '检查通过，确认后保存新绑定。',
     saved: '绑定已保存', input: 'RunPod SSH 命令或登录名', reload: '刷新状态',
   },
   connecting: '正在连接 RunPod…', downloading: '正在下载', checking: '正在校验大小和 SHA-256…', registering: '正在检查 ComfyUI 注册…',
@@ -53,6 +61,14 @@ const zh = {
   stale: '请重新选择已校验的版本', readonly: '仅支持单个 RunPod H3 视频，请检查模型、模式与批次数。',
 };
 const en: typeof zh = {
+  ref2va: {
+    ready: 'Ref2VA references and LoRA digest review are available.',
+    configure: 'Check the local H3 ComfyUI URL and provider note ref2va=companion, then check the connection again.',
+    unreachable: 'Ref2VA unavailable. Start the local companion on port 8199 and check ComfyUI.',
+    originMismatch: 'Ref2VA address mismatch. Restart the local companion on port 8199 with the current H3 URL.',
+    referencePack: 'Check the ComfyUI connection and the MiniMaxH3ReferencePack node.',
+    digestReview: 'Update and restart the local companion on port 8199 for LoRA digest review.',
+  },
   directorCenter: 'AI Director Center',
   removeResult: 'Delete result', removeConfirm: 'Remove this result from this LoRA? Projects, videos and other LoRAs keep their copies.', removeFailed: 'Could not remove this result. Check the latest records and retry.',
   fallback: 'Suggested prompt from triggers and title',
@@ -78,7 +94,7 @@ const en: typeof zh = {
     ssh: 'SSH failed. Check the pod, login, key and trusted host entry.',
     mount: 'Could not verify the pod, helper or /workspace mount.', comfy: 'Cannot read the ComfyUI LoRA list. Check port 8188.',
     changed: 'Settings changed or the check expired. Check again.', save: 'Cannot save this binding. Check file permissions.',
-    open: 'Change pod', check: 'Check connection', apply: 'Save binding', success: 'Connected', checked: 'Connection verified. Confirm to save the new binding.',
+    open: 'Change pod', check: 'Check connection', apply: 'Save binding', success: 'Weight connection verified. FL2VA does not require Ref2VA.', checked: 'Connection verified. Confirm to save the new binding.',
     saved: 'Binding saved', input: 'RunPod SSH command or login', reload: 'Refresh status',
   },
   connecting: 'Connecting to RunPod…', downloading: 'Downloading', checking: 'Checking size and SHA-256…', registering: 'Checking ComfyUI registration…',

@@ -12,6 +12,7 @@ const zh = {
     settings: '快速 · 480p · 16:9 · 3 秒 · 静音 · 1 条', text: '未添加图片，将使用文生视频。',
     review: '检查提交内容', reviewing: '正在检查…', edit: '返回编辑', generate: '确认生成', cost: '提示词和所选图片将发送至下方 RunPod。生成可能产生费用。',
     submitting: '正在提交…', running: '正在生成视频…', complete: '测试完成', rate: '返回评分和备注',
+    references: '请检查参考图的格式、大小、角色与引用顺序。',
     error: '请核对图片、角色引用、权重和 H3 配置后重试。', uncertain: '未能确认生成结果。请先检查当前任务，避免重复计费。', retry: '重新检查',
   },
 };
@@ -27,6 +28,7 @@ const en: typeof zh = {
     settings: 'Fast · 480p · 16:9 · 3 seconds · Silent · 1 clip', text: 'No images selected. This test uses text to video.',
     review: 'Review submission', reviewing: 'Checking…', edit: 'Back to edit', generate: 'Confirm and generate', cost: 'Your prompt and selected images will go to the RunPod below. Generation may incur charges.',
     submitting: 'Submitting…', running: 'Generating video…', complete: 'Test complete', rate: 'Return to rating and notes',
+    references: 'Check reference image formats, sizes, roles and order.',
     error: 'Check the images, role references, weight and H3 settings, then retry.', uncertain: 'Result unknown. Check the current job before trying again to avoid duplicate charges.', retry: 'Check again',
   },
 };

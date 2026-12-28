@@ -81,7 +81,8 @@ export interface LoraEntry extends LoraFile {
   results: LoraResult[];
 }
 
-export type Ref2vaStatus = 'ready' | 'configure' | 'unreachable' | 'originMismatch' | 'referencePack' | 'digestReview';
+export const ref2vaStatuses = ['ready', 'configure', 'unreachable', 'originMismatch', 'referencePack', 'digestReview'] as const;
+export type Ref2vaStatus = typeof ref2vaStatuses[number];
 export type PodIssue = 'provider' | 'settings' | 'mismatch';
 export type PodCheck = { error: PodIssue | 'login' | 'ssh' | 'mount' | 'comfy' | 'changed' | 'save' } |
   { checked: true; ticket?: string };

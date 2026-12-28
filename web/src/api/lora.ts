@@ -1,4 +1,5 @@
 import type { PodCheck, LeadRole, ShotConnection, LoraSuggestion, LoraSuggestionRequest, LoraCatalog, LoraDraftRequest, LoraDraftResult, LoraEntry, LoraTestTarget } from '@shared/lora';
+import { ref2vaStatuses } from '@shared/lora';
 import { apiFetch } from './transport';
 import { ApiError } from './job-poll';
 
@@ -8,6 +9,18 @@ export async function loraLibrary(action?: 'sync' | 'install' | 'notes' | 'combo
     : { cache: 'no-store' });
   if (!response.ok) throw new ApiError('LoRA', response.status);
   return response.json();
+}
+
+export async function checkRef2va() {
+  try {
+    const response = await apiFetch('/loras/ref2va', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(8000),
+    });
+    const result = response.ok && await response.json();
+    return ref2vaStatuses.find(status => status === result?.status) ?? 'unreachable';
+  } catch {
+    return 'unreachable' as const;
+  }
 }
 
 export async function connectPod(body: { login: string } | { ticket: string }): Promise<PodCheck> {

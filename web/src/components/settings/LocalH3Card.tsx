@@ -1,3 +1,4 @@
+import { useI18n } from '../../store/useI18n';
 import { BRAND } from '@shared/brand';
 import { visibleInterval } from '@/utils/visibleInterval';
 import { animateSpinner } from '@/utils/animateSpinner';
@@ -37,6 +38,7 @@ import { LocalH3ExternalServerPanel, type ExternalHttpEngine } from './LocalH3Ex
 type LocalH3LaunchLogState = Awaited<ReturnType<typeof api.getLocalH3Logs>>;
 
 export function LocalH3Card() {
+  const { ref2va } = useI18n().lora;
   const locale = useAppStore((s) => s.locale);
   const providers = useAppStore((s) => s.providers);
   const refreshProviders = useAppStore((s) => s.refreshProviders);
@@ -184,7 +186,8 @@ export function LocalH3Card() {
       });
       setReport(res.report);
       await Promise.all([refreshProviders(), refreshModels()]);
-      pushToast(
+      if (res.ref2va && ref2va) pushToast(ref2va[res.ref2va], res.ref2va === 'ready' ? 'success' : 'error');
+      else pushToast(
         isZh
           ? `已接入本地 MiniMax H3 (${activeEngine ?? 'local'})`
           : `Connected local MiniMax H3 (${activeEngine ?? 'local'})`,
@@ -218,11 +221,12 @@ export function LocalH3Card() {
       });
       setReport(res.report);
       await Promise.all([refreshProviders(), refreshModels()]);
-      pushToast(`${externalCopy.connectedToast} (${input.engine})`, 'success');
+      const detail = res.ref2va && ref2va ? ' ' + ref2va[res.ref2va] : '';
+      pushToast(externalCopy.connectedToast + ' (' + input.engine + ')' + detail, 'success');
       return true;
-    } catch (err) {
+    } catch {
       pushToast(
-        err instanceof Error ? err.message : externalCopy.connectFailedToast,
+        externalCopy.connectFailedToast,
         'error',
       );
       return false;

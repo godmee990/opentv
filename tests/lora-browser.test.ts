@@ -464,10 +464,14 @@ test('quick tests review lead order, submit once, play back and remove history w
   });
   const model = 'demo/text';
   let checks = 0;
+  let companion = 'ready';
   const sent: { model: string; messages: { content: string }[] }[] = [];
   const original = globalThis.fetch;
   t.mock.method(server.providers, 'getAgentProviderApiKey', async () => 'fixture');
   t.mock.method(globalThis, 'fetch', async (target: string, init: RequestInit) => {
+    if (String(target) === 'http://127.0.0.1:8199/api/ref2va') {
+      return Response.json({ origin: 'https://test-8188.proxy.runpod.net', digestReview: companion === 'ready' });
+    }
     if (String(target) === 'https://openrouter.ai/api/v1/models') {
       assert.equal(init.body, undefined);
       assert.equal(new Headers(init.headers).has('authorization'), false);
@@ -596,7 +600,22 @@ test('quick tests review lead order, submit once, play back and remove history w
   await page.click('.text-diagnostics summary');
   assert.equal(await page.$eval('.lr-test textarea', el => el.value), initial);
   await page.click('.lr-test input[type=checkbox]');
+  const draft = () => page.$$eval('.lr-test textarea, .lr-test input[type=number], .lr-test img',
+    elements => elements.map(el => el instanceof HTMLImageElement ? el.alt : (el as HTMLInputElement).value));
+  const before = await draft();
+  assert.equal(before.length, 5);
+  companion = 'old';
+  await page.click(action);
+  await page.waitForFunction(() => document.querySelector('.lr-test [role=alert]')?.textContent?.includes('8199'));
+  assert.deepEqual(await draft(), before);
+  companion = 'ready';
+  await server.providers.upsertProvider({ id: providerId, notes: 'engine=comfyui' });
+  await page.click(action);
+  await page.waitForFunction(() => document.querySelector('.lr-test [role=alert]')?.textContent?.includes('ref2va=companion'));
+  assert.deepEqual(await draft(), before);
+  assert.equal(calls.length, 0);
   if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, 'quick-test.png') });
+  await server.providers.upsertProvider({ id: providerId, notes: 'engine=comfyui;ref2va=companion' });
   await page.click(action);
   await page.waitForFunction(() => document.querySelector('.lr-test pre')?.textContent?.includes('same scene'));
   const reviewed = await page.$eval('.lr-test pre', el => el.textContent);
@@ -816,6 +835,7 @@ test('changed H3 pod keeps download visible with a connection check', async t =>
     const target = new URL(request.url());
     if (target.origin !== url) return request.abort();
     const reply = (data: unknown, status = 200) => request.respond({ status, contentType: 'application/json', body: JSON.stringify(data) });
+    if (target.pathname === '/api/loras/ref2va') return reply({ status: 'originMismatch' });
     if (target.pathname === '/api/loras/connection') {
       const body = JSON.parse(request.postData()!);
       if (body.login === 'test-user') return reply({ checked: true, ticket: 'proof' });
@@ -850,6 +870,7 @@ test('changed H3 pod keeps download visible with a connection check', async t =>
   await page.type('.lr-pod input', 'test-user');
   await page.click('.lr-pod button');
   await page.waitForFunction(() => document.querySelector('.lr-pod button')?.textContent === 'Save binding');
+  assert.match(await page.$eval('.lr-pod', el => el.textContent), /Ref2VA address mismatch/);
   assert.ok(await page.$(install + ':disabled'));
   assert.ok(await page.$eval('article', el => el.scrollWidth <= el.clientWidth + 1));
   if (browserTestConfig.screenshots) await page.screenshot({ path: join(browserTestConfig.screenshots, 'binding-en.png') });
