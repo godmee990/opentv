@@ -84,6 +84,7 @@ const optionalBodies = new Set([
 ]);
 
 export const multipartRoutes: ReadonlySet<string> = new Set([
+  'POST /v2/assets',
   'POST /file-transcription',
   'POST /remake/adapt/analyze',
   'POST /remake/adapt/:analysisId/upload-cast',

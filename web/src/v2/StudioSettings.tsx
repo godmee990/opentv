@@ -1,4 +1,5 @@
 import { DirectorCenter } from './DirectorCenter';
+import { LoraLab } from './LoraLab';
 import { useEffect, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import type { H3Health, PublicSettings } from '@shared/v2/types';
@@ -10,21 +11,26 @@ import './studio.css';
 export function StudioSettings() {
   const t = useI18n().v2;
   const [settings, setSettings] = useState<PublicSettings>();
+  const [savedSettings, setSavedSettings] = useState<PublicSettings>();
   const [key, setKey] = useState('');
   const [models, setModels] = useState<string[]>([]);
   const [health, setHealth] = useState<H3Health>();
-  const [director, setDirector] = useState(false);
+  const [tab, setTab] = useState<'settings' | 'director' | 'logs' | 'lab'>('settings');
+  const [visitedLab, setVisitedLab] = useState(false);
   const [slot, setSlot] = useState('');
   function openLogs(id: string, traceId: string) {
-    setDirector(false);
+    setTab('logs');
     setSlot(id);
     setTrace(traceId);
   }
-  const [trace, setTrace] = useState<string | null>(null);
+  const [trace, setTrace] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   useEffect(() => {
-    v2.settings().then(setSettings).catch(error => setMessage(error.message));
+    v2.settings().then(value => {
+      setSettings(value);
+      setSavedSettings(value);
+    }).catch(error => setMessage(error.message));
   }, []);
   async function run(action: 'save' | 'test' | 'health' | 'models') {
     if (!settings) return;
@@ -33,6 +39,7 @@ export function StudioSettings() {
     try {
       const saved = await v2.save(settings, key);
       setSettings(saved);
+      setSavedSettings(saved);
       setKey('');
       if (action === 'save') setMessage(t.saved);
       if (action === 'test') openLogs('', (await v2.test()).traceId);
@@ -49,15 +56,20 @@ export function StudioSettings() {
   return <div className="otv-sc-page">
     <div className="otv-sc-page-inner otv-sc-page-inner--wide v2-studio">
       <div className="v2-actions">
-        <Button variant={!director && trace === null ? 'primary' : 'secondary'} onClick={() => { setDirector(false); setTrace(null); }}>{t.config}</Button>
-        <Button variant={trace !== null ? 'primary' : 'secondary'} onClick={() => openLogs('', '')}>{t.logs}</Button>
-        <Button variant={director ? 'primary' : 'secondary'} onClick={() => {
-          setTrace(null);
-          setDirector(true);
-        }}>{t.director}</Button>
+        <Button variant={tab === 'settings' ? 'primary' : 'secondary'} onClick={() => setTab('settings')}>{t.config}</Button>
+        <Button variant={tab === 'logs' ? 'primary' : 'secondary'} onClick={() => openLogs('', '')}>{t.logs}</Button>
+        <Button variant={tab === 'director' ? 'primary' : 'secondary'} onClick={() => setTab('director')}>{t.director}</Button>
+        <Button variant={tab === 'lab' ? 'primary' : 'secondary'} onClick={() => {
+          setVisitedLab(true);
+          setTab('lab');
+        }}>{t.lab.title}</Button>
       </div>
-      {director ? <DirectorCenter openLogs={openLogs} /> :
-        trace !== null ? <AuditLog key={slot} initialTrace={trace} slot={slot} /> : <>
+      {visitedLab && savedSettings && <div hidden={tab !== 'lab'}>
+        <LoraLab settings={savedSettings} openTrace={id => openLogs('', id)} configure={() => setTab('settings')} />
+      </div>}
+      {tab === 'director' && <DirectorCenter openLogs={openLogs} />}
+      {tab === 'logs' && <AuditLog key={slot} initialTrace={trace} slot={slot} />}
+      {tab === 'settings' && <>
         <p className="otv-sc-page-desc">{t.note}</p>
         {settings && router && h3 && <fieldset disabled={busy}>
           <h1 className="otv-sc-page-title">OpenRouter</h1>

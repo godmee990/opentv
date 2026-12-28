@@ -13,8 +13,10 @@ import { enExportTask } from './export-task.ts';
 import { enStageActors, enStageRecording } from './stage3d.ts';
 import { openskydiveEn, voiceCompanionEn, voiceLauncherEn } from './openskydive.ts';
 import { BRAND } from '../../../shared/brand.ts';
+import { labEn } from './lab.ts';
 export const en = {
   v2: {
+    lab: labEn,
     director: 'AI Director Center',
     flow: 'Workflow and impact',
     upstream: 'Upstream inputs',

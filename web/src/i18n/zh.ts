@@ -13,8 +13,10 @@ import { zhExportTask } from './export-task.ts';
 import { zhStageActors, zhStageRecording } from './stage3d.ts';
 import { openskydiveZh, voiceCompanionZh, voiceLauncherZh } from './openskydive.ts';
 import { BRAND } from '../../../shared/brand.ts';
+import { labZh } from './lab.ts';
 export const zh = {
   v2: {
+    lab: labZh,
     director: 'AI 导演中心',
     flow: '流程与影响',
     upstream: '上游输入',
