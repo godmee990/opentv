@@ -13,6 +13,7 @@ import { ExpansionProgress, RenderProgress, type Wait } from './LabProgress';
 import labCss from './lab.css?inline';
 
 const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
+const sampleDraft = (item: Lora) => item.recommendedParams?.samplePrompt?.trim() || item.examples?.[0]?.prompt?.trim() || '';
 const dimension = (value: number) => Math.max(256, Math.min(2048, Math.round(value / 32) * 32));
 
 export function LoraLab({ settings, openTrace, configure }: {
@@ -26,7 +27,7 @@ export function LoraLab({ settings, openTrace, configure }: {
   const [result, setResult] = useState<Expansion>();
   const [wait, setWait] = useState<Wait>();
   const [submitting, setSubmitting] = useState<number>();
-  const [includeTriggers, setIncludeTriggers] = useState(true);
+  const [includeTriggers, setIncludeTriggers] = useState(false);
   const [locked, setLocked] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -48,7 +49,9 @@ export function LoraLab({ settings, openTrace, configure }: {
       const item = (await lab.loras()).find(row => row.id === pending.loraId);
       if (item) {
         setLora(current => current ?? item);
-        setShot(current => current.loraId ? current : { ...current, loraId: item.id, loraStrength: item.defaultStrength });
+        setShot(current => current.loraId ? current : {
+          ...current, loraId: item.id, loraStrength: item.defaultStrength, userDraft: sampleDraft(item),
+        });
       }
     }).catch(fail);
     lab.assets().then(items => {
@@ -86,11 +89,12 @@ export function LoraLab({ settings, openTrace, configure }: {
   }
   function choose(item: Lora) {
     if (lora?.id !== item.id) {
-      setIncludeTriggers(true);
+      setIncludeTriggers(false);
+      setError('');
       setWait(undefined);
       setRuns([]);
       setResult(undefined);
-      patch({ finalPrompt: '', llmTraceId: null, reusedPromptFromRunId: null });
+      patch({ userDraft: sampleDraft(item), finalPrompt: '', llmTraceId: null, reusedPromptFromRunId: null });
     }
     setLora(item);
     patch({ loraId: item.id, loraStrength: item.defaultStrength });

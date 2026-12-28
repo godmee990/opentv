@@ -58,9 +58,9 @@ export async function smoke(env) {
     });
     const { url } = await studio.listen(0, '127.0.0.1');
     console.log('Isolated server', url);
-    async function api(path, body) {
+    async function api(path, body, method = 'PUT') {
       const res = await fetch(url + '/api/v2/' + path, body && {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       });
       assert.ok(res.ok, path + ' ' + res.status);
       return res.json();
@@ -70,6 +70,10 @@ export async function smoke(env) {
     await api('settings', { openrouter: { baseUrl: origin, apiKey: 'fixture-private' }, localH3 });
     await api('prompts/v2.ref2va.standard', { customText: 'smoke system' });
     await api('prompts/v2.ref2va.sensitive_framing', { customText: 'smoke framing' });
+    const examples = [{ id: 'one', mediaKind: 'image', url: 'https://example.invalid/image', prompt: '  First example  ' }];
+    await api('loras', { fileName: 'sample', triggerWords: 'sun', recommendedParams: { samplePrompt: '  Beach  ' }, examples }, 'POST');
+    await api('loras', { fileName: 'fallback', recommendedParams: { samplePrompt: ' ' }, examples }, 'POST');
+    await api('loras', { fileName: 'empty' }, 'POST');
     browser = await puppeteer.launch({ executablePath: env.CHROME_PATH, userDataDir: join(home, 'browser'),
       headless: true, pipe: true, args: ['--disable-gpu', '--no-sandbox'] });
     const page = await browser.newPage();
@@ -124,7 +128,8 @@ export async function smoke(env) {
       await page.reload();
       await click(tab);
       transfer = 1;
-      await click('.lab-list button');
+      const original = '.lab-list button[title="example.safetensors"]';
+      await click(original);
       await page.waitForSelector('.lab-badge[data-status=downloading]');
       await page.waitForSelector('.lab-progress progress[value]');
       await page.waitForFunction(() => document.querySelector('.lab-main code')?.textContent.includes('<Picture 2> female.png'));
@@ -132,17 +137,21 @@ export async function smoke(env) {
       await page.waitForSelector('.lab-badge[data-status=installed]');
       const words = 'sun-' + locale;
       const toggle = '[name=includeTriggerWords]';
+      const draft = () => page.$eval('[name=draft]', el => el.value);
+      await fill('draft', 'Keep my draft');
       await fill('triggerWords', words, '.lab-triggers ');
       await click('.lab-triggers button');
       await page.waitForFunction(word => document.querySelector('.lab-card .v2-actions button')?.textContent === word, {}, words);
+      assert.equal(await draft(), 'Keep my draft');
       await page.reload();
       await click(tab);
-      await click('.lab-list button');
+      await click(original);
       await page.waitForSelector(toggle);
       assert.equal(await page.$eval('.lab-triggers input', el => el.value), words);
       assert.deepEqual(await page.$eval(toggle, el => [
         el.checked, el.parentElement.textContent, ...Array.from(el.closest('.v2-fields').querySelectorAll('select,input'), field => field.type),
-      ]), [true, copy.includeTriggerWords, 'select-one', 'select-one', 'checkbox']);
+      ]), [false, copy.includeTriggerWords, 'select-one', 'select-one', 'checkbox']);
+      await click(toggle);
       await page.evaluate(text => Array.from(document.querySelectorAll('.lab-card button')).find(b => b.textContent === text).click(), copy.insert);
       assert.equal(await page.$eval('[name=draft]', el => el.value), words);
       await fill('draft', 'Dawn over the valley. '.repeat(350));
@@ -156,7 +165,21 @@ export async function smoke(env) {
       const included = await api('llm-logs/' + trace);
       assert.ok(included.messages[1].text.includes(words));
       assert.equal(included.messages[1].text, calls.at(-1).messages[1].content[0].text);
-      await click(toggle);
+      await click(original);
+      assert.equal(await draft(), 'Dawn over the valley. '.repeat(350));
+      await click('.lab-list button[title=sample]');
+      assert.equal(await draft(), 'Beach');
+      assert.equal(await page.$eval(toggle, el => el.checked), false);
+      assert.equal(await page.$eval('[name=finalPrompt]', el => el.value), '');
+      assert.equal(await page.$('[data-lab=trace], [data-lab=waiting]'), null);
+      await page.evaluate(text => Array.from(document.querySelectorAll('.lab-card button')).find(b => b.textContent === text).click(), copy.applyExample);
+      assert.equal((await draft()).trim(), 'First example');
+      await click('.lab-list button[title=fallback]');
+      assert.equal(await draft(), 'First example');
+      await click('.lab-list button[title=empty]');
+      assert.equal(await draft(), '');
+      await click(original);
+      await fill('draft', 'Dawn over the valley. '.repeat(350));
       await page.select('[name=contentMode]', 'sensitive');
       await page.waitForFunction(value => document.querySelector('.lab-main').textContent.includes(value), {}, copy.fallback);
       deny = true;
