@@ -1,3 +1,4 @@
+import { verifyDirector } from './v2-director-smoke.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer as mockServer } from 'node:http';
@@ -73,6 +74,10 @@ export async function smoke(env) {
       assert.notEqual(latest.traceId, result.traceId);
       assert.ok(await page.$eval('.v2-detail', (el, id) => el.textContent.includes(id), latest.traceId));
     }
+    if (!liveKey) {
+      await page.click('.v2-detail button');
+      await verifyDirector(page, 'AI Director Center');
+    }
     await studio.providers.updateUserSettings({ locale: 'zh-CN' });
     const { zh } = await import('../web/src/i18n/zh.ts');
     await page.setViewport({ width: 900, height: 720 });
@@ -81,6 +86,7 @@ export async function smoke(env) {
     await page.waitForFunction(label => document.querySelector('.v2-actions')?.textContent.includes(label), {}, zh.v2.config);
     await page.click('.v2-actions button:nth-child(2)');
     await page.waitForSelector('.v2-table tbody tr');
+    if (!liveKey) await verifyDirector(page, zh.v2.director);
     assert.deepEqual(errors, []);
     console.log('Browser settings, audit list and trace detail passed');
   } finally {
