@@ -16,7 +16,6 @@ async function load() {
   const [sessions, poses, loras, assets, settings] = await Promise.all([
     director.list(), actions.list(), lab.loras(), lab.assets(), v2.settings(),
   ]);
-  loras.sort((a, b) => Number(b.installStatus === 'installed') - Number(a.installStatus === 'installed'));
   return { sessions, poses, loras, assets, model: settings.openrouter.sensitiveModel || settings.openrouter.defaultModel };
 }
 
@@ -67,15 +66,26 @@ export function RatedStudio({ openTrace }: { openTrace: (id: string) => void }) 
   function patch(data: Partial<DirectorShot>) {
     if (!shot || !detail) return;
     const next = { ...shot, ...data };
+    if (next.loraId !== shot.loraId) {
+      next.customTriggerWords = catalog?.loras.find(item => item.id === next.loraId)?.triggerWords ?? null;
+    }
+    if (next.ref2vaPromptZh !== shot.ref2vaPromptZh) next.ref2vaZhDirty = !!next.ref2vaPromptZh.trim();
     setDetail({ ...detail, shots: [next] });
-    queue(() => director.save(next));
+    queue(async () => {
+      const saved = await director.save(next);
+      touch(saved.sessionId, saved.updatedAt);
+    });
+  }
+  function touch(id: string, updatedAt: string) {
+    setCatalog(prev => prev && { ...prev, sessions: prev.sessions.map(row =>
+      row.sessionId === id ? { ...row, updatedAt } : row) });
   }
   function update(data: Partial<DirectorSession>) {
     if (!session || !detail || !catalog) return;
     const next = { ...session, ...data };
     setDetail({ ...detail, session: next });
     setCatalog({ ...catalog, sessions: catalog.sessions.map(s => s.sessionId === next.sessionId ? next : s) });
-    queue(() => director.update(next));
+    queue(async () => touch(next.sessionId, (await director.update(next)).updatedAt));
   }
   async function perform(name: string, work: () => Promise<void>) {
     setBusy(name);
@@ -140,10 +150,10 @@ export function RatedStudio({ openTrace }: { openTrace: (id: string) => void }) 
             <span key={a.id}>
               {a.mediaKind === 'image' && <DirectorImage src={lab.file(a.id)} alt={a.label} />}
               <label>
-              <input type="checkbox" disabled={!shot || active} checked={shot?.selectedAssetIds.includes(a.id) ?? a.slotRole !== 'other'}
-                onChange={e => shot && patch({ selectedAssetIds: e.target.checked ? [...shot.selectedAssetIds, a.id]
-                  : shot.selectedAssetIds.filter(id => id !== a.id) })} />
-              {t.lab[a.slotRole]}</label>
+                <input type="checkbox" disabled={!shot || active} checked={shot?.selectedAssetIds.includes(a.id) ?? a.slotRole !== 'other'}
+                  onChange={e => shot && patch({ selectedAssetIds: e.target.checked ? [...shot.selectedAssetIds, a.id]
+                    : shot.selectedAssetIds.filter(id => id !== a.id) })} />
+                {t.lab[a.slotRole]}</label>
             </span>)}
         </div>
         {!shot || !detail || !session ? <p>{d.start} · {poses.length} {t.actions.poses} · {loras.length} LoRA</p> :
@@ -151,6 +161,7 @@ export function RatedStudio({ openTrace }: { openTrace: (id: string) => void }) 
             <DirectorChat key={session.sessionId} messages={detail.messages} poses={poses} openTrace={openTrace}
               waiting={busy === 'chat'} send={(message, pose, angle) => perform('chat', async () => {
                 const reply = await director.chat(session.sessionId, message, pose, angle);
+                touch(session.sessionId, reply.assistantMessage.createdAt);
                 setDetail({ ...detail, messages: [...detail.messages, reply.userMessage, reply.assistantMessage] });
                 if (reply.shotScript && !reply.assistantMessage.recommendations.length) {
                   const saved = await director.save({ ...shot, shotScript: reply.shotScript });
@@ -162,17 +173,28 @@ export function RatedStudio({ openTrace }: { openTrace: (id: string) => void }) 
                 const item = choices.find(a => a.installStatus === 'installed' && rec.suggestedLoras.includes(a.id))
                   ?? choices.find(a => a.installStatus === 'installed') ?? choices.find(a => rec.suggestedLoras.includes(a.id)) ?? choices[0];
                 patch({ poseId: pose.poseId, poseImageId: rec.imageId ?? null, loraId: item?.id ?? null,
-                  loraStrength: item?.defaultStrength ?? 0.8, shotScript: rec.shotDraft ?? shot.shotScript, ref2vaPrompt: '' });
+                  loraStrength: item?.defaultStrength ?? 0.8, shotScript: rec.shotDraft ?? shot.shotScript,
+                  ref2vaPrompt: '', ref2vaPromptZh: '', translateTraceId: null, expandTraceId: null });
               }} />
-            <DirectorPipeline shot={shot} patch={patch} assets={assets} pose={poses.find(p => p.poseId === shot.poseId)}
-              loras={loras} openTrace={openTrace} run={detail.run} setRun={setRun} fail={fail} waiting={busy === 'expand'}
+            <DirectorPipeline key={shot.shotId} shot={shot} patch={patch} assets={assets} pose={poses.find(p => p.poseId === shot.poseId)}
+              loras={loras} openTrace={openTrace} run={detail.run} setRun={setRun} fail={fail}
+              waiting={busy === 'expand'} translating={busy === 'translate'}
+              translate={() => perform('translate', async () => {
+                const result = await director.translate(shot.shotId);
+                touch(session.sessionId, result.shot.updatedAt);
+                setDetail({ ...detail, shots: [result.shot] });
+                if (result.status !== 'ok') setError(result.upstreamError?.message || t.fail);
+              })}
               expand={() => perform('expand', async () => {
                 const result = await director.expand(shot.shotId);
+                touch(session.sessionId, result.shot.updatedAt);
                 setDetail({ ...detail, shots: [result.shot] });
+                if (result.translationWarning) setError(d.warning + ' ' + result.translationWarning);
                 if (result.status !== 'ok') setError([result.httpStatus, result.upstreamError?.message, t.lab.manual].join(' · '));
               })}
               render={() => perform('render', async () => {
                 const result = await director.render(shot.shotId);
+                touch(session.sessionId, result.shot.updatedAt);
                 setDetail({ ...detail, shots: [result.shot], run: result.run });
               })} />
           </fieldset>}

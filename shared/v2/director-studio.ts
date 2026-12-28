@@ -1,5 +1,5 @@
 import type { ActionPose } from './actions.ts';
-import type { LoraRun } from './lab.ts';
+import type { Lora, LoraRun, Transfer } from './lab.ts';
 
 export const directorSlot = 'v2.director.rated_adult';
 export interface DirectorSession {
@@ -27,4 +27,14 @@ export interface DirectorShot {
 export interface DirectorDetail {
   session: DirectorSession; messages: DirectorMessage[]; shots: DirectorShot[];
   pose: ActionPose | null; run: LoraRun | null;
+}
+
+export function groupDirectorLoras(loras: Lora[], pose?: Pick<ActionPose, 'bindings'>, transfers: Record<string, Transfer> = {}) {
+  const bound = new Set(pose?.bindings.map(b => b.loraId));
+  const linked: Lora[] = [];
+  const others: Lora[] = [];
+  const installed = (a: Lora) => Number((transfers[a.id]?.status ?? a.installStatus) === 'installed');
+  for (const item of loras) (bound.has(item.id) ? linked : others).push(item);
+  for (const group of [linked, others]) group.sort((a, b) => installed(b) - installed(a));
+  return { linked, others };
 }

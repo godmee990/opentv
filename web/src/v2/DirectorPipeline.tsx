@@ -1,6 +1,7 @@
+import { useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import type { ActionPose } from '@shared/v2/actions';
-import type { DirectorShot } from '@shared/v2/director-studio';
+import { groupDirectorLoras, type DirectorShot } from '@shared/v2/director-studio';
 import { buildRef2vaManifest, type Lora, type LoraRun, type ReferenceAsset } from '@shared/v2/lab';
 import { useI18n } from '../store/useI18n';
 import { lab } from '../api/lab';
@@ -11,7 +12,8 @@ import { useTransfers } from './LabInstall';
 import { LabHistory } from './LabHistory';
 
 export function DirectorPipeline({ shot: s, patch, assets, pose, loras, openTrace, expand, render,
-  run, setRun, fail, waiting }: {
+  run, setRun, fail, waiting, translating, translate }: {
+  translating: boolean; translate: () => void;
   shot: DirectorShot; patch: (data: Partial<DirectorShot>) => void; assets: ReferenceAsset[];
   pose?: ActionPose; loras: Lora[]; openTrace: (id: string) => void; expand: () => void; render: () => void;
   run: LoraRun | null; setRun: (run: LoraRun | null) => void; fail: (e: Error) => void; waiting: boolean;
@@ -23,7 +25,8 @@ export function DirectorPipeline({ shot: s, patch, assets, pose, loras, openTrac
   const { transfers, install } = useTransfers(item, fail);
   const status = item && (transfers[item.id]?.status ?? item.installStatus ?? 'not_installed');
   const blocked = !!s.loraId && status !== 'installed';
-  const bound = new Set(pose?.bindings.map(b => b.loraId));
+  const { linked, others } = groupDirectorLoras(loras, pose, transfers);
+  const [review, setReview] = useState(true);
   const options = (items: Lora[]) => items.map(a => <option key={a.id} value={a.id}>
     {l.badges[transfers[a.id]?.status ?? a.installStatus ?? 'not_installed']} · {a.displayName}
   </option>);
@@ -53,8 +56,8 @@ export function DirectorPipeline({ shot: s, patch, assets, pose, loras, openTrac
             patch({ loraId: next?.id ?? null, loraStrength: next?.defaultStrength ?? 0.8 });
           }}>
             <option value="">{d.none}</option>
-            <optgroup label={d.bound}>{options(loras.filter(a => bound.has(a.id)))}</optgroup>
-            <optgroup label={l.library}>{options(loras.filter(a => !bound.has(a.id)))}</optgroup>
+            <optgroup label={d.linked + ' (' + linked.length + ')'}>{options(linked)}</optgroup>
+            <optgroup label={d.others + ' (' + others.length + ')'}>{options(others)}</optgroup>
           </select>
         </label>
         <label>{t.loraStrength}<input type="number" min="-2" max="2" step="0.05" value={s.loraStrength}
@@ -73,7 +76,10 @@ export function DirectorPipeline({ shot: s, patch, assets, pose, loras, openTrac
       <h3>2 · {d.script}</h3>
       <textarea data-director="script" rows={4} value={s.shotScript} aria-label={d.script}
         onChange={e => patch({ shotScript: e.target.value })} />
-      {s.includeTriggerWords && item && <small>{l.triggerWords} · {item.triggerWords}</small>}
+      {s.includeTriggerWords && item && <label className="v2-fields">{d.triggers}
+        <input data-director="triggers" value={s.customTriggerWords ?? item.triggerWords}
+          onChange={e => patch({ customTriggerWords: e.target.value })} />
+      </label>}
     </section>
     <section>
       <h3>3 · {d.expand}</h3>
@@ -82,14 +88,30 @@ export function DirectorPipeline({ shot: s, patch, assets, pose, loras, openTrac
           onChange={e => patch({ jobType: e.target.value === 'standard' ? 'standard' : 'replacement' })}>
           <option value="standard">{l.standard}</option><option value="replacement">{l.replacement}</option>
         </select>
-        <Button data-director="expand" disabled={!s.shotScript.trim() || missing} onClick={expand}>{d.generate}</Button>
+        <Button data-director="expand" disabled={!s.shotScript.trim() || missing} onClick={() => { setReview(true); expand(); }}>{d.generate}</Button>
         {waiting && <Waiting />}
         {s.expandTraceId && <Button variant="ghost" data-director="expand-trace"
           onClick={() => openTrace(s.expandTraceId!)}>{t.logs} · {s.expandTraceId.slice(0, 8)}</Button>}
       </div>
       <small>{l.hint}</small>
-      <textarea data-director="prompt" rows={6} placeholder={l.manual} aria-label={l.final}
-        value={s.ref2vaPrompt} onChange={e => patch({ ref2vaPrompt: e.target.value })} />
+      <div className="v2-actions">
+        <Button variant="ghost" data-director="zh" aria-pressed={review} onClick={() => setReview(true)}>{d.review}</Button>
+        <Button variant="ghost" data-director="en" aria-pressed={!review} onClick={() => setReview(false)}>{d.submission}</Button>
+      </div>
+      {review ? <>
+        <textarea data-director="prompt-zh" rows={8} aria-label={d.review} value={s.ref2vaPromptZh}
+          onChange={e => patch({ ref2vaPromptZh: e.target.value })} />
+        {s.ref2vaZhDirty && <small role="status">{d.dirty}</small>}
+        <div className="v2-actions">
+          <Button data-director="translate" disabled={!s.ref2vaPromptZh.trim()} onClick={translate}>{d.translate}</Button>
+          {translating && <Waiting />}
+          {s.translateTraceId && <Button variant="ghost" data-director="translate-trace" title={s.translateTraceId}
+            onClick={() => openTrace(s.translateTraceId!)}>{d.translation} · {s.translateTraceId.slice(0, 8)}</Button>}
+        </div>
+      </> : <label>{d.final}
+        <textarea data-director="prompt" rows={8} placeholder={l.manual}
+          value={s.ref2vaPrompt} onChange={e => patch({ ref2vaPrompt: e.target.value })} />
+      </label>}
     </section>
     <section>
       <h3>4 · {d.confirm}</h3>
@@ -105,7 +127,9 @@ export function DirectorPipeline({ shot: s, patch, assets, pose, loras, openTrac
       <small>{manifest.join(' · ')}</small>
       <div>{item ? (item.installedFileName ?? item.fileName) + ' × ' + s.loraStrength : d.none}
         {status && <strong className={blocked ? 'v2-fail' : 'v2-pass'}> · {l.badges[status]}</strong>} · prompt_provider: none</div>
-      {(blocked || missing || !s.ref2vaPrompt.trim()) &&
+      {s.ref2vaPromptZh.trim() && !s.ref2vaPrompt.trim() ? <small className="v2-fail">{d.first}</small>
+        : s.ref2vaZhDirty && <small>{d.dirty}</small>}
+      {(blocked || missing || (!s.ref2vaPrompt.trim() && !s.ref2vaPromptZh.trim())) &&
         <small className="v2-fail">{missing ? l.missing : blocked ? l.not_installed : d.missing}</small>}
       <Button data-director="render" disabled={blocked || missing || !s.ref2vaPrompt.trim()} onClick={render}>{d.render}</Button>
       {run && <LabHistory runs={[run]} openTrace={openTrace} fail={fail} update={setRun}

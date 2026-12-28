@@ -136,6 +136,10 @@ export function directorRoutes(dir: string, send: typeof fetch, engine: Engine) 
     if (s.poseId !== old.poseId && patch.poseImageId === undefined) s.poseImageId = null;
     if (s.poseId && s.poseId !== old.poseId && !actions.run(db =>
       db.prepare('SELECT 1 FROM v2_action_poses WHERE pose_id=?').get(s.poseId))) throw new LabError('Unknown pose');
+    if (!s.ref2vaPrompt && !s.ref2vaPromptZh && (old.ref2vaPrompt || old.ref2vaPromptZh)) {
+      s.expandTraceId = null;
+      s.translateTraceId = null;
+    }
     if (s.ref2vaPromptZh !== old.ref2vaPromptZh) s.ref2vaZhDirty = !!s.ref2vaPromptZh.trim();
     if (s.loraId !== old.loraId && !s.loraId) s.customTriggerWords = null;
     if (s.loraId) {

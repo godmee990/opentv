@@ -17,6 +17,8 @@ export const director = {
     apiRequest<{ userMessage: DirectorMessage; assistantMessage: DirectorMessage; shotScript?: string }>(
       sessions + '/' + id + '/chat', post({ message, pinnedPoseId, pinnedImageId })),
   save: (s: DirectorShot) => apiRequest<DirectorShot>(shots + s.shotId, put(s)),
-  expand: (id: string) => apiRequest<Expansion & { shot: DirectorShot }>(shots + id + '/expand', post({})),
+  expand: (id: string) => apiRequest<Expansion & { shot: DirectorShot; translationWarning?: string }>(shots + id + '/expand', post({})),
+  translate: (id: string) => apiRequest<{ shot: DirectorShot; status: string; upstreamError?: { message: string } }>(
+    shots + id + '/translate-en', post({})),
   render: (id: string) => apiRequest<{ shot: DirectorShot; run: LoraRun }>(shots + id + '/render', post({ confirmed: true })),
 };

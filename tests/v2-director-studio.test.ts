@@ -8,7 +8,7 @@ import { directorStore } from '../server/v2/director-store.ts';
 import { labStore } from '../server/v2/lab-store.ts';
 import { v2Routes } from '../server/v2/routes.ts';
 import { settingsStore } from '../server/v2/settings.ts';
-import { directorSlot } from '../shared/v2/director-studio.ts';
+import { directorSlot, groupDirectorLoras } from '../shared/v2/director-studio.ts';
 
 test('rated director keeps reference order and reuses the confirmed shot without a second expansion', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'v2-director-'));
@@ -36,6 +36,16 @@ test('rated director keeps reference order and reuses the confirmed shot without
   const en = script('Push in');
   let translation = zh;
   const before = lab.loras.list();
+  const catalog = ['a', 'b', 'c', 'd'].map((id, index) => ({
+    ...lora, id, installStatus: index < 2 ? 'not_installed' as const : 'installed' as const,
+  }));
+  const pose = actions.list()[0];
+  const bindings = ['a', 'c', 'a'].map(loraId => ({ ...pose.bindings[0], loraId }));
+  const { linked, others } = groupDirectorLoras(catalog, { bindings });
+  assert.deepEqual(linked.map(a => a.id), ['c', 'a']);
+  assert.deepEqual(others.map(a => a.id), ['d', 'b']);
+  assert.equal(new Set([...linked, ...others]).size, catalog.length);
+  assert.equal(groupDirectorLoras(catalog).others.length, catalog.length);
   const api = v2Routes(dir, async (url, init) => {
     const path = new URL(String(url)).pathname;
     if (path.endsWith('/chat/completions')) {

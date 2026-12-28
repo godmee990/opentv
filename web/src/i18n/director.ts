@@ -1,4 +1,9 @@
 export const directorEn = {
+  linked: 'Action-linked LoRAs', others: 'All other LoRAs', triggers: 'Trigger words for this shot',
+  review: 'Chinese review', submission: 'English H3 submission', final: 'Final text sent to H3',
+  translate: 'Translate to English and sync with H3', warning: 'Chinese translation failed. The English prompt is saved.',
+  dirty: 'Chinese edits are pending. Translate to sync the English H3 submission.',
+  first: 'Translate the Chinese script to English before submitting.', translation: 'Translation',
   zoom: 'Enlarge image', empty: 'No messages yet. Enter a shot idea below or pick an action, then send your message.',
   studio: 'Rated Director Studio', flow: 'Prompts & Flow', newSession: 'New session', session: 'Session',
   delete: 'Delete this session and its script? Shared assets and renders will remain.', model: 'Model',
@@ -11,6 +16,11 @@ export const directorEn = {
   saved: 'Changes saved', saving: 'Saving…', actor: 'Character references', pose: 'Pose angle',
 };
 export const directorZh: typeof directorEn = {
+  linked: '本动作关联 LoRA', others: '其他全部 LoRA', triggers: '本镜带入触发词',
+  review: '中文审阅版', submission: '英文 H3 提交版', final: '最终提交给 H3 接口的文本',
+  translate: '一键翻译成英文（同步至 H3 提交版）', warning: '中文翻译失败，英文提交版已保存。',
+  dirty: '中文已修改，点击一键翻译同步到英文 H3 提交版。',
+  first: '请先点击「一键翻译成英文」再提交。', translation: '翻译',
   zoom: '放大图片', empty: '暂无对话记录，在下方输入镜头想法或先指定动作后点击发送。',
   studio: '分级导演工作台', flow: '提示词与流程中心', newSession: '新建会话', session: '会话',
   delete: '删除此会话及脚本？共享素材与成片将保留。', model: '模型', params: '模型参数', prompt: '系统提示词',
