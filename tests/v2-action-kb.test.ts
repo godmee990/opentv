@@ -17,7 +17,7 @@ const rows = ['P001', 'P002', 'P003', 'P004'].flatMap(code => ['front', 'side'].
   return { id, 体系: '双人缠绵', 姿势编号: code, 分类: '立位', 姿势名称: '双人', 角度: angle,
     缩略图: 'thumbs/' + id + '.jpg', 原图: 'img/' + id + '.png' };
 }));
-const output = { englishCategory: 'Standing', englishTitle: 'Knee lift', professionalTerms: ['knee lift'],
+const output = { englishCategory: 'Standing', englishTitle: 'Knee lift', professionalTerms: ['knee lift', 'medium shot'],
   stagingGuidanceEn: 'Use side view', stagingGuidanceZh: '侧面', searchAliases: ['supported lift'] };
 
 test('gallery restricts paths and ignores other systems', () => {
@@ -89,10 +89,12 @@ test('sync, audited pilot, retry, bindings, context and lab handoff', async t =>
   await job('enrich', { poseId });
   assert.equal(calls.length, 7);
   const a = lab.upsert({ fileName: 'knee_lift.safetensors' });
+  lab.upsert({ fileName: 'unrelated', usageGuide: 'medium shot' });
   const b = lab.upsert({ fileName: 'test', usageGuide: 'supported lift' });
   assert.equal((await request('match-loras', 'POST')).bindings, 8);
   const path = 'poses/' + poseId;
   const first: ActionPose = (await request('poses'))[0];
+  assert.ok(first.bindings[0].matchScore > first.bindings[1].matchScore);
   assert.deepEqual(first.bindings[0].matchedTerms, ['knee lift']);
   await request(path + '/bindings', 'POST', { loraId: a.id, recommendedStrength: 0.7 });
   await request(path + '/bindings/' + b.id, 'DELETE');
