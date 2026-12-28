@@ -13,6 +13,7 @@ import './director-center.css';
 export default function DirectorCenter() {
   const title = useI18n().lora.directorCenter;
   const t = useAppStore(state => directorCopy[state.locale]);
+  const root = useAppStore(state => state.health?.projectsDir);
   const [tab, setTab] = useState('director');
   const [version, invalidate] = useState(0);
   const onSaved = () => invalidate(value => value + 1);
@@ -25,8 +26,8 @@ export default function DirectorCenter() {
     </div>
     <PromptEditor onSaved={onSaved} profiles={directorProfiles} scripts={false} active={tab === 'director'} />
     <PromptEditor onSaved={onSaved} profiles={['general', 'sensitive'] as const} scripts active={tab === 'scripts'} />
-    <H3Editor onSaved={onSaved} active={tab === 'h3'} />
-    <DirectorBench version={version} active={tab === 'bench'} />
+    <H3Editor key={root} root={root} onSaved={onSaved} active={tab === 'h3'} />
+    <DirectorBench key={'bench-' + root} version={version} active={tab === 'bench'} />
   </section>;
 }
 

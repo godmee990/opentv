@@ -5,6 +5,9 @@ import type { VideoGenerationRequest } from '../../server/providers/store.ts';
 import { VALID_MP4_BUFFER } from '../fixtures/media.ts';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
+import { sectionRegistry } from '../../shared/h3-sections.ts';
+import { suggestionModel } from '../../shared/lora.ts';
+import { sensitiveWriter } from '../../shared/treatment.ts';
 import type { Page } from 'puppeteer-core';
 import { browserTestConfig } from './browser.ts';
 
@@ -185,8 +188,11 @@ export async function checkDirectorTools(page: Page, click: (name: string) => Pr
   await click('center-h3');
   const read = (id: string) => page.$eval('#' + id, el => (el as HTMLTextAreaElement).value);
   const assembled = () => page.$eval('[data-testid=h3-assembled]', el => el.textContent);
-  assert.match(await read('summary'), /{{duration}}/);
-  assert.match(await read('retention_analysis'), /Maintain identity/);
+  for (const [key, value] of Object.entries(sectionRegistry)) assert.equal(await read(key), value);
+  assert.ok(await page.$('[data-testid=h3-reset]:disabled'));
+  await click('sample-media');
+  assert.match(await assembled(), /<Picture 1>[\s\S]*<Video 1>[\s\S]*<Audio 2>/);
+  await click('sample-media');
   await page.focus('#summary');
   await page.keyboard.press('End');
   await page.keyboard.type(' Soft reflections.');
@@ -210,11 +216,16 @@ export async function checkDirectorTools(page: Page, click: (name: string) => Pr
   page.once('dialog', dialog => dialog.accept());
   await click('h3-apply');
   assert.doesNotMatch(await read('summary'), /Silver/);
+  page.once('dialog', dialog => dialog.accept());
+  await click('h3-remove');
+  await page.waitForSelector('[data-testid=h3-remove]', { hidden: true });
+  await page.select('.dc-versions select', 'builtin');
+  assert.match(await page.$eval('.dc-diff', el => el.textContent), /Soft reflections/);
   await click('treatment-sensitive');
   assert.doesNotMatch(await read('summary'), /Soft reflections/);
   assert.match(await assembled(), /Preserve the specified events/);
   await page.click('.dc-versions summary');
-  await page.waitForSelector('.dc-versions option:only-child');
+  assert.equal(await page.$$eval('.dc-versions option', opts => opts.length), 2);
   await page.click('.dc-output input');
   assert.match(await assembled(), /Silent\. No voices/);
   await capture('h3-sensitive');
@@ -230,7 +241,17 @@ export async function checkDirectorTools(page: Page, click: (name: string) => Pr
   assert.doesNotMatch(await read('summary'), /unknown/);
   await click('center-bench');
   await click('bench-script');
+  const model = () => page.$eval('.dc-output select', el => (el as HTMLSelectElement).value);
+  assert.equal(await model(), suggestionModel);
   await click('treatment-sensitive');
+  assert.equal(await model(), sensitiveWriter.model);
+  await page.select('.dc-output select', suggestionModel);
+  await click('treatment-sensitive');
+  assert.equal(await model(), suggestionModel);
+  await click('treatment-normal');
+  await click('treatment-sensitive');
+  assert.equal(await model(), suggestionModel);
+  await page.select('.dc-output select', sensitiveWriter.model);
   await click('bench-preview');
   await page.waitForSelector('[data-testid=bench-system]');
   assert.match(await assembled(), /Preserve the specified events/);
@@ -257,6 +278,23 @@ export async function checkDirectorTools(page: Page, click: (name: string) => Pr
   await page.setViewport({ width: 750, height: 860 });
   assert.ok(await page.$eval('.dc-page', el => el.scrollWidth <= el.clientWidth + 1));
   await capture('bench-narrow');
+  await click('center-h3');
+  await page.type('#summary', ' Draft');
+  assert.equal(await page.evaluate(async stock => {
+    const url = '/api/director-center/h3';
+    const { revision, legacyRevision, profiles } = await (await fetch(url)).json();
+    const templates = { normal: { ...stock, ...profiles.normal.templates }, sensitive: stock };
+    return (await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision, legacyRevision, templates }) })).status;
+  }, sectionRegistry), 200);
+  const conflict = page.waitForResponse(r => r.url().endsWith('/director-center/h3') && r.status() === 409);
+  await click('h3-save');
+  await conflict;
+  await page.waitForSelector('.dc-row [role=alert]');
+  assert.match(await read('summary'), /Draft/);
+  page.once('dialog', dialog => dialog.accept());
+  await click('h3-reload');
+  await page.waitForFunction(() => !document.querySelector<HTMLTextAreaElement>('#summary')?.value.includes('Draft'));
   await page.setViewport({ width: 1250, height: 850 });
   await click('center-director');
 }

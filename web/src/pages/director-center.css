@@ -114,6 +114,7 @@
 .dc-versions input, .dc-versions select { flex: 1 1 12em; }
 .dc-diff { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--od-space-8); }
 .dc-diff pre { margin-top: var(--od-space-4); background: var(--otv-surface-3); }
+.dc-h3-preview > label { display: block; margin-block: var(--od-space-8); }
 .dc-h3-preview section + section { border-top: 1px solid var(--otv-border); padding-top: var(--od-space-12); }
 .dc-output pre { max-height: 54vh; overflow: auto; }
 @container (min-width: 781px) {
