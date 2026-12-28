@@ -1,3 +1,4 @@
+import { actionsEn } from './actions.ts';
 import { scriptShots } from './script-shots.ts';
 import { scultaSetup } from './sculta-setup.ts';
 import referenceLinkCopy from '../../../shared/reference-link-copy.json' with { type: 'json' };
@@ -16,6 +17,7 @@ import { BRAND } from '../../../shared/brand.ts';
 import { labEn } from './lab.ts';
 export const en = {
   v2: {
+    actions: actionsEn,
     lab: labEn,
     director: 'AI Director Center',
     flow: 'Workflow and impact',

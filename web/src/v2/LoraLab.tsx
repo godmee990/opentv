@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import { buildRef2vaManifest, expansionModel, roles, type Expansion, type Lora, type LoraRun,
   type ReferenceAsset, type Render } from '@shared/v2/lab';
@@ -16,7 +16,8 @@ const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 const sampleDraft = (item: Lora) => item.recommendedParams?.samplePrompt?.trim() || item.examples?.[0]?.prompt?.trim() || '';
 const dimension = (value: number) => Math.max(256, Math.min(2048, Math.round(value / 32) * 32));
 
-export function LoraLab({ settings, openTrace, configure }: {
+export function LoraLab({ settings, openTrace, configure, reference }: {
+  reference?: { assetId: string; lora?: Lora };
   settings: PublicSettings; openTrace: (id: string) => void; configure: () => void;
 }) {
   const t = useI18n().v2;
@@ -42,12 +43,15 @@ export function LoraLab({ settings, openTrace, configure }: {
   function patch(values: Partial<Render>) {
     setShot(prev => ({ ...prev, ...values }));
   }
+  const chooseReference = useEffectEvent((item: Lora) => choose(item));
   useEffect(() => {
-    lab.runs('').then(async rows => {
+    let active = true;
+    if (reference?.lora) chooseReference(reference.lora);
+    if (!reference) lab.runs('').then(async rows => {
       const pending = rows.find(row => ['running', 'queued'].includes(row.status));
       if (!pending) return;
       const item = (await lab.loras()).find(row => row.id === pending.loraId);
-      if (item) {
+      if (item && active) {
         setLora(current => current ?? item);
         setShot(current => current.loraId ? current : {
           ...current, loraId: item.id, loraStrength: item.defaultStrength, userDraft: sampleDraft(item),
@@ -55,10 +59,15 @@ export function LoraLab({ settings, openTrace, configure }: {
       }
     }).catch(fail);
     lab.assets().then(items => {
+      if (!active) return;
       setAssets(items);
-      patch({ assetIds: items.filter(item => item.enabledByDefault).map(item => item.id) });
+      const defaults = items.filter(item => item.enabledByDefault && (!reference || item.slotRole !== 'other'));
+      const assetIds = defaults.map(item => item.id);
+      if (reference) assetIds.push(reference.assetId);
+      patch({ assetIds });
     }).catch(fail);
-  }, [fail]);
+    return () => { active = false; };
+  }, [fail, reference]);
   useEffect(() => {
     if (!shot.loraId) return;
     let active = true;

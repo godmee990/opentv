@@ -1,3 +1,5 @@
+import { ActionKB } from './ActionKB';
+import type { Lora } from '@shared/v2/lab';
 import { DirectorCenter } from './DirectorCenter';
 import { LoraLab } from './LoraLab';
 import { useEffect, useState } from 'react';
@@ -15,7 +17,8 @@ export function StudioSettings() {
   const [key, setKey] = useState('');
   const [models, setModels] = useState<string[]>([]);
   const [health, setHealth] = useState<H3Health>();
-  const [tab, setTab] = useState<'settings' | 'director' | 'logs' | 'lab'>('settings');
+  const [tab, setTab] = useState<'settings' | 'director' | 'logs' | 'lab' | 'actions'>('settings');
+  const [reference, setReference] = useState<{ assetId: string; lora?: Lora }>();
   const [visitedLab, setVisitedLab] = useState(false);
   const [slot, setSlot] = useState('');
   const [testResult, setTestResult] = useState<Awaited<ReturnType<typeof v2.test>>>();
@@ -64,9 +67,16 @@ export function StudioSettings() {
           setVisitedLab(true);
           setTab('lab');
         }}>{t.lab.title}</Button>
+        <Button data-kb="" variant={tab === 'actions' ? 'primary' : 'secondary'}
+          onClick={() => setTab('actions')}>{t.actions.title}</Button>
       </div>
+      {tab === 'actions' && <ActionKB openTrace={setTrace} openLab={(assetId, lora) => {
+        setReference({ assetId, lora });
+        setVisitedLab(true);
+        setTab('lab');
+      }} />}
       {visitedLab && savedSettings && <div hidden={tab !== 'lab'}>
-        <LoraLab settings={savedSettings} openTrace={setTrace} configure={() => setTab('settings')} />
+        <LoraLab reference={reference} settings={savedSettings} openTrace={setTrace} configure={() => setTab('settings')} />
       </div>}
       {tab === 'director' && <DirectorCenter openLogs={openLogs} openTrace={setTrace} />}
       {tab === 'logs' && <AuditLog key={slot} openTrace={setTrace} slot={slot} />}

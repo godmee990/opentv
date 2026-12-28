@@ -1,3 +1,4 @@
+import { actionsZh } from './actions.ts';
 import { scriptShots } from './script-shots.ts';
 import { scultaSetup } from './sculta-setup.ts';
 import referenceLinkCopy from '../../../shared/reference-link-copy.json' with { type: 'json' };
@@ -16,6 +17,7 @@ import { BRAND } from '../../../shared/brand.ts';
 import { labZh } from './lab.ts';
 export const zh = {
   v2: {
+    actions: actionsZh,
     lab: labZh,
     director: 'AI 导演中心',
     flow: '流程与影响',
