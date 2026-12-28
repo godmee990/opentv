@@ -1,7 +1,8 @@
+import { DirectorCenter } from './DirectorCenter';
 import { useEffect, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import type { H3Health, PublicSettings } from '@shared/v2/types';
-import { api } from '../api/client';
+import { v2 } from '../api/v2';
 import { useI18n } from '../store/useI18n';
 import { AuditLog } from './AuditLog';
 import './studio.css';
@@ -12,24 +13,31 @@ export function StudioSettings() {
   const [key, setKey] = useState('');
   const [models, setModels] = useState<string[]>([]);
   const [health, setHealth] = useState<H3Health>();
+  const [director, setDirector] = useState(false);
+  const [slot, setSlot] = useState('');
+  function openLogs(id: string, traceId: string) {
+    setDirector(false);
+    setSlot(id);
+    setTrace(traceId);
+  }
   const [trace, setTrace] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   useEffect(() => {
-    api.v2.settings().then(setSettings).catch(error => setMessage(error.message));
+    v2.settings().then(setSettings).catch(error => setMessage(error.message));
   }, []);
   async function run(action: 'save' | 'test' | 'health' | 'models') {
     if (!settings) return;
     setBusy(true);
     setMessage('');
     try {
-      const saved = await api.v2.save(settings, key);
+      const saved = await v2.save(settings, key);
       setSettings(saved);
       setKey('');
       if (action === 'save') setMessage(t.saved);
-      if (action === 'test') setTrace((await api.v2.test()).traceId);
-      if (action === 'health') setHealth(await api.v2.health());
-      if (action === 'models') setModels((await api.v2.models()).models);
+      if (action === 'test') openLogs('', (await v2.test()).traceId);
+      if (action === 'health') setHealth(await v2.health());
+      if (action === 'models') setModels((await v2.models()).models);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : t.fail);
     } finally {
@@ -41,10 +49,15 @@ export function StudioSettings() {
   return <div className="otv-sc-page">
     <div className="otv-sc-page-inner otv-sc-page-inner--wide v2-studio">
       <div className="v2-actions">
-        <Button variant={trace === null ? 'primary' : 'secondary'} onClick={() => setTrace(null)}>{t.config}</Button>
-        <Button variant={trace !== null ? 'primary' : 'secondary'} onClick={() => setTrace('')}>{t.logs}</Button>
+        <Button variant={!director && trace === null ? 'primary' : 'secondary'} onClick={() => { setDirector(false); setTrace(null); }}>{t.config}</Button>
+        <Button variant={trace !== null ? 'primary' : 'secondary'} onClick={() => openLogs('', '')}>{t.logs}</Button>
+        <Button variant={director ? 'primary' : 'secondary'} onClick={() => {
+          setTrace(null);
+          setDirector(true);
+        }}>{t.director}</Button>
       </div>
-      {trace !== null ? <AuditLog initialTrace={trace} /> : <>
+      {director ? <DirectorCenter openLogs={openLogs} /> :
+        trace !== null ? <AuditLog key={slot} initialTrace={trace} slot={slot} /> : <>
         <p className="otv-sc-page-desc">{t.note}</p>
         {settings && router && h3 && <fieldset disabled={busy}>
           <h1 className="otv-sc-page-title">OpenRouter</h1>

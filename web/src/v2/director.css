@@ -1,0 +1,73 @@
+.v2-director {
+  display: grid;
+  gap: var(--od-space-16);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.v2-graph {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--od-space-8);
+}
+.v2-graph button, .v2-slots button {
+  display: grid;
+  height: auto;
+  white-space: normal;
+  justify-content: stretch;
+  align-content: start;
+  gap: var(--od-space-4);
+  text-align: left;
+  color: var(--otv-text-1);
+  background: var(--otv-shell-bg);
+  border: 1px solid var(--otv-border-subtle);
+  border-radius: var(--od-radius-md);
+  padding: var(--od-space-10);
+  cursor: pointer;
+}
+.v2-graph button:hover, .v2-slots button:hover { border-color: var(--otv-text-2); }
+.v2-director button[aria-pressed=true] {
+  border-color: var(--otv-accent);
+  background: var(--otv-accent-soft);
+  color: var(--otv-accent-text);
+}
+.v2-director small, .v2-editor dt { color: var(--otv-text-2); }
+.v2-graph small span { display: inline-block; margin-right: var(--od-space-6); }
+.v2-director .v2-up, .v2-director .v2-down {
+  border-left: 3px solid var(--otv-warning);
+  padding-left: var(--od-space-8);
+}
+.v2-director .v2-down { border-left-color: var(--otv-accent); }
+.v2-workspace {
+  display: grid;
+  align-items: start;
+  grid-template-columns: minmax(185px, 28%) minmax(0, 1fr);
+  gap: var(--od-space-18);
+}
+.v2-slots { display: grid; gap: var(--od-space-6); max-height: 75vh; overflow: auto; margin-top: var(--od-space-8); }
+.v2-editor dl {
+  display: grid;
+  grid-template-columns: fit-content(30%) minmax(0, 1fr);
+  margin: 0;
+  gap: var(--od-space-8) var(--od-space-14);
+  line-height: 1.5;
+}
+.v2-editor dd { margin: 0; }
+.v2-editor pre { white-space: pre-wrap; }
+.v2-editor summary { cursor: pointer; }
+.v2-director :is(input, textarea) {
+  width: 100%;
+  min-width: 0;
+  background: var(--otv-shell-bg);
+  color: var(--otv-text-1);
+  border: 1px solid var(--otv-border-subtle);
+  border-radius: var(--od-radius-md);
+  padding: var(--od-space-10);
+}
+.v2-editor textarea { min-height: 240px; resize: vertical; font: inherit; line-height: 1.6; }
+.v2-editor label { display: grid; gap: var(--od-space-6); }
+@container (max-width: 680px) {
+  .v2-graph { grid-template-columns: repeat(auto-fit, minmax(min(100%, 165px), 1fr)); }
+  .v2-workspace { grid-template-columns: minmax(0, 1fr); }
+  .v2-slots { max-height: 180px; }
+}

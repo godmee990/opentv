@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import type { CallSummary, LlmCallRecord } from '@shared/v2/types';
-import { api } from '../api/client';
+import { v2 } from '../api/v2';
 import { useI18n } from '../store/useI18n';
 
-export function AuditLog({ initialTrace }: { initialTrace: string }) {
+export function AuditLog({ initialTrace, slot = '' }: { initialTrace: string; slot?: string }) {
   const t = useI18n().v2;
-  const [query, setQuery] = useState(new URLSearchParams());
+  const [query, setQuery] = useState(() => new URLSearchParams(slot ? { promptSlotId: slot } : {}));
   const [page, setPage] = useState<{ items: CallSummary[]; hasMore: boolean }>();
   const [trace, setTrace] = useState(initialTrace);
   const [detail, setDetail] = useState<LlmCallRecord>();
@@ -22,7 +22,7 @@ export function AuditLog({ initialTrace }: { initialTrace: string }) {
     let active = true;
     setError('');
     setPage(undefined);
-    api.v2.logs(query).then(data => {
+    v2.logs(query).then(data => {
       if (active) setPage(data);
     }).catch(err => { if (active) setError(err.message); });
     return () => { active = false; };
@@ -30,7 +30,7 @@ export function AuditLog({ initialTrace }: { initialTrace: string }) {
   useEffect(() => {
     if (!trace) return;
     let active = true;
-    api.v2.detail(trace).then(data => {
+    v2.detail(trace).then(data => {
       if (!active) return;
       setDetail(data);
       dialog.current?.showModal();
@@ -45,7 +45,7 @@ export function AuditLog({ initialTrace }: { initialTrace: string }) {
       setQuery(params);
     }}>
       {(['entryPoint', 'promptSlotId', 'model', 'q'] as const).map(name =>
-        <label key={name}>{t[name]}<input name={name} /></label>)}
+        <label key={name}>{t[name]}<input name={name} defaultValue={name === 'promptSlotId' ? slot : ''} /></label>)}
       <label>{t.status}<select name="status"><option value="">{t.all}</option>
         {['ok', 'error', 'refused'].map(status => <option key={status}>{status}</option>)}
       </select></label>
