@@ -37,6 +37,7 @@ export async function smoke(env) {
     for await (const chunk of req) chunks.push(chunk);
     if (path === '/chat/completions') {
       calls.push(JSON.parse(Buffer.concat(chunks)));
+      await new Promise(done => setTimeout(done, 750));
       return deny ? send({ error: { message: 'denied' } }, 403) : send({ choices: [{ message: { content: prompt } }] });
     }
     const id = path.split('/').at(-1);
@@ -75,6 +76,18 @@ export async function smoke(env) {
     page.setDefaultTimeout(12000);
     page.on('pageerror', error => errors.push(error.message));
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+    let transfer = 0;
+    await page.setRequestInterception(true);
+    page.on('request', request => {
+      if (request.url().endsWith('/install-status') && transfer > 0) {
+        const percent = Math.min(100, transfer++ * 25);
+        return request.respond({ contentType: 'application/json', body: JSON.stringify({
+          fileName: 'example.safetensors', status: percent === 100 ? 'installed' : 'downloading',
+          percent, bytesDownloaded: percent, totalBytes: 100,
+        }) });
+      }
+      return request.continue();
+    });
     const tab = '.v2-studio > .v2-actions button:nth-child(4)';
     const click = async selector => {
       await page.waitForSelector(selector, { visible: true });
@@ -110,12 +123,18 @@ export async function smoke(env) {
       }
       await page.reload();
       await click(tab);
+      transfer = 1;
       await click('.lab-list button');
+      await page.waitForSelector('.lab-badge[data-status=downloading]');
+      await page.waitForSelector('.lab-progress progress[value]');
       await page.waitForFunction(() => document.querySelector('.lab-main code')?.textContent.includes('<Picture 2> female.png'));
       assert.match(await page.$eval('.lab-main code', el => el.textContent), /<Picture 1> male.png/);
+      await page.waitForSelector('.lab-badge[data-status=installed]');
       await fill('draft', 'Dawn');
       deny = false;
       await click('[data-lab=expand]');
+      await page.waitForSelector('.lab-spinner');
+      await page.waitForFunction(value => document.querySelector('[data-lab=waiting]')?.textContent.includes(value), {}, copy.requesting);
       await page.waitForFunction(value => document.querySelector('[name=finalPrompt]').value === value, {}, prompt);
       await page.select('[name=contentMode]', 'sensitive');
       await page.waitForFunction(value => document.querySelector('.lab-main').textContent.includes(value), {}, copy.fallback);
@@ -137,11 +156,15 @@ export async function smoke(env) {
       assert.equal(await page.$eval('[name=finalPrompt]', el => el === document.activeElement), true);
       deny = false;
       await click('[data-lab=expand]');
-      await page.waitForFunction(() => !document.querySelector('.lab-main [role=alert]'));
+      await page.waitForFunction(() => !document.querySelector('.lab-spinner, .lab-main [role=alert]'));
       const before = calls.length;
       const previousVideos = await page.$$eval('.lab-main video', nodes => nodes.length);
       await fill('finalPrompt', prompt + ' edited');
       await click('[data-lab=render]');
+      await page.waitForFunction(() => document.querySelectorAll('[data-lab=progress] progress').length === 2);
+      await page.reload();
+      await click(tab);
+      await page.waitForSelector('[data-lab=progress] progress');
       await page.waitForFunction(n => document.querySelectorAll('.lab-main video').length === n + 1 &&
         document.querySelector('.lab-main details[open] video')?.readyState >= 1, {}, previousVideos);
       const form = '.lab-main details[open] form';
