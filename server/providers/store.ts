@@ -125,7 +125,7 @@ import type { VideoOrderUpdate } from './media-recovery.ts';
 import { preflightSyncVideo, confirmedSyncRequest, assertLipsyncAudioSupport, canResolveCompatibleVideo, checkCompatibleLimits, checkProviderSupport, localFallback, pinnedCompatibleVideo } from './provider-support.ts';
 import { sanitizeProviderForClient } from './client-config.ts';
 import { activeCharge } from '../agents/charge.ts';
-import { h3TakeSeed, generateRef2va, localReferenceRequest, usesRef2vaCompanion } from './local-ref2va.ts';
+import { h3TakeSeed, reconnectH3, generateRef2va, localReferenceRequest, usesRef2vaCompanion } from './local-ref2va.ts';
 import { localH3Model, routedH3Model } from './local-video-models.ts';
 import { unavailableLocalImage } from './local-image.ts';
 import { localFailure } from './local-diagnostics.ts';
@@ -1029,10 +1029,9 @@ export class ProviderService {
     return nextSettings ?? this.getUserSettings();
   }
 
-  async upsertProvider(input: ProviderSaveInput): Promise<ProviderConfig> {
+  async upsertProvider(input: ProviderSaveInput, reconnect = false): Promise<ProviderConfig> {
     const id = input.id.trim();
     if (!id) throw new Error('Provider id is required');
-
     let updatedRecord: ProviderConfig | null = null;
     await this.writeConfigFile((cfg, { unreadable }) => {
       if (id === 'local-minimax-h3' && unreadable) throw new Error('Cannot register H3 in an unreadable configuration');
@@ -1093,6 +1092,7 @@ export class ProviderService {
         ...(input.notes !== undefined ? { notes: input.notes } : prev?.notes ? { notes: prev.notes } : {}),
         updatedAt: new Date().toISOString(),
       };
+      if (reconnect) reconnectH3(prev, next);
       if (hasEncryptedKey(stored) && input.apiKey === undefined) {
         existingList[idx] = { ...stored, ...next };
       } else if (idx >= 0) existingList[idx] = next;

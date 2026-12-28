@@ -1,3 +1,4 @@
+import { runPodId } from './providers/local-ref2va.ts';
 import { randomUUID } from 'node:crypto';
 import { atomicWrite } from './agent-models/engine/io.ts';
 import { readConfigBytes } from './providers/private-config.ts';
@@ -24,7 +25,7 @@ export function binding(pod: Pod) {
 
 async function settings(config: string, providers: ProviderConfig[], root?: string) {
   const provider = providers.find(p => p.id === 'local-minimax-h3');
-  const target = provider?.baseUrl?.match(/^https:\/\/([a-z0-9]+)-8188\.proxy\.runpod\.net\/?$/)?.[1];
+  const target = runPodId(provider?.baseUrl);
   if (!target || !provider?.enabled || provider.kind !== 'local-video' || detectLocalVideoEngine(provider) !== 'comfyui') {
     return { error: 'provider' } as const;
   }

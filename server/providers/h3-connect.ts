@@ -1,4 +1,5 @@
 import type { LocalH3DoctorReport, ProviderConfig } from '../../shared/types.ts';
+import { ref2vaStatus } from './local-ref2va.ts';
 import { buildH3NcnnConnectMeta } from './h3-ncnn.ts';
 import {
   DEFAULT_LOCAL_H3_URL,
@@ -20,7 +21,7 @@ export interface ConnectLocalH3Input {
 }
 
 export type ConnectLocalH3Outcome =
-  | { ok: true; provider: ProviderConfig; report: LocalH3DoctorReport }
+  | { ok: true; provider: ProviderConfig; report: LocalH3DoctorReport; ref2va?: import('../../shared/lora.ts').Ref2vaStatus }
   | { ok: false; status: 400 | 503; error?: string; unavailable?: true };
 
 export async function connectLocalH3Provider(
@@ -102,7 +103,7 @@ export async function connectLocalH3Provider(
     defaultVideoModel: 'local/minimax-h3-fl2va',
     defaultImageModel: isHttpEngine ? 'local/minimax-h3-image' : '',
     notes: ncnnMeta?.notes ?? `engine=${engine}`,
-  });
+  }, true);
 
-  return { ok: true, provider, report };
+  return { ok: true, provider, report, ref2va: engine === 'comfyui' ? await ref2vaStatus(provider) : undefined };
 }

@@ -1289,8 +1289,8 @@ export const api = {
   async connectLocalH3(input?: {
     baseUrl?: string; engine?: 'freevideo' | 'comfyui' | 'sglang' | 'tela' | 'h3c' | 'h3-ncnn';
     h3cBin?: string; h3cModelDir?: string; roughMode?: 0 | 1 | 2 | 3; apiKey?: string; verify?: boolean;
-  }): Promise<{ provider: ProviderConfig; report: LocalH3DoctorReport }> {
-    return request<{ provider: ProviderConfig; report: LocalH3DoctorReport }>(
+  }): Promise<{ provider: ProviderConfig; report: LocalH3DoctorReport; ref2va?: import('@shared/lora').Ref2vaStatus }> {
+    return request<{ provider: ProviderConfig; report: LocalH3DoctorReport; ref2va?: import('@shared/lora').Ref2vaStatus }>(
       '/local-h3/connect',
       {
         method: 'POST',

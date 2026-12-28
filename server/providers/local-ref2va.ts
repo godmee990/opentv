@@ -1,6 +1,7 @@
 import { createHash, randomInt } from 'node:crypto';
 import { refLimit, referenceManifest } from '../../shared/storyboard-plan.ts';
-import { detectLocalVideoEngine } from '../../shared/local-video-engine.ts';
+import { detectLocalVideoEngine, parseLocalVideoNotes } from '../../shared/local-video-engine.ts';
+import type { Ref2vaStatus } from '../../shared/lora.ts';
 import type { ProviderConfig } from '../../shared/types.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { computeDimensions, resolveInputMedia, withTimeout, type LocalGenerationResult, type LocalVideoGenerationOptions } from './local-video.ts';
@@ -11,9 +12,25 @@ export function h3TakeSeed(provider: string, seed: unknown, key?: string) {
   return key ? createHash('sha256').update(key).digest().readUIntBE(0, 6) : randomInt(2 ** 47);
 }
 
+export function runPodId(baseUrl?: string) {
+  return baseUrl?.match(/^https:\/\/([a-z0-9]+)-8188\.proxy\.runpod\.net\/?$/)?.[1];
+}
+
+export function reconnectH3(previous: ProviderConfig | undefined, next: ProviderConfig) {
+  if (!previous || previous.id !== 'local-minimax-h3' || previous.kind !== 'local-video' ||
+      detectLocalVideoEngine(previous) !== 'comfyui' || next.notes !== 'engine=comfyui') return;
+  const compatible = previous.baseUrl === next.baseUrl || (runPodId(previous.baseUrl) && runPodId(next.baseUrl));
+  const extras = previous.notes?.split(/[;\n]/).map(part => part.trim()).filter(part =>
+    part && !/^engine\s*=/i.test(part) && (compatible || !/^ref2va\s*=/i.test(part)));
+  next.notes = [next.notes, ...extras ?? []].join('; ');
+  next.defaultVideoModel = previous.defaultVideoModel ?? next.defaultVideoModel;
+  next.defaultImageModel = previous.defaultImageModel ?? next.defaultImageModel;
+}
+
 export function usesRef2vaCompanion(provider: ProviderConfig, modelId: string, engine?: string) {
   return provider.kind === 'local-video' && (engine ?? detectLocalVideoEngine(provider)) === 'comfyui' && provider.id === 'local-minimax-h3' &&
-    modelId === 'local/minimax-h3-ref2va' && /(?:^|[;\n])\s*ref2va=companion\s*(?:$|[;\n])/.test(provider.notes ?? '');
+    modelId === 'local/minimax-h3-ref2va' && parseLocalVideoNotes(provider.notes).ref2va === 'companion' &&
+    /(?:^|[;\n])\s*ref2va=companion\s*(?:$|[;\n])/.test(provider.notes ?? '');
 }
 
 export function localReferenceRequest(provider: ProviderConfig, model: string, mode?: string,
@@ -25,14 +42,38 @@ export function localReferenceRequest(provider: ProviderConfig, model: string, m
   return true;
 }
 
+const endpoint = 'http://127.0.0.1:8199/api/ref2va';
+
+export async function probeRef2va(baseUrl: string | undefined, lora: boolean, request = fetch, signal?: AbortSignal): Promise<Ref2vaStatus> {
+  const url = URL.parse(baseUrl ?? '');
+  if (!url || !['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) return 'configure';
+  try {
+    const response = await request(endpoint, { redirect: 'error', credentials: 'omit', cache: 'no-store', signal: withTimeout(signal, 6000) });
+    if (response.status !== 200) {
+      await response.body?.cancel();
+      return response.status === 502 ? 'referencePack' : 'unreachable';
+    }
+    const { readBoundedResponse } = await import('../projects/prism-templates.ts');
+    const health = JSON.parse((await readBoundedResponse(response, 4096)).toString());
+    if (health?.origin !== url.origin) return 'originMismatch';
+    if (health.ref2va === false) return 'referencePack';
+    if (lora && health.digestReview !== true) return 'digestReview';
+    return 'ready';
+  } catch {
+    return 'unreachable';
+  }
+}
+
+export async function ref2vaStatus(provider?: ProviderConfig): Promise<Ref2vaStatus> {
+  if (!provider?.enabled || !usesRef2vaCompanion(provider, 'local/minimax-h3-ref2va')) return 'configure';
+  return probeRef2va(provider.baseUrl, true);
+}
+
 export async function generateRef2va(opts: LocalVideoGenerationOptions & { idempotencyKey?: string; generateAudio?: boolean }, request = fetch): Promise<LocalGenerationResult> {
-  const endpoint = 'http://127.0.0.1:8199/api/ref2va';
-  const probe = await request(endpoint, { redirect: 'error', signal: withTimeout(opts.signal, 10000) })
-    .catch(error => { throw new Error('Ref2VA companion unavailable at 127.0.0.1:8199', { cause: error }); });
-  if (!probe.ok) throw new Error('Remote ComfyUI Ref2VA unavailable via companion');
-  const health = await probe.json();
-  if (opts.lora && health.digestReview !== true) throw Error('Update Ref2VA companion for LoRA digest review');
-  if (health.origin !== new URL(opts.baseUrl!).origin) throw new Error('Ref2VA companion endpoint mismatch');
+  const status = await probeRef2va(opts.baseUrl, !!opts.lora, request, opts.signal);
+  if (status === 'digestReview') throw Error('Update Ref2VA companion for LoRA digest review');
+  if (status === 'originMismatch') throw Error('Ref2VA companion endpoint mismatch');
+  if (status !== 'ready') throw Error('Ref2VA companion unavailable at 127.0.0.1:8199');
   const settings = { ...computeDimensions(opts.aspectRatio, opts.resolution, 32), duration: opts.duration ?? 5, seed: opts.seed,
     ...(opts.generateAudio === false && { silent: true }) };
   const hash = createHash('sha256').update(JSON.stringify([opts.baseUrl, opts.idempotencyKey, opts.prompt, settings]));

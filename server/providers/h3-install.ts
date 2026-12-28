@@ -96,7 +96,7 @@ async function setup(
       enabled: true, baseUrl, notes: 'engine=' + engine,
       defaultVideoModel: 'local/minimax-h3-fl2va',
       defaultImageModel: engine === 'h3c' ? '' : 'local/minimax-h3-image',
-    });
+    }, true);
     log('Connected to ' + engine);
   };
   let sample = { at: Date.now(), bytes: 0, speed: 0 };

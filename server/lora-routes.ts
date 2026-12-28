@@ -1,3 +1,4 @@
+import { ref2vaStatus } from './providers/local-ref2va.ts';
 import { leadRoles, hashedName, safeName, type LoraFile, type LoraProgress } from '../shared/lora.ts';
 import { bodyLimit } from 'hono/body-limit';
 import type { ProjectStore } from './projects/store.ts';
@@ -38,6 +39,11 @@ export function loraRoutes(providers: Pick<ProviderService, 'configPath' | 'list
       ({ id, revision, sha256, progress })));
   });
   if (desktop) {
+    app.post('/ref2va', async c => {
+      c.header('Cache-Control', 'no-store');
+      const provider = (await providers.listProviders()).find(p => p.id === 'local-minimax-h3');
+      return c.json({ status: await ref2vaStatus(provider) });
+    });
     const connect = podConnection(providers.configPath, root, () => providers.listProviders(), check);
     app.post('/connection', bodyLimit({ maxSize: 1024 }), async c => {
       c.header('Cache-Control', 'no-store');
