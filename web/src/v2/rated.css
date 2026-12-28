@@ -34,25 +34,25 @@
 .rated .v2-fail { color: var(--otv-danger); }
 
 .rated .rated-layout { grid-template-columns: minmax(145px, 17%) minmax(0, 1fr); align-items: start; }
-.rated-sessions { display: grid; gap: var(--od-space-6); max-height: 75vh; overflow: auto; }
+.rated-sessions { position: sticky; top: var(--od-space-12); display: grid; gap: var(--od-space-6); max-height: 75vh; overflow: auto; }
 .rated-sessions button { height: auto; white-space: normal; overflow-wrap: anywhere; padding: var(--od-space-10); }
 .rated-sessions small { display: block; color: var(--otv-text-2); font-weight: normal; }
 .rated button[aria-pressed=true] { background: var(--otv-shell-bg); box-shadow: inset 0 0 0 2px currentColor; }
 .rated-thumb { position: relative; display: inline-flex; vertical-align: middle; }
 .rated-thumb .rated-zoom {
   position: absolute; right: 0; bottom: 0; padding: 0; min-width: 22px; width: 22px; height: 22px;
-  color: white; background: #161616; cursor: zoom-in;
+  color: var(--otv-bg); background: var(--otv-text-1); cursor: zoom-in;
 }
 .rated-picker > .v2-actions { z-index: 1; }
 .rated-lightbox[open] {
   position: fixed; inset: 0; display: grid; place-items: center;
   width: 100vw; height: 100dvh; max-width: none; max-height: none;
-  padding: 0; border: 0; margin: 0; background: rgb(0 0 0 / 88%);
+  padding: 0; border: 0; margin: 0; background: var(--od-overlay);
 }
 .rated-lightbox img { max-width: 96vw; max-height: 92dvh; width: auto; height: auto; }
 .rated-lightbox button {
-  position: fixed; top: 16px; right: 16px; background: white; color: black;
-  width: 40px; height: 40px; border-radius: 50%; font-size: 26px;
+  position: fixed; top: 16px; right: 16px; background: var(--otv-text-1); color: var(--otv-bg);
+  width: 40px; height: 40px; border-radius: 50%; font-size: var(--od-text-section);
 }
 @container (max-width: 960px) {
   .rated .rated-columns { grid-template-columns: minmax(0, 1fr); }
@@ -60,5 +60,5 @@
 }
 @container (max-width: 620px) {
   .rated .rated-layout { grid-template-columns: minmax(0, 1fr); }
-  .rated-sessions { max-height: 200px; }
+  .rated-sessions { position: static; max-height: 200px; }
 }

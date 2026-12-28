@@ -90,7 +90,8 @@ export function DirectorChat({ poses, messages, openTrace, send, adopt, waiting 
       }}>{d.send}</Button>
       {waiting && <Waiting />}
     </div>
-    <dialog ref={dialog} className="rated-picker">
+    <dialog ref={dialog} className="rated-picker"
+      onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}>
       <div className="v2-actions">
         <select value={category} onChange={e => setCategory(e.target.value)} aria-label={t.lab.category}>
           <option value="">{t.actions.all}</option>

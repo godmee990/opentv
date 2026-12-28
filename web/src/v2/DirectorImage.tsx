@@ -19,6 +19,7 @@ export function DirectorImage({ src, thumb, alt, selected, pick }: {
     </Button>
     {pick && <Button variant="secondary" className="rated-zoom" aria-label={d.zoom} onClick={zoom}>⤢</Button>}
     {open && createPortal(<dialog className="rated-lightbox" ref={dialog} aria-label={alt}
+      onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}
       onClose={() => setOpen(false)} onClick={e => {
         if (e.target === e.currentTarget) dialog.current?.close();
       }}>
