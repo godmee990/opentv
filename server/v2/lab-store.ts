@@ -70,8 +70,8 @@ export function labStore(dir: string) {
     }
     return loras.save(item.id, item);
   }
-  function selected(ids: string[]) {
-    const items = orderAssets(ids.map(assets.get));
+  function selected(ids: string[], extra: ReferenceAsset[] = []) {
+    const items = orderAssets([...ids.map(assets.get), ...extra]);
     const images = items.filter(asset => asset.mediaKind === 'image').length;
     if (images > 9 || items.length - images > 3 || new Set(ids).size !== ids.length ||
       items.reduce((total, item) => total + item.byteSize, 0) >= 256 * 1024 ** 2) {

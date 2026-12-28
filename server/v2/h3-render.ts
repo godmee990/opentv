@@ -58,7 +58,7 @@ export function h3Summary(input: Render, assets: ReferenceAsset[], name: string)
   return {
     prompt_provider: 'none', prompt: input.finalPrompt,
     settings: { width, height, duration, seed, steps: input.steps, cfg: input.cfg },
-    loras: [{ name, strength: input.loraStrength }],
+    loras: name ? [{ name, strength: input.loraStrength }] : [],
     references_json: { references: assets.map((asset, i) => ({
       kind: asset.mediaKind, file: 'ref-' + i + extname(asset.fileName),
       ...(asset.mediaKind === 'video' && { use_soundtrack: true }),

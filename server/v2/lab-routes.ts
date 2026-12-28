@@ -1,3 +1,4 @@
+import { directorRoutes } from './director-studio.ts';
 import { randomUUID } from 'node:crypto';
 import { lstatSync, rmSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -6,7 +7,7 @@ import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
-import { buildRef2vaManifest, expansionModel, orderAssets, type LoraRun } from '../../shared/v2/lab.ts';
+import { buildRef2vaManifest, expansionModel, orderAssets, type LoraRun, type ReferenceAsset, type Render, type Shot, type Lora } from '../../shared/v2/lab.ts';
 import { labStore, LabError, loraInput, assetInput, review, strength } from './lab-store.ts';
 import { auditStore } from './llm-audit-store.ts';
 import { settingsStore } from './settings.ts';
@@ -105,6 +106,9 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch, ho
     const input = shot.extend({ includeTriggerWords: z.boolean().default(true), userDraft: z.string().trim().min(1) }).parse(await c.req.json());
     const lora = loras.get(input.loraId);
     const files = selected(input.assetIds);
+    return c.json(await expand(input, files, lora, c.req.header('X-Expansion-Id')));
+  });
+  async function expand(input: Shot & { includeTriggerWords: boolean }, files: ReferenceAsset[], lora?: Lora, requestId?: string) {
     const assetManifest = buildRef2vaManifest(files);
     const config = settings.read().openrouter;
     const model = expansionModel(config, input.contentMode);
@@ -113,12 +117,11 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch, ho
     if (input.contentMode === 'sensitive') activeSlotIds.push('v2.ref2va.sensitive_framing');
     const system = activeSlotIds.map(id => resolvePromptSlot(id, {}, dir).effectivePrompt).join('\n\n');
     const text = ['USER DIRECTION', input.userDraft,
-      ...(input.includeTriggerWords && lora.triggerWords.trim() ? ['LoRA trigger words: ' + lora.triggerWords] : []),
-      'LoRA notes: ' + lora.notes, 'Reference manifest:', ...assetManifest.map(a => a.refTag + ': ' + a.name)].join('\n');
+      ...(input.includeTriggerWords && lora?.triggerWords.trim() ? ['LoRA trigger words: ' + lora.triggerWords] : []),
+      'LoRA notes: ' + (lora?.notes ?? ''), 'Reference manifest:', ...assetManifest.map(a => a.refTag + ': ' + a.name)].join('\n');
     const attachments = assetManifest.map(({ kind, name, refTag, mimeType, byteSize }) => ({ kind, name, refTag, mimeType, byteSize }));
     const media = await Promise.all(files.map(async file =>
       'data:' + file.mimeType + ';base64,' + await readFile(join(dir, file.storagePath), 'base64')));
-    const requestId = c.req.header('X-Expansion-Id');
     if (requestId) expanding.add(requestId);
     const result = await callOpenRouter(config, audit, {
       entryPoint: 'lora-test.expand', model: model.modelUsed, promptSlotId, activeSlotIds,
@@ -126,9 +129,9 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch, ho
       messages: [{ role: 'system', text: system }, { role: 'user', text, attachments }],
     }, send, media).finally(() => { if (requestId) expanding.delete(requestId); });
     const { traceId, status, httpStatus, upstreamError } = result;
-    return c.json({ traceId, status, httpStatus, upstreamError, ...model, promptSlotId, activeSlotIds, assetManifest,
-      expandedPrompt: status === 'ok' ? result.rawResponse?.text : '' });
-  });
+    return { traceId, status, httpStatus, upstreamError, ...model, promptSlotId, activeSlotIds, assetManifest,
+      expandedPrompt: status === 'ok' ? result.rawResponse?.text ?? '' : '' };
+  }
 
   const active = new Set<string>();
   async function advance(run: LoraRun, submit?: () => Promise<FormData>) {
@@ -157,19 +160,23 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch, ho
       if (previous.loraId !== input.loraId || previous.finalPrompt !== input.finalPrompt) throw new LabError('Prompt mismatch');
       input.llmTraceId = previous.llmTraceId;
     }
+    return c.json(await submit(input, files, lora));
+  });
+  async function submit(input: Render, files: ReferenceAsset[], lora?: Lora) {
     const log = input.llmTraceId ? audit.get(input.llmTraceId) : null;
     if (input.llmTraceId && (log?.entryPoint !== 'lora-test.expand' || log.status !== 'ok')) throw new LabError('Invalid expansion trace');
-    const payload = h3Summary(input, files, lora.installedFileName ?? lora.fileName);
+    const payload = h3Summary(input, files, lora?.installedFileName ?? lora?.fileName ?? '');
     const now = new Date().toISOString();
     const runId = randomUUID();
     const run = runs.save(runId, {
-      ...input, runId, loraFileName: payload.loras[0].name, assetManifestJson: JSON.stringify(buildRef2vaManifest(files)),
+      ...input, runId, loraFileName: payload.loras[0]?.name ?? '', assetManifestJson: JSON.stringify(buildRef2vaManifest(files)),
       h3PayloadSummaryJson: JSON.stringify(payload), promptSlotId: log?.promptSlotId ?? null, modelUsed: log?.model ?? null,
       stage: 'submitting', status: 'queued', h3JobId: null, outputVideoPath: null, outputVideoUrl: null, error: null, rating: null, notes: '',
       latencyMs: 0, createdAt: now, updatedAt: now,
     });
-    return c.json(await advance(run, () => submission(settings.read().localH3, configDir, dir, send, payload, files)));
-  });
+    return advance(run, () => submission(settings.read().localH3, configDir, dir, send, payload, files));
+  }
+  api.route('/director-studio', directorRoutes(dir, send, { expand, submit }));
   const path = '/lora-test/runs';
   api.get(path, c => {
     const { loraId, rating, status } = c.req.query();
