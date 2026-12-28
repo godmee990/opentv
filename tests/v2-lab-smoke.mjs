@@ -93,8 +93,8 @@ export async function smoke(env) {
       await page.waitForSelector(selector, { visible: true });
       await page.click(selector);
     };
-    const fill = async (name, value) => {
-      await page.focus('[name=' + name + ']');
+    const fill = async (name, value, scope = '') => {
+      await page.focus(scope + '[name=' + name + ']');
       await page.keyboard.down('Control');
       await page.keyboard.press('a');
       await page.keyboard.up('Control');
@@ -130,12 +130,32 @@ export async function smoke(env) {
       await page.waitForFunction(() => document.querySelector('.lab-main code')?.textContent.includes('<Picture 2> female.png'));
       assert.match(await page.$eval('.lab-main code', el => el.textContent), /<Picture 1> male.png/);
       await page.waitForSelector('.lab-badge[data-status=installed]');
+      const words = 'sun-' + locale;
+      const toggle = '[name=includeTriggerWords]';
+      await fill('triggerWords', words, '.lab-triggers ');
+      await click('.lab-triggers button');
+      await page.waitForFunction(word => document.querySelector('.lab-card .v2-actions button')?.textContent === word, {}, words);
+      await page.reload();
+      await click(tab);
+      await click('.lab-list button');
+      await page.waitForSelector(toggle);
+      assert.equal(await page.$eval('.lab-triggers input', el => el.value), words);
+      assert.deepEqual(await page.$eval(toggle, el => [
+        el.checked, el.parentElement.textContent, ...Array.from(el.closest('.v2-fields').querySelectorAll('select,input'), field => field.type),
+      ]), [true, copy.includeTriggerWords, 'select-one', 'select-one', 'checkbox']);
+      await page.evaluate(text => Array.from(document.querySelectorAll('.lab-card button')).find(b => b.textContent === text).click(), copy.insert);
+      assert.equal(await page.$eval('[name=draft]', el => el.value), words);
       await fill('draft', 'Dawn');
       deny = false;
       await click('[data-lab=expand]');
       await page.waitForSelector('.lab-spinner');
       await page.waitForFunction(value => document.querySelector('[data-lab=waiting]')?.textContent.includes(value), {}, copy.requesting);
       await page.waitForFunction(value => document.querySelector('[name=finalPrompt]').value === value, {}, prompt);
+      const trace = await page.$eval('[data-lab=trace]', el => el.textContent.split(' · ').at(-1));
+      const included = await api('llm-logs/' + trace);
+      assert.ok(included.messages[1].text.includes(words));
+      assert.equal(included.messages[1].text, calls.at(-1).messages[1].content[0].text);
+      await click(toggle);
       await page.select('[name=contentMode]', 'sensitive');
       await page.waitForFunction(value => document.querySelector('.lab-main').textContent.includes(value), {}, copy.fallback);
       deny = true;
@@ -149,6 +169,7 @@ export async function smoke(env) {
       assert.equal(messages[0].text, 'smoke system\n\nsmoke framing');
       assert.equal(messages[1].text, calls.at(-1).messages[1].content[0].text);
       assert.equal(messages[1].attachments.length, 2);
+      assert.ok(!messages[1].text.includes(words));
       assert.doesNotMatch(JSON.stringify(messages), /base64/);
       await click('.v2-detail button');
       await click(tab);
@@ -185,8 +206,15 @@ export async function smoke(env) {
       assert.equal(JSON.parse(b.get('loras'))[0].strength, 0.7);
       assert.equal(calls.length, before);
       assert.equal((await api('lora-test/runs'))[0].reusedPromptFromRunId, (await api('lora-test/runs'))[1].runId);
+      const [deleted, kept] = await api('lora-test/runs');
+      page.once('dialog', dialog => dialog.accept());
+      await click('[data-lab=delete-run]');
+      await page.waitForFunction(n => document.querySelectorAll('.lab-main video').length === n + 1, {}, previousVideos);
+      const remaining = await api('lora-test/runs');
+      assert.equal(remaining[0].runId, kept.runId);
+      assert.ok(!remaining.some(row => row.runId === deleted.runId));
       assert.deepEqual(errors, []);
-      console.log(locale, 'references, fallback, 403, audit, preview, review and rerun passed', calls.length, renders.length);
+      console.log(locale, 'trigger edits, toggle, audit, fallback, 403, preview, review, rerun and delete passed', calls.length, renders.length);
       for (const item of await api('assets')) await fetch(url + '/api/v2/assets/' + item.id, { method: 'DELETE' });
     }
   } finally {
