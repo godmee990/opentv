@@ -25,7 +25,7 @@ export function auditStore(dir: string) {
     return row ? JSON.parse(String(row.record)) : null;
   }
 
-  function list(query: Record<string, string>) {
+  function list(query: Record<string, string | undefined>) {
     const where: string[] = [];
     const args: string[] = [];
     for (const field of ['entryPoint', 'promptSlotId', 'model', 'status']) {

@@ -299,9 +299,7 @@ export async function createServer(
   const host = options.host ?? '127.0.0.1';
   const configuredPort =
     options.port ?? Number(process.env.OPENTV_PORT || process.env.PORT || DEFAULT_OPENTV_PORT);
-  const webDistDir = path.resolve(
-    options.webDistDir ?? path.join(REPO_ROOT, 'web', 'dist'),
-  );
+  const webDistDir = path.resolve(options.webDistDir ?? path.join(REPO_ROOT, 'web', 'dist'));
 
   const store = new ProjectStore(options.projectsDir, { hosted: !!options.canAccessProject, settingsLocale: async () => (await providers.getUserSettings()).locale });
   const clientProject = (project: ProjectMetadata) => studioProject(project, store.mediaBatches);
