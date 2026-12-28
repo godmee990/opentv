@@ -11,21 +11,21 @@ export const previousModules = {
   'web/dist/assets/media-refs-aNk89gor.js': 'cef07bc5eb61d60454fc32bd515b47971674c1ed992440b7102683d6b7905479',
 };
 export const labRevision = '3edabeaa47cd04b3de33ad75fee0efab7a6fe48f';
-export const integrationBase = '9902727f337ad336b333dd1a3b714e13e075d148';
+export const integrationBase = '8b2891b9a9ed31d78c5cad0336853aee6b8326bd';
 export const directorRevision = '334e9517d2cdb47cbe6e7b88ba731cdcc170b7a9';
 export const centerRevision = '6e010674357914a20e01ca3790a49cd627c178ff';
 export const tagsRevision = 'f04789ed4f42c6cf2ab85458e0a7e9c2a3afbff6';
 export const modeRevision = '47ddc286fce88a4697d114d03d797e5a380a7335';
 export const dockRevision = '30e006173d3616621e21855174779ef64fc64f1b';
-export const targetTree = '8206a1a39a71747be06fecaa7a57b599aa2e1c9e6a42d02924dada7c86ef4209';
-export const originalFiles = '32136e474eeccc20ebf713befdab3ac4fc846b605cc1cd9da953f1d75e25cde0';
+export const targetTree = '9e03d7c7b469672e586f37acf9140badc44ebb2ae088bcc8ef92613dd95f5fce';
+export const originalFiles = '3dd412c3d684a5527acdce3ec72f8fda3400bc3556e86334eda48dabeea6415c';
 export const recoveryServer = '01295e191d3a7130214a5b31b1676bc7f1373c63d92a3180b4b723847a863fd0';
 export const timedServer = 'd7c279b4174250bf3d7877ae3ef0826994809513c44f1cba73cd546542173f4c';
 export const freeformServer = '2bae770cc14ba38ab1570b7a05c88f7334c5c38321cf0758cbf8450f43478cfe';
 export const freeformWeb = '65e829d767320b6c4718365f1c0e7a163adfd28af345605c9c908e7811165606';
 export const independentServer = '6ca70caaa338d918be40ec76454da369ea271ffa74e41bcb2de993c423a035e9';
 export const draftServer = '5dcc32ec84613b7a5689565f52a65616c61f4c77421cfd997241b89395596c2c';
-export const productionServer = '4aa301d3489099b96291ea8ba8c8726d1df937aa8a033ce65315a605d7d2f680';
+export const productionServer = 'b0c15ef0e6f412e3536e822736a7602cd829a9d01e7c65e5ce09dec2a4314e13';
 export const modeServer = 'f9ead31cc4acc9e5d6373cd6c71faa00c2c6c7487ef99d00c4ddeea05958d398';
 export const dockServer = '1c3509e76e94cd902712f4d8d407e687ffc77a6a0284513e6a167f91e462c2f8';
 export const historyServer = 'c9aec1ecbc6acf2ea3caaad10ce0b654554dd568f668af1545525bb55da54463';
