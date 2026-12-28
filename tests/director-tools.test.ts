@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { directorRoutes } from '../server/director-center.ts';
+import { sectionRegistry } from '../shared/h3-sections.ts';
 import { suggestionModel } from '../shared/lora.ts';
 import { sensitiveFraming, storyboardDirections, storyboardPlan, storyboardPreview, storySegments } from '../shared/storyboard-plan.ts';
 import { ProjectStore } from '../server/projects/store.ts';
@@ -125,7 +126,7 @@ test('stock H3 bytes, protected silence and validated overrides', async t => {
   }
 });
 
-test('automatic H3 uses one decision and the same custom profile on both sides of the split', async t => {
+for (const legacy of [true, false]) test('automatic H3 uses one decision and the same custom profile on both sides of the split, legacy=' + legacy, async t => {
   const { root, post } = await fixture(t);
   const store = new ProjectStore(root);
   const { project, canvas } = await store.createProject({ name: 'Lake' });
@@ -139,9 +140,15 @@ test('automatic H3 uses one decision and the same custom profile on both sides o
   const plan = storyboardPlan(live, live.nodes.find(n => n.id === 'v')!)!;
   const key = async () => fingerprint(await captureRunInputs(store, project, live, plan.video, undefined));
   const original = await key();
+  const templates = {
+    normal: { ...sectionRegistry, retention_analysis: 'Day' },
+    sensitive: { ...sectionRegistry, detailed_description: 'Moving mist\n{{timedShotsAndDialogue}}' },
+  };
   const profiles = { normal: { summary: 'Day' }, sensitive: { detailed_description: 'Moving mist' } };
-  assert.equal((await post('/h3', { revision: 0, profiles })).status, 200);
-  assert.equal((await post('/h3', { revision: 0, profiles })).status, 409);
+  const edit = legacy ? { revision: 0, profiles } : { revision: 0, templates };
+  assert.equal((await post('/h3', edit)).status, 200);
+  assert.equal((await post('/h3', edit)).status, 409);
+  const sensitive = legacy ? profiles.sensitive : { templates: templates.sensitive };
   assert.notEqual(await key(), original);
   let decisions = 0;
   const requests: string[] = [];
@@ -161,7 +168,7 @@ test('automatic H3 uses one decision and the same custom profile on both sides o
   const resolved = { ...plan.video, data: { ...plan.video.data, videoTreatment: 'sensitive' as const } };
   const preview = await executor.previewH3(project, live, resolved, new Set(), () => true);
   assert.equal(preview.pending, false);
-  assert.equal(preview.prompt, storyboardPreview(plan, true, profiles.sensitive));
+  assert.equal(preview.prompt, storyboardPreview(plan, true, sensitive));
   await assert.rejects(executor.runNode(...ids, 'v', { storyboardSettings: new Map([['v', 'obsolete']]) }), /settings changed/);
   assert.equal(requests.length, 0);
   const { node } = await executor.runNode(...ids, 'v');
@@ -173,6 +180,6 @@ test('automatic H3 uses one decision and the same custom profile on both sides o
     assert.doesNotMatch(text, /Day/);
   }
   assert.match(requests[1], /Return/);
-  assert.equal(requests.join('\n\n'), storyboardPreview(plan, true, profiles.sensitive));
+  assert.equal(requests.join('\n\n'), storyboardPreview(plan, true, sensitive));
   assert.equal(node.data.takeHistory?.at(-1)?.prompt, requests.join('\n\n'));
 });

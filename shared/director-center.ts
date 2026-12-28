@@ -31,6 +31,8 @@ export interface BenchResult {
   systemPrompt: string;
   prompt: string;
   model: string;
+  revision: number;
+  templates: import('./h3-sections.ts').Templates;
   sections: import('./h3-sections.ts').SectionNotes;
   result?: { title?: string; shots: import('./types.ts').ScriptShot[]; totalDurationSec?: number };
 }

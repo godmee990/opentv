@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { directorRoutes, directorSettings, directorSystem } from '../server/director-center.ts';
+import { directorRoutes, directorSettings, directorSystem, writerMessages } from '../server/director-center.ts';
 import { draftRoutes } from '../server/lora-draft.ts';
 import { shotSystem, suggestionModel } from '../shared/lora.ts';
 
@@ -142,8 +142,15 @@ test('script profiles survive rollback and never rewrite v1 settings or snapshot
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
   const stock = await (await app.request('/scripts')).json();
-  assert.equal(stock.prompts.general, '你是专业短剧与漫剧分镜编剧。只输出合法 JSON，不要多余解释。');
-  assert.equal(stock.prompts.sensitive, stock.prompts.general);
+  assert.match(stock.prompts.general, /铺垫、行动、反应/);
+  assert.match(stock.prompts.sensitive, /忠实改编.+非露骨/);
+  assert.notEqual(stock.prompts.sensitive, stock.prompts.general);
+  assert.deepEqual(stock.prompts, stock.defaults);
+  for (const route of ['general', 'sensitive'] as const) {
+    const writing = { route, prompt: 'Scene', guidance: '\nTiming' };
+    assert.equal(writerMessages(root, false, writing).systemPrompt, stock.defaults[route] + writing.guidance);
+    assert.equal(writerMessages('', false, writing).systemPrompt, '你是专业短剧与漫剧分镜编剧。只输出合法 JSON，不要多余解释。\nTiming');
+  }
   const prompts = { general: 'Light', sensitive: 'Shade' };
   assert.equal((await send({ revision: 0, prompts: { ...prompts, general: '' } })).status, 400);
   assert.equal((await send({ revision: 0, prompts })).status, 200);

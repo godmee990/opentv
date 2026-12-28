@@ -1,5 +1,6 @@
 import * as z from 'zod';
 import { createHash } from 'node:crypto';
+import { templatesFor } from '../shared/h3-sections.ts';
 import { draftModel, suggestionModel } from '../shared/lora.ts';
 import { sensitiveWriter } from '../shared/treatment.ts';
 import type { ProviderService } from './providers/store.ts';
@@ -30,9 +31,11 @@ export async function bench(root: string, providers: Pick<ProviderService, 'getA
   const writing = await storyboardWriting({}, treatment, story, 0, signal);
   function compose() {
     const { systemPrompt, prompt } = writerMessages(root, writer === 'director', writing);
-    const sections = h3Settings(root).profiles[treatment];
-    const signature = createHash('sha256').update(JSON.stringify([writer, treatment, model, systemPrompt, prompt, sections])).digest('hex');
-    return { systemPrompt, prompt, model, sections, signature };
+    const { profiles, revision } = h3Settings(root);
+    const sections = profiles[treatment];
+    const templates = templatesFor(sections);
+    const signature = createHash('sha256').update(JSON.stringify([writer, treatment, model, systemPrompt, prompt, templates])).digest('hex');
+    return { systemPrompt, prompt, model, sections, templates, revision, signature };
   }
   const preview = compose();
   if (!generate) return preview;
