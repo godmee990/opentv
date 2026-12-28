@@ -8,10 +8,11 @@ type Props = {
   slot: PromptSlot;
   update: (slot: PromptSlot) => void;
   setDirty: (value: boolean) => void;
-  openLogs: (id: string, trace: string) => void;
+  openLogs: (id: string) => void;
+  openTrace: (trace: string) => void;
 };
 
-export function PromptEditor({ slot, update, setDirty, openLogs }: Props) {
+export function PromptEditor({ slot, update, setDirty, openLogs, openTrace }: Props) {
   const t = useI18n().v2;
   const f = t.promptFields;
   const id = slot.slotId;
@@ -107,14 +108,14 @@ export function PromptEditor({ slot, update, setDirty, openLogs }: Props) {
     <small>{t.sampleHint}</small>
     <div className="v2-actions">
       <Button data-action="test" disabled={dirty} onClick={() => run('test')}>{t.testPrompt}</Button>
-      <Button data-action="history" variant="secondary" disabled={dirty} onClick={() => openLogs(id, '')}>{t.history}</Button>
+      <Button data-action="history" variant="secondary" disabled={dirty} onClick={() => openLogs(id)}>{t.history}</Button>
     </div>
     {(busy || status) && <p role="status">{busy ? t.loading : status}</p>}
     {result && <section>
-      <Button data-action="trace" variant="secondary" onClick={() => openLogs(id, result.traceId)}>
-        {t.trace} · {result.status} {result.httpStatus}
+      <Button data-action="trace" variant="secondary" onClick={() => openTrace(result.traceId)}>
+        {t.logs} · {result.traceId}
       </Button>
-      <p>{result.traceId}</p>
+      <p>{result.status} {result.httpStatus}</p>
       <pre>{result.preview}</pre>
     </section>}
   </fieldset>;

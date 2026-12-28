@@ -65,17 +65,25 @@ export async function smoke(env) {
     await page.waitForSelector('.v2-table tbody tr');
     await page.click('.v2-table tbody tr');
     await page.waitForFunction(id => document.querySelector('dialog[open]')?.textContent.includes(id), {}, result.traceId);
-    await page.click('.v2-detail button');
+    await page.mouse.click(10, 100);
+    await page.waitForSelector('.v2-detail', { hidden: true });
     await page.click('.v2-actions button:first-child');
-    if (!liveKey) {
+    async function verifySettings() {
+      const settingsUrl = page.url();
       await page.click('.v2-studio fieldset .v2-actions button:last-child');
-      await page.waitForSelector('.v2-detail[open]');
+      await page.waitForSelector('[data-action=trace]');
+      await page.click('[data-action=trace]');
+      await page.waitForSelector('.v2-detail[open] pre');
+      assert.equal(page.url(), settingsUrl);
+      assert.ok(await page.$('.v2-studio input[type=password]'));
       const latest = (await request('llm-logs')).items[0];
       assert.notEqual(latest.traceId, result.traceId);
       assert.ok(await page.$eval('.v2-detail', (el, id) => el.textContent.includes(id), latest.traceId));
+      await page.click('.v2-detail button');
+      await page.waitForSelector('.v2-detail', { hidden: true });
     }
     if (!liveKey) {
-      await page.click('.v2-detail button');
+      await verifySettings();
       await verifyDirector(page, 'AI Director Center');
     }
     await studio.providers.updateUserSettings({ locale: 'zh-CN' });
@@ -86,6 +94,8 @@ export async function smoke(env) {
     await page.waitForFunction(label => document.querySelector('.v2-actions')?.textContent.includes(label), {}, zh.v2.config);
     await page.click('.v2-actions button:nth-child(2)');
     await page.waitForSelector('.v2-table tbody tr');
+    await page.click('.v2-actions button:first-child');
+    if (!liveKey) await verifySettings();
     if (!liveKey) await verifyDirector(page, zh.v2.director);
     assert.deepEqual(errors, []);
     console.log('Browser settings, audit list and trace detail passed');

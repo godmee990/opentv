@@ -32,7 +32,9 @@ export function LabHistory({ runs, reuse, openTrace, update, deleteRun, fail }: 
             if (saved === run.runId) setSaved('');
             deleteRun(run.runId);
           }}>{t.lab.remove}</Button>
-        {run.llmTraceId && <Button variant="ghost" onClick={() => openTrace(run.llmTraceId!)}>{run.llmTraceId}</Button>}
+        {run.llmTraceId && <Button data-lab="run-trace" variant="ghost" onClick={() => openTrace(run.llmTraceId!)}>
+          {t.logs} · {run.llmTraceId}
+        </Button>}
       </div>
       <details><summary>{t.params}</summary><pre>{JSON.stringify({
         ...run, assetManifestJson: JSON.parse(run.assetManifestJson), h3PayloadSummaryJson: JSON.parse(run.h3PayloadSummaryJson),

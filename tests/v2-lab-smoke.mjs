@@ -145,13 +145,14 @@ export async function smoke(env) {
       ]), [true, copy.includeTriggerWords, 'select-one', 'select-one', 'checkbox']);
       await page.evaluate(text => Array.from(document.querySelectorAll('.lab-card button')).find(b => b.textContent === text).click(), copy.insert);
       assert.equal(await page.$eval('[name=draft]', el => el.value), words);
-      await fill('draft', 'Dawn');
+      await fill('draft', 'Dawn over the valley. '.repeat(350));
       deny = false;
       await click('[data-lab=expand]');
       await page.waitForSelector('.lab-spinner');
       await page.waitForFunction(value => document.querySelector('[data-lab=waiting]')?.textContent.includes(value), {}, copy.requesting);
       await page.waitForFunction(value => document.querySelector('[name=finalPrompt]').value === value, {}, prompt);
       const trace = await page.$eval('[data-lab=trace]', el => el.textContent.split(' · ').at(-1));
+      await verifyTrace(page, '[data-lab=trace]');
       const included = await api('llm-logs/' + trace);
       assert.ok(included.messages[1].text.includes(words));
       assert.equal(included.messages[1].text, calls.at(-1).messages[1].content[0].text);
@@ -164,7 +165,7 @@ export async function smoke(env) {
       assert.match(await page.$eval('.lab-main [role=alert]', el => el.textContent), /403.*denied/);
       assert.equal(await page.$eval('[data-lab=expand]', el => el.textContent.trim()), copy.retry);
       await click('[data-lab=trace]');
-      await page.waitForSelector('.v2-detail[open]');
+      await page.waitForSelector('.v2-detail[open] pre');
       const messages = await page.$eval('.v2-detail section:nth-of-type(2) pre', el => JSON.parse(el.textContent));
       assert.equal(messages[0].text, 'smoke system\n\nsmoke framing');
       assert.equal(messages[1].text, calls.at(-1).messages[1].content[0].text);
@@ -172,7 +173,7 @@ export async function smoke(env) {
       assert.ok(!messages[1].text.includes(words));
       assert.doesNotMatch(JSON.stringify(messages), /base64/);
       await click('.v2-detail button');
-      await click(tab);
+      await page.waitForSelector('.v2-detail', { hidden: true });
       await click('[data-lab=manual]');
       assert.equal(await page.$eval('[name=finalPrompt]', el => el === document.activeElement), true);
       deny = false;
@@ -188,6 +189,7 @@ export async function smoke(env) {
       await page.waitForSelector('[data-lab=progress] progress');
       await page.waitForFunction(n => document.querySelectorAll('.lab-main video').length === n + 1 &&
         document.querySelector('.lab-main details[open] video')?.readyState >= 1, {}, previousVideos);
+      await verifyTrace(page, '[data-lab=run-trace]');
       const form = '.lab-main details[open] form';
       await page.select(form + ' select', 'excellent');
       await page.type(form + ' textarea', 'keep');
@@ -223,4 +225,33 @@ export async function smoke(env) {
     mock.close();
     await rm(home, { recursive: true, force: true, maxRetries: 5 });
   }
+}
+
+export async function verifyTrace(page, selector) {
+  await page.waitForSelector(selector, { visible: true });
+  await page.$eval(selector, el => el.scrollIntoView({ block: 'center' }));
+  const state = () => page.$eval(selector, el => ({
+    url: location.href, top: el.getBoundingClientRect().top, trace: el.textContent.split(' · ').at(-1),
+    draft: document.querySelector('[name=draft]').value, selection: document.querySelector('h2:has(+ .lab-badge)').textContent,
+  }));
+  const before = await state();
+  await page.click(selector);
+  await page.waitForSelector('.v2-detail[open] pre');
+  assert.deepEqual(await state(), before);
+  assert.ok(await page.$eval('.v2-detail', (el, id) => el.textContent.includes(id), before.trace));
+  const bounds = await page.$eval('.v2-detail', dialog => {
+    const button = dialog.querySelector('button');
+    const body = dialog.querySelector('.v2-detail-body');
+    const initial = button.getBoundingClientRect().top;
+    body.scrollTop = body.scrollHeight;
+    const { top, bottom } = button.getBoundingClientRect();
+    return { initial, top, bottom, headerHeight: dialog.querySelector('header').offsetHeight, scroll: body.scrollTop };
+  });
+  console.log(selector, bounds);
+  assert.ok(bounds.scroll > 1000);
+  assert.equal(bounds.top, bounds.initial);
+  assert.ok(bounds.top >= 0 && bounds.bottom <= bounds.headerHeight);
+  await page.click('.v2-detail button');
+  await page.waitForSelector('.v2-detail', { hidden: true });
+  assert.deepEqual(await state(), before);
 }

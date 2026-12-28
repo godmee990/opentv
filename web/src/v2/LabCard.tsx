@@ -59,7 +59,7 @@ export function LabCard({ item, shot, patch, update, saveTriggers, fail, openTra
           else fail(new Error(t.fail));
         }).catch(fail).finally(() => setBusy(false));
       }}>{busy ? t.loading : copy.profile}</Button>
-      {trace && <Button onClick={() => openTrace(trace)}>{trace}</Button>}
+      {trace && <Button onClick={() => openTrace(trace)}>{t.logs} · {trace}</Button>}
     </div>
     <form key={item.updatedAt} onSubmit={event => {
       event.preventDefault();

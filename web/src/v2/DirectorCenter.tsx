@@ -19,7 +19,9 @@ function connected(stages: WorkflowStageNode[], start: StageId | undefined,
   return result;
 }
 
-export function DirectorCenter({ openLogs }: { openLogs: (id: string, trace: string) => void }) {
+export function DirectorCenter({ openLogs, openTrace }: {
+  openLogs: (id: string) => void; openTrace: (trace: string) => void;
+}) {
   const t = useI18n().v2;
   const fields = t.promptFields;
   const [inventory, setInventory] = useState<PromptInventory>();
@@ -86,7 +88,7 @@ export function DirectorCenter({ openLogs }: { openLogs: (id: string, trace: str
         </div>
       </aside>
       {current ? <PromptEditor key={current.slotId} slot={current} update={update} setDirty={setDirty}
-        openLogs={openLogs} /> : <p>{query ? t.searchSlots : t.noSlots}</p>}
+        openLogs={openLogs} openTrace={openTrace} /> : <p>{query ? t.searchSlots : t.noSlots}</p>}
     </div>
   </section>;
 }

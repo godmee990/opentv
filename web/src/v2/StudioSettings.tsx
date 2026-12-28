@@ -5,7 +5,7 @@ import { Button } from 'open-design-ui/button';
 import type { H3Health, PublicSettings } from '@shared/v2/types';
 import { v2 } from '../api/v2';
 import { useI18n } from '../store/useI18n';
-import { AuditLog } from './AuditLog';
+import { AuditDrawer, AuditLog } from './AuditLog';
 import './studio.css';
 
 export function StudioSettings() {
@@ -18,10 +18,10 @@ export function StudioSettings() {
   const [tab, setTab] = useState<'settings' | 'director' | 'logs' | 'lab'>('settings');
   const [visitedLab, setVisitedLab] = useState(false);
   const [slot, setSlot] = useState('');
-  function openLogs(id: string, traceId: string) {
+  const [testResult, setTestResult] = useState<Awaited<ReturnType<typeof v2.test>>>();
+  function openLogs(id: string) {
     setTab('logs');
     setSlot(id);
-    setTrace(traceId);
   }
   const [trace, setTrace] = useState('');
   const [busy, setBusy] = useState(false);
@@ -35,6 +35,7 @@ export function StudioSettings() {
   async function run(action: 'save' | 'test' | 'health' | 'models') {
     if (!settings) return;
     setBusy(true);
+    if (action === 'test') setTestResult(undefined);
     setMessage('');
     try {
       const saved = await v2.save(settings, key);
@@ -42,7 +43,7 @@ export function StudioSettings() {
       setSavedSettings(saved);
       setKey('');
       if (action === 'save') setMessage(t.saved);
-      if (action === 'test') openLogs('', (await v2.test()).traceId);
+      if (action === 'test') setTestResult(await v2.test());
       if (action === 'health') setHealth(await v2.health());
       if (action === 'models') setModels((await v2.models()).models);
     } catch (error) {
@@ -57,7 +58,7 @@ export function StudioSettings() {
     <div className="otv-sc-page-inner otv-sc-page-inner--wide v2-studio">
       <div className="v2-actions">
         <Button variant={tab === 'settings' ? 'primary' : 'secondary'} onClick={() => setTab('settings')}>{t.config}</Button>
-        <Button variant={tab === 'logs' ? 'primary' : 'secondary'} onClick={() => openLogs('', '')}>{t.logs}</Button>
+        <Button variant={tab === 'logs' ? 'primary' : 'secondary'} onClick={() => openLogs('')}>{t.logs}</Button>
         <Button variant={tab === 'director' ? 'primary' : 'secondary'} onClick={() => setTab('director')}>{t.director}</Button>
         <Button variant={tab === 'lab' ? 'primary' : 'secondary'} onClick={() => {
           setVisitedLab(true);
@@ -65,10 +66,11 @@ export function StudioSettings() {
         }}>{t.lab.title}</Button>
       </div>
       {visitedLab && savedSettings && <div hidden={tab !== 'lab'}>
-        <LoraLab settings={savedSettings} openTrace={id => openLogs('', id)} configure={() => setTab('settings')} />
+        <LoraLab settings={savedSettings} openTrace={setTrace} configure={() => setTab('settings')} />
       </div>}
-      {tab === 'director' && <DirectorCenter openLogs={openLogs} />}
-      {tab === 'logs' && <AuditLog key={slot} initialTrace={trace} slot={slot} />}
+      {tab === 'director' && <DirectorCenter openLogs={openLogs} openTrace={setTrace} />}
+      {tab === 'logs' && <AuditLog key={slot} openTrace={setTrace} slot={slot} />}
+      {trace && <AuditDrawer trace={trace} onClose={() => setTrace('')} />}
       {tab === 'settings' && <>
         <p className="otv-sc-page-desc">{t.note}</p>
         {settings && router && h3 && <fieldset disabled={busy}>
@@ -90,6 +92,12 @@ export function StudioSettings() {
             <Button variant="secondary" onClick={() => run('models')}>{t.models}</Button>
             <Button variant="secondary" onClick={() => run('test')}>{t.test}</Button>
           </div>
+          {testResult && <div className="v2-actions">
+            <span role="status">{testResult.status} {testResult.httpStatus}</span>
+            <Button variant="ghost" data-action="trace" onClick={() => setTrace(testResult.traceId)}>
+              {t.logs} · {testResult.traceId}
+            </Button>
+          </div>}
           {(busy || message) && <div role="status">{busy ? t.loading : message}</div>}
           <div className="v2-actions">
             <h2 className="otv-sc-page-title">MiniMax H3</h2>
