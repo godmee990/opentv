@@ -9,7 +9,9 @@ export function auditStore(dir: string) {
     const db = new DatabaseSync(join(dir, 'llm-audit.sqlite'));
     try {
       db.exec(`PRAGMA busy_timeout = 5000;
-        CREATE TABLE IF NOT EXISTS calls (traceId TEXT PRIMARY KEY, record TEXT NOT NULL)`);
+        CREATE TABLE IF NOT EXISTS calls (traceId TEXT PRIMARY KEY, record TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS v2_prompt_overrides (
+          slot_id TEXT PRIMARY KEY, custom_text TEXT NOT NULL, note TEXT NOT NULL, updated_at TEXT NOT NULL)`);
       return work(db);
     } finally {
       db.close();
@@ -47,5 +49,5 @@ export function auditStore(dir: string) {
       .all(...args, limit + 1, offset));
     return { items: rows.slice(0, limit) as CallSummary[], hasMore: rows.length > limit };
   }
-  return { append, get, list };
+  return { append, get, list, run };
 }

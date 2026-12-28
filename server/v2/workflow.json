@@ -1,0 +1,14 @@
+{
+  "user_input": {"titleZh":"创作输入","titleEn":"Creative input","summaryZh":"接收故事、语音或参考素材","summaryEn":"Receive a brief, voice command or source material","downstreamStageIds":["assistant","prompt_edit","reference","ref2va_expand"]},
+  "assistant": {"titleZh":"交互助手","titleEn":"Assistant","summaryZh":"根据口述或屏幕内容规划操作","summaryEn":"Plan actions from speech and screen context","downstreamStageIds":["story_director"]},
+  "prompt_edit": {"titleZh":"提示词加工","titleEn":"Prompt editing","summaryZh":"润色、翻译或在本地补全文本","summaryEn":"Refine, translate or complete drafts locally","downstreamStageIds":["story_director","production"]},
+  "story_director": {"titleZh":"创意导演","titleEn":"Story director","summaryZh":"规划画布、故事和镜头","summaryEn":"Plan canvas actions, stories and shots","downstreamStageIds":["storyboard_script","entity_analysis","production"]},
+  "reference": {"titleZh":"参考拆解","titleEn":"Reference analysis","summaryZh":"还原人物、时间线和因果","summaryEn":"Identify characters, timing and causality","downstreamStageIds":["adaptation"]},
+  "adaptation": {"titleZh":"改编策划","titleEn":"Adaptation","summaryZh":"选择改编方向和场次结构","summaryEn":"Select direction and scene structure","downstreamStageIds":["storyboard_script"]},
+  "storyboard_script": {"titleZh":"剧本分镜","titleEn":"Storyboards","summaryZh":"安排角色表演、对白和镜头时长","summaryEn":"Time dialogue, action and cuts","downstreamStageIds":["entity_analysis","production"]},
+  "entity_analysis": {"titleZh":"实体提取","titleEn":"Entity analysis","summaryZh":"建立角色、场景和道具档案","summaryEn":"Build cast, location and prop references","downstreamStageIds":["production"]},
+  "production": {"titleZh":"制作与接续","titleEn":"Production","summaryZh":"安排拍摄、交接与镜头修订","summaryEn":"Coordinate takes, handoffs and revisions","downstreamStageIds":["review"]},
+  "review": {"titleZh":"画面审查","titleEn":"Visual review","summaryZh":"核对首帧、接续状态与成片问题","summaryEn":"Check keyframes, continuity and final cuts","downstreamStageIds":[]},
+  "ref2va_expand": {"titleZh":"参考扩写","titleEn":"Ref2VA expansion","summaryZh":"将意图和参考标签扩写为六段提示词（第二阶段）","summaryEn":"Expand direction and asset tags into six sections in Phase 2","downstreamStageIds":["h3_render"]},
+  "h3_render": {"titleZh":"本地渲染","titleEn":"H3 render","summaryZh":"使用扩写文本和参考素材生成视频（第二阶段）","summaryEn":"Render the expanded prompt with reference assets in Phase 2","downstreamStageIds":[]}
+}
