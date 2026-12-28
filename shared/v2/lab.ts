@@ -46,11 +46,11 @@ export interface Shot {
   contentMode: 'normal' | 'sensitive'; userDraft: string;
 }
 export function expansionModel(router: Pick<PublicSettings['openrouter'], 'defaultModel' | 'sensitiveModel'>,
-  mode: Shot['contentMode'], override = '') {
+  mode: Shot['contentMode']) {
   const sensitive = mode === 'sensitive';
   return {
-    modelUsed: override.trim() || (sensitive && router.sensitiveModel) || router.defaultModel,
-    usedFallbackFromEmptySensitiveModel: sensitive && !override.trim() && !router.sensitiveModel,
+    modelUsed: (sensitive && router.sensitiveModel) || router.defaultModel,
+    usedFallbackFromEmptySensitiveModel: sensitive && !router.sensitiveModel,
   };
 }
 export type Expansion = ReturnType<typeof expansionModel> & Pick<LlmCallRecord,

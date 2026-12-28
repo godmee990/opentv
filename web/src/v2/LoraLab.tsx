@@ -26,7 +26,7 @@ export function LoraLab({ settings, openTrace, configure }: {
   const [result, setResult] = useState<Expansion>();
   const [wait, setWait] = useState<Wait>();
   const [submitting, setSubmitting] = useState<number>();
-  const [override, setOverride] = useState('');
+  const [includeTriggers, setIncludeTriggers] = useState(true);
   const [locked, setLocked] = useState(true);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -86,6 +86,7 @@ export function LoraLab({ settings, openTrace, configure }: {
   }
   function choose(item: Lora) {
     if (lora?.id !== item.id) {
+      setIncludeTriggers(true);
       setWait(undefined);
       setRuns([]);
       setResult(undefined);
@@ -106,7 +107,9 @@ export function LoraLab({ settings, openTrace, configure }: {
     final.current?.focus();
   }
   const manifest = buildRef2vaManifest(assets.filter(asset => shot.assetIds.includes(asset.id)));
-  const model = expansionModel(settings.openrouter, shot.contentMode, override);
+  const model = expansionModel(settings.openrouter, shot.contentMode);
+  const hasTriggers = !!lora?.triggerWords.trim();
+  const includeTriggerWords = hasTriggers && includeTriggers;
   const currentRun = runs.find(run => run.status === 'running' || run.status === 'queued') ?? runs[0];
   const failed = result && result.status !== 'ok';
   return <fieldset className="lab-layout" disabled={busy}>
@@ -163,7 +166,10 @@ export function LoraLab({ settings, openTrace, configure }: {
               patch({ jobType: e.target.value === 'replacement' ? 'replacement' : 'standard' })}>
               <option value="standard">{copy.standard}</option><option value="replacement">{copy.replacement}</option>
             </select></label>
-            <label>{copy.override}<input value={override} onChange={e => setOverride(e.target.value)} /></label>
+            <label className="lab-trigger-toggle">
+              <input type="checkbox" name="includeTriggerWords" disabled={!hasTriggers} checked={includeTriggerWords}
+                onChange={e => setIncludeTriggers(e.target.checked)} />{copy.includeTriggerWords}
+            </label>
           </div>
           <span>{t.model} · {model.modelUsed}</span>
           {model.usedFallbackFromEmptySensitiveModel && <div role="status">{copy.fallback}
@@ -177,7 +183,7 @@ export function LoraLab({ settings, openTrace, configure }: {
               const current = { id: crypto.randomUUID(), start: Date.now(), model: model.modelUsed };
               setWait(current);
               setResult(undefined);
-              const response = await lab.expand({ userDraft, loraId, assetIds, jobType, contentMode, modelOverride: override }, current.id)
+              const response = await lab.expand({ userDraft, loraId, assetIds, jobType, contentMode, includeTriggerWords }, current.id)
                 .catch(error => {
                   setWait({ ...current, end: Date.now(), failed: true });
                   throw error;
@@ -193,7 +199,8 @@ export function LoraLab({ settings, openTrace, configure }: {
             }}>{copy.manual}</Button>
           </div>
           {wait && <ExpansionProgress key={wait.id} wait={wait} />}
-          {failed && <p role="alert">{result.httpStatus} · {result.upstreamError?.message}</p>}
+          {failed && <p role="alert">{result.httpStatus} · {result.upstreamError?.message}
+            <Button variant="ghost" onClick={configure}>{t.config}</Button></p>}
           {result && <Button data-lab="trace" variant="ghost" onClick={() => openTrace(result.traceId)}>{t.logs} · {result.traceId}</Button>}
         </section>
         <form className="lab-panel" onSubmit={e => {

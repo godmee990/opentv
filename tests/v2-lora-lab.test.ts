@@ -86,10 +86,19 @@ test('LoRA Lab retains references and edits, audits multimodal expansion and reu
   settings.update({ openrouter: { sensitiveModel: 'alternate' } });
   assert.equal((await expand(sensitive)).modelUsed, 'alternate');
   assert.equal(calls[2].model, 'alternate');
+  for (const includeTriggerWords of [true, false]) {
+    const response = await expand({ includeTriggerWords, modelOverride: 'ignored' });
+    const record = await request('/llm-logs/' + response.traceId);
+    assert.equal(record.model, 'standard');
+    assert.equal(calls.at(-1)?.model, 'standard');
+    assert.equal(record.messages[1].text.includes('azure'), includeTriggerWords);
+    assert.equal(record.messages[1].text.includes('LoRA trigger words:'), includeTriggerWords);
+    assert.equal(JSON.stringify(calls.at(-1)?.messages).includes('azure'), includeTriggerWords);
+  }
   completion = () => Response.json({ error: { message: 'denied fixture-private' } }, { status: 403 });
   const denied = await expand({ ...sensitive, modelOverride: 'retry' });
   assert.equal(denied.httpStatus, 403);
-  assert.equal(denied.modelUsed, 'retry');
+  assert.equal(denied.modelUsed, 'alternate');
   assert.doesNotMatch(JSON.stringify(denied), /fixture-private/);
   assert.equal((await request('/llm-logs/' + denied.traceId)).status, 'error');
   completion = () => Response.json({ choices: [{ message: { refusal: 'No' } }] });

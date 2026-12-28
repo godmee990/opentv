@@ -101,17 +101,18 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch, ho
   const expanding = new Set<string>();
   api.get('/lora-test/expand/:id', c => c.json({ requesting: expanding.has(c.req.param('id')) }));
   api.post('/lora-test/expand', async c => {
-    const input = shot.extend({ modelOverride: z.string().optional(), userDraft: z.string().trim().min(1) }).parse(await c.req.json());
+    const input = shot.extend({ includeTriggerWords: z.boolean().default(true), userDraft: z.string().trim().min(1) }).parse(await c.req.json());
     const lora = loras.get(input.loraId);
     const files = selected(input.assetIds);
     const assetManifest = buildRef2vaManifest(files);
     const config = settings.read().openrouter;
-    const model = expansionModel(config, input.contentMode, input.modelOverride);
+    const model = expansionModel(config, input.contentMode);
     const promptSlotId = 'v2.ref2va.' + input.jobType;
     const activeSlotIds = [promptSlotId];
     if (input.contentMode === 'sensitive') activeSlotIds.push('v2.ref2va.sensitive_framing');
     const system = activeSlotIds.map(id => resolvePromptSlot(id, {}, dir).effectivePrompt).join('\n\n');
-    const text = ['USER DIRECTION', input.userDraft, 'LoRA trigger words: ' + lora.triggerWords,
+    const text = ['USER DIRECTION', input.userDraft,
+      ...(input.includeTriggerWords && lora.triggerWords.trim() ? ['LoRA trigger words: ' + lora.triggerWords] : []),
       'LoRA notes: ' + lora.notes, 'Reference manifest:', ...assetManifest.map(a => a.refTag + ': ' + a.name)].join('\n');
     const attachments = assetManifest.map(({ kind, name, refTag, mimeType, byteSize }) => ({ kind, name, refTag, mimeType, byteSize }));
     const media = await Promise.all(files.map(async file =>

@@ -29,7 +29,7 @@ export const lab = {
   },
   file: (id: string) => apiUrl('/v2/assets/' + id + '/file'),
   remove: (id: string) => request('/v2/assets/' + id, { method: 'DELETE' }),
-  expand: (input: Shot & { modelOverride: string }, id: string) =>
+  expand: (input: Shot & { includeTriggerWords: boolean }, id: string) =>
     request<Expansion>('/v2/lora-test/expand', { ...post(input), headers: { 'X-Expansion-Id': id, 'Content-Type': 'application/json' } }),
   render: (input: Render) => request<LoraRun>('/v2/lora-test/render', post(input)),
   runs: (loraId: string) => request<LoraRun[]>(runs + '?loraId=' + encodeURIComponent(loraId)),

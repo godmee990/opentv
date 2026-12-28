@@ -14,6 +14,7 @@
   border: 1px solid var(--otv-border-subtle);
   border-radius: var(--od-radius-md);
 }
+.v2-fields .lab-trigger-toggle { display: flex; align-items: center; padding-block: var(--od-space-8); }
 .lab-panel h2 { margin: 0; font-size: var(--od-text-body); }
 .lab-panel summary { cursor: pointer; padding-block: var(--od-space-8); }
 .lab-panel :is(small, span) { color: inherit; }
