@@ -7,6 +7,9 @@ import { lab } from '../api/lab';
 import { useI18n } from '../store/useI18n';
 import { LabLibrary } from './LabLibrary';
 import { LabHistory } from './LabHistory';
+import { LabInstall } from './LabInstall';
+import { LabCard } from './LabCard';
+import { ExpansionProgress, RenderProgress, type Wait } from './LabProgress';
 import labCss from './lab.css?inline';
 
 const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
@@ -21,6 +24,8 @@ export function LoraLab({ settings, openTrace, configure }: {
   const [assets, setAssets] = useState<ReferenceAsset[]>([]);
   const [runs, setRuns] = useState<LoraRun[]>([]);
   const [result, setResult] = useState<Expansion>();
+  const [wait, setWait] = useState<Wait>();
+  const [submitting, setSubmitting] = useState<number>();
   const [override, setOverride] = useState('');
   const [locked, setLocked] = useState(true);
   const [error, setError] = useState('');
@@ -30,13 +35,22 @@ export function LoraLab({ settings, openTrace, configure }: {
   const [shot, setShot] = useState<Render>(() => ({
     loraId: '', assetIds: [], jobType: 'standard', contentMode: 'normal', userDraft: '', finalPrompt: '',
     llmTraceId: null, reusedPromptFromRunId: null, width: dimension(defaults.width), height: dimension(defaults.height),
-    durationSec: defaults.durationSec, seed: defaults.seed < 0 ? randomSeed() : defaults.seed, loraStrength: defaults.loraStrength,
+    steps: defaults.steps, durationSec: defaults.durationSec, seed: defaults.seed < 0 ? randomSeed() : defaults.seed, loraStrength: defaults.loraStrength,
   }));
   const fail = useCallback((err: Error) => setError(err.message), []);
   function patch(values: Partial<Render>) {
     setShot(prev => ({ ...prev, ...values }));
   }
   useEffect(() => {
+    lab.runs('').then(async rows => {
+      const pending = rows.find(row => ['running', 'queued'].includes(row.status));
+      if (!pending) return;
+      const item = (await lab.loras()).find(row => row.id === pending.loraId);
+      if (item) {
+        setLora(current => current ?? item);
+        setShot(current => current.loraId ? current : { ...current, loraId: item.id, loraStrength: item.defaultStrength });
+      }
+    }).catch(fail);
     lab.assets().then(items => {
       setAssets(items);
       patch({ assetIds: items.filter(item => item.enabledByDefault).map(item => item.id) });
@@ -54,10 +68,10 @@ export function LoraLab({ settings, openTrace, configure }: {
   useEffect(() => {
     const pending = runs.filter(run => run.status === 'running' || run.status === 'queued');
     if (!pending.length) return;
-    const timer = setTimeout(() => {
+    const timer = setInterval(() => {
       for (const run of pending) lab.run(run.runId).then(update).catch(fail);
     }, 2000);
-    return () => clearTimeout(timer);
+    return () => clearInterval(timer);
   }, [runs, fail]);
   async function perform(work: () => Promise<void>) {
     setError('');
@@ -72,6 +86,7 @@ export function LoraLab({ settings, openTrace, configure }: {
   }
   function choose(item: Lora) {
     if (lora?.id !== item.id) {
+      setWait(undefined);
       setRuns([]);
       setResult(undefined);
       patch({ finalPrompt: '', llmTraceId: null, reusedPromptFromRunId: null });
@@ -85,13 +100,14 @@ export function LoraLab({ settings, openTrace, configure }: {
     const ids = run.assetIds.filter(id => assets.some(asset => asset.id === id));
     setError(ids.length === run.assetIds.length ? '' : copy.missing);
     const { userDraft, finalPrompt, width, height, durationSec, seed, loraStrength, contentMode, jobType, llmTraceId } = run;
-    setShot({ userDraft, finalPrompt, width, height, durationSec, seed, loraStrength, contentMode, jobType, llmTraceId,
+    setShot({ steps: run.steps, cfg: run.cfg, userDraft, finalPrompt, width, height, durationSec, seed, loraStrength, contentMode, jobType, llmTraceId,
       assetIds: ids, loraId: run.loraId, reusedPromptFromRunId: run.runId });
     setLocked(true);
     final.current?.focus();
   }
   const manifest = buildRef2vaManifest(assets.filter(asset => shot.assetIds.includes(asset.id)));
   const model = expansionModel(settings.openrouter, shot.contentMode, override);
+  const currentRun = runs.find(run => run.status === 'running' || run.status === 'queued') ?? runs[0];
   const failed = result && result.status !== 'ok';
   return <fieldset className="lab-layout" disabled={busy}>
     <style>{labCss}</style>
@@ -136,8 +152,8 @@ export function LoraLab({ settings, openTrace, configure }: {
       </section>
       {!lora ? <p>{copy.select}</p> : <>
         <section className="lab-panel">
-          <h2>{lora.displayName}</h2>
-          <span>{copy.triggerWords} · {lora.triggerWords || '—'}</span>
+          <LabInstall key={lora.id} item={lora} update={setLora} fail={fail} />
+          <LabCard key={'card-' + lora.id} item={lora} shot={shot} patch={patch} update={setLora} fail={fail} openTrace={openTrace} />
           <div className="v2-fields v2-numbers">
             <label>{copy.mode}<select name="contentMode" value={shot.contentMode} onChange={e =>
               patch({ contentMode: e.target.value === 'sensitive' ? 'sensitive' : 'normal' })}>
@@ -158,23 +174,33 @@ export function LoraLab({ settings, openTrace, configure }: {
           <div className="v2-actions">
             <Button data-lab="expand" disabled={!manifest.length || !shot.userDraft.trim()} onClick={() => perform(async () => {
               const { userDraft, loraId, assetIds, jobType, contentMode } = shot;
-              const response = await lab.expand({ userDraft, loraId, assetIds, jobType, contentMode, modelOverride: override });
+              const current = { id: crypto.randomUUID(), start: Date.now(), model: model.modelUsed };
+              setWait(current);
+              setResult(undefined);
+              const response = await lab.expand({ userDraft, loraId, assetIds, jobType, contentMode, modelOverride: override }, current.id)
+                .catch(error => {
+                  setWait({ ...current, end: Date.now(), failed: true });
+                  throw error;
+                });
+              setWait({ ...current, end: Date.now(), failed: response.status !== 'ok' });
               setResult(response);
               if (response.status === 'ok') patch({ finalPrompt: response.expandedPrompt,
                 llmTraceId: response.traceId, reusedPromptFromRunId: null });
-            })}>{failed ? copy.retry : copy.expand}</Button>
+            })}>{wait && !wait.end && <i className="lab-spinner" />}{failed ? copy.retry : copy.expand}</Button>
             <Button variant="secondary" data-lab="manual" onClick={() => {
               patch({ llmTraceId: null, reusedPromptFromRunId: null });
               final.current?.focus();
             }}>{copy.manual}</Button>
           </div>
+          {wait && <ExpansionProgress key={wait.id} wait={wait} />}
           {failed && <p role="alert">{result.httpStatus} · {result.upstreamError?.message}</p>}
-          {result && <Button data-lab="trace" variant="ghost" onClick={() => openTrace(result.traceId)}>{result.traceId}</Button>}
+          {result && <Button data-lab="trace" variant="ghost" onClick={() => openTrace(result.traceId)}>{t.logs} · {result.traceId}</Button>}
         </section>
         <form className="lab-panel" onSubmit={e => {
           e.preventDefault();
           void perform(async () => {
-            const run = await lab.render(shot);
+            setSubmitting(Date.now());
+            const run = await lab.render(shot).finally(() => setSubmitting(undefined));
             setRuns(items => [run, ...items.filter(item => item.runId !== run.runId)]);
             patch({ reusedPromptFromRunId: run.runId, seed: locked ? shot.seed : randomSeed() });
           });
@@ -193,13 +219,18 @@ export function LoraLab({ settings, openTrace, configure }: {
                 onChange={e => patch({ [key]: e.target.valueAsNumber })} /></label>;
             })}
           </div>
-          <small>{copy.limits}</small>
+          <div className="v2-fields v2-numbers">
+            <label>{t.steps}<input type="number" min="1" value={shot.steps ?? ''} onChange={e => patch({ steps: Number(e.target.value) || undefined })} /></label>
+            <label>CFG<input type="number" step="any" value={shot.cfg ?? ''} onChange={e => patch({ cfg: e.target.value ? Number(e.target.value) : undefined })} /></label>
+          </div>
+          <small>{copy.limits} {copy.fixed}</small>
           <div className="v2-actions">
             <label><input type="checkbox" checked={locked} onChange={e => setLocked(e.target.checked)} />{copy.lock}</label>
             <Button type="button" variant="secondary" onClick={() => patch({ seed: randomSeed() })}>{copy.random}</Button>
             <code>prompt_provider: none</code>
             <Button type="submit" data-lab="render" disabled={!manifest.length || !shot.finalPrompt.trim()}>{copy.submit}</Button>
           </div>
+          {submitting ? <RenderProgress start={submitting} /> : currentRun && <RenderProgress run={currentRun} />}
         </form>
         <LabHistory runs={runs} reuse={reuse} openTrace={openTrace} update={update} fail={fail} />
       </>}

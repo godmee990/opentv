@@ -30,11 +30,17 @@ export function LabLibrary({ selected, choose, fail }: {
   const [count, setCount] = useState<number>();
   const [busy, setBusy] = useState(false);
   useEffect(() => { lab.loras().then(setItems).catch(fail); }, [fail]);
+  useEffect(() => {
+    if (selected) setItems(list => list.map(row => row.id === selected.id ? selected : row));
+  }, [selected]);
   async function sync() {
     setBusy(true);
     try {
       setCount((await lab.sync()).count);
-      setItems(await lab.loras());
+      const rows = await lab.loras();
+      setItems(rows);
+      const refreshed = rows.find(row => row.id === selected?.id);
+      if (refreshed) choose(refreshed);
     } finally {
       setBusy(false);
     }
@@ -49,6 +55,7 @@ export function LabLibrary({ selected, choose, fail }: {
         const fileName = String(form.get('fileName'));
         lab.save({
           id: item?.id, fileName, displayName: String(form.get('displayName')).trim() || fileName,
+          downloadUrl: String(form.get('downloadUrl')), usageGuide: String(form.get('usageGuide')),
           category: String(form.get('category')), triggerWords: String(form.get('triggerWords')),
           tags: String(form.get('tags')).split(',').map(tag => tag.trim()).filter(Boolean),
           defaultStrength: Number(form.get('defaultStrength')), ...readReview(form),
@@ -63,13 +70,16 @@ export function LabLibrary({ selected, choose, fail }: {
             defaultValue={key === 'tags' ? item?.tags.join(', ') : item?.[key]} /></label>)}
         <label>{copy.defaultStrength}<input type="number" min="-2" max="2" step="any" required
           name="defaultStrength" defaultValue={item?.defaultStrength ?? 1} /></label>
+        <label>URL<input name="downloadUrl" type="url" defaultValue={item?.downloadUrl} /></label>
+        <label>{copy.guide}<textarea name="usageGuide" defaultValue={item?.usageGuide} /></label>
         <ReviewFields item={item} />
         <Button type="submit">{copy.save}</Button>
       </form>
     </details>;
   }
   const matches = items.filter(item => (!rating || item.rating === rating) &&
-    [item.fileName, item.displayName, item.category, item.notes, item.triggerWords, ...item.tags]
+    [item.fileName, item.originalFileName ?? '', ...item.legacyFileNames ?? [], item.displayName, item.category,
+      item.notes, item.triggerWords, ...item.tags]
       .some(value => value.toLowerCase().includes(query.toLowerCase())));
   return <aside className="lab-panel lab-library">
     <h2>{copy.library} · {items.length}</h2>
@@ -86,6 +96,16 @@ export function LabLibrary({ selected, choose, fail }: {
       {matches.map(item => <Button key={item.id} variant={selected?.id === item.id ? 'primary' : 'ghost'}
         title={item.fileName} onClick={() => choose(item)}><span>{item.displayName}</span></Button>)}
     </div>
+    <form className="v2-fields" onSubmit={event => {
+      event.preventDefault();
+      lab.importUrl(String(new FormData(event.currentTarget).get('url'))).then(item => {
+        setItems(list => [item, ...list]);
+        choose(item);
+      }).catch(fail);
+    }}>
+      <label>{copy.importUrl}<input name="url" type="url" required /></label>
+      <Button type="submit">{copy.importUrl}</Button>
+    </form>
     {selected && editor(selected)}
     {editor()}
   </aside>;

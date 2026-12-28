@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import type { LoraRun } from '@shared/v2/lab';
+import { RenderProgress } from './LabProgress';
 import { lab } from '../api/lab';
 import { useI18n } from '../store/useI18n';
 import { ReviewFields, readReview } from './LabLibrary';
@@ -14,9 +15,10 @@ export function LabHistory({ runs, reuse, openTrace, update, fail }: {
   return <section className="lab-panel">
     <h2>{t.lab.history} · {runs.length}</h2>
     {!runs.length && <p>{t.lab.empty}</p>}
-    {runs.map((run, i) => <details key={run.runId} open={i === 0}>
+    {runs.map((run, i) => <details key={run.runId} open={i === 0 || run.status === 'running' || run.status === 'queued'}>
       <summary>{new Date(run.createdAt).toLocaleString()} · {t.lab[run.status]} · {run.loraStrength}
         {run.rating && ' · ' + t.lab[run.rating]}</summary>
+      {['queued', 'running'].includes(run.status) && <RenderProgress run={run} />}
       {run.outputVideoUrl && <video controls preload="metadata" src={lab.video(run.outputVideoUrl)} />}
       {run.error && <p role="alert">{run.error}</p>}
       <p>{run.width} × {run.height} · {run.durationSec}s · {t.seed} {run.seed} · {run.latencyMs} ms · {run.modelUsed}</p>
