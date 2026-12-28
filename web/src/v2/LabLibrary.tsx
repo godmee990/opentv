@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Button } from 'open-design-ui/button';
-import { ratings, type Lora, type Review } from '@shared/v2/lab';
+import { ratings, type Lora, type Review, type Transfer } from '@shared/v2/lab';
 import { lab } from '../api/lab';
 import { useI18n } from '../store/useI18n';
 
@@ -19,7 +19,8 @@ export function readReview(form: FormData): Review {
   return { notes: String(form.get('notes')), rating: ratings.find(value => value === form.get('rating')) ?? null };
 }
 
-export function LabLibrary({ selected, choose, fail }: {
+export function LabLibrary({ selected, choose, fail, transfers, synced }: {
+  transfers: Record<string, Transfer>; synced: () => void;
   selected?: Lora; choose: (item: Lora) => void; fail: (error: Error) => void;
 }) {
   const t = useI18n().v2;
@@ -27,6 +28,7 @@ export function LabLibrary({ selected, choose, fail }: {
   const [items, setItems] = useState<Lora[]>([]);
   const [query, setQuery] = useState('');
   const [rating, setRating] = useState('');
+  const [status, setStatus] = useState('');
   const [count, setCount] = useState<number>();
   const [busy, setBusy] = useState(false);
   useEffect(() => { lab.loras().then(setItems).catch(fail); }, [fail]);
@@ -39,6 +41,7 @@ export function LabLibrary({ selected, choose, fail }: {
       setCount((await lab.sync()).count);
       const rows = await lab.loras();
       setItems(rows);
+      synced();
       const refreshed = rows.find(row => row.id === selected?.id);
       if (refreshed) choose(refreshed);
     } finally {
@@ -81,20 +84,32 @@ export function LabLibrary({ selected, choose, fail }: {
     [item.fileName, item.originalFileName ?? '', ...item.legacyFileNames ?? [], item.displayName, item.category,
       item.notes, item.triggerWords, ...item.tags]
       .some(value => value.toLowerCase().includes(query.toLowerCase())));
+  const statusOf = (item: Lora) => transfers[item.id]?.status ?? item.installStatus ?? 'not_installed';
+  const counts = { installed: 0, not_installed: 0, downloading: 0, failed: 0 };
+  for (const item of matches) counts[statusOf(item)]++;
   return <aside className="lab-panel lab-library">
     <h2>{copy.library} · {items.length}</h2>
     <Button data-lab="sync" disabled={busy} onClick={() => sync().catch(fail)}>{busy ? t.loading : copy.sync}</Button>
     {count !== undefined && <span role="status">{copy.synced} · {count}</span>}
-    <div className="v2-fields">
+    <div className="v2-fields lab-filters">
       <label>{copy.search}<input type="search" value={query} onChange={e => setQuery(e.target.value)} /></label>
       <label>{copy.rating}<select value={rating} onChange={e => setRating(e.target.value)}>
         <option value="">{t.all}</option>
         {ratings.map(key => <option key={key} value={key}>{copy[key]}</option>)}
       </select></label>
+      <label>{copy.installStatus}<select name="installStatus" value={status} onChange={e => setStatus(e.target.value)}>
+        <option value="">{t.all} ({matches.length})</option>
+        {Object.entries(copy.badges).map(([key, label]) =>
+          <option key={key} value={key}>{label} ({counts[key as Transfer['status']]})</option>)}
+      </select></label>
     </div>
     <div className="lab-list">
-      {matches.map(item => <Button key={item.id} variant={selected?.id === item.id ? 'primary' : 'ghost'}
-        title={item.fileName} onClick={() => choose(item)}><span>{item.displayName}</span></Button>)}
+      {matches.filter(item => !status || statusOf(item) === status).map(item =>
+        <Button key={item.id} variant={selected?.id === item.id ? 'primary' : 'ghost'}
+          title={item.fileName} onClick={() => choose(item)}>
+          <span>{item.displayName}</span>
+          <strong data-status={statusOf(item)}>{copy.badges[statusOf(item)]}</strong>
+        </Button>)}
     </div>
     <form className="v2-fields" onSubmit={event => {
       event.preventDefault();

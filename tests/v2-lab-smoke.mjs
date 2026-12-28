@@ -131,10 +131,18 @@ export async function smoke(env) {
       const original = '.lab-list button[title="example.safetensors"]';
       await click(original);
       await page.waitForSelector('.lab-badge[data-status=downloading]');
+      assert.equal(await page.$eval(original + ' [data-status]', el => el.textContent), copy.badges.downloading);
       await page.waitForSelector('.lab-progress progress[value]');
       await page.waitForFunction(() => document.querySelector('.lab-main code')?.textContent.includes('<Picture 2> female.png'));
       assert.match(await page.$eval('.lab-main code', el => el.textContent), /<Picture 1> male.png/);
       await page.waitForSelector('.lab-badge[data-status=installed]');
+      const filter = '.lab-library [name=installStatus]';
+      await page.select(filter, 'installed');
+      assert.equal(await page.$eval(original + ' [data-status]', el => el.textContent), copy.badges.installed);
+      assert.equal(await page.$('.lab-list [data-status]:not([data-status=installed])'), null);
+      await page.select(filter, 'not_installed');
+      assert.equal(await page.$(original), null);
+      await page.select(filter, '');
       const words = 'sun-' + locale;
       const toggle = '[name=includeTriggerWords]';
       const draft = () => page.$eval('[name=draft]', el => el.value);

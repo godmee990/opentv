@@ -1,4 +1,5 @@
 export const labEn = {
+  installStatus: 'Install status', badges: { installed: 'Installed', not_installed: 'Not installed', downloading: 'Downloading', failed: 'Failed' },
   installed: 'Installed on RunPod', not_installed: 'Not installed on RunPod', downloading: 'Downloading',
   install: 'Install on RunPod', installFailed: 'Download failed', retryInstall: 'Retry download', check: 'Check RunPod SSH',
   bind: 'Save SSH binding', checked: 'Connection verified', sshHost: 'Host', sshUser: 'User', sshPort: 'Port',
@@ -27,6 +28,7 @@ export const labEn = {
   limits: 'Use multiples of 32 from 256 to 2048, and a duration of 1 to 15 seconds.',
 };
 export const labZh: typeof labEn = {
+  installStatus: '安装状态', badges: { installed: '已安装', not_installed: '未安装', downloading: '下载中', failed: '失败' },
   installed: '已安装到 RunPod', not_installed: '未安装到 RunPod', downloading: '下载中',
   install: '下载并安装到 RunPod', installFailed: '下载失败', retryInstall: '重试下载', check: '检查 RunPod SSH 连接',
   bind: '保存 SSH 绑定', checked: '已验证连接', sshHost: 'SSH 主机', sshUser: '用户名', sshPort: '端口',

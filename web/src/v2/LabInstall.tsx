@@ -1,37 +1,53 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import type { Lora, Transfer } from '@shared/v2/lab';
 import type { SshBinding } from '@shared/v2/types';
 import { lab } from '../api/lab';
 import { useI18n } from '../store/useI18n';
 
-export function LabInstall({ item, update, fail }: {
-  item: Lora; update: (item: Lora) => void; fail: (error: Error) => void;
+export function useTransfers(item: Lora | undefined, fail: (error: Error) => void) {
+  const [transfers, setTransfers] = useState<Record<string, Transfer>>({});
+  useEffect(() => {
+    if (!item) return;
+    let active = true;
+    lab.transfer(item.id).then(next => {
+      if (active) setTransfers(prev => prev[item.id]?.status === 'downloading' ? prev : { ...prev, [item.id]: next });
+    }).catch(fail);
+    return () => { active = false; };
+  }, [item, fail]);
+  const downloading = Object.values(transfers).some(value => value.status === 'downloading');
+  const poll = useEffectEvent(() => {
+    for (const [id, current] of Object.entries(transfers)) {
+      if (current.status !== 'downloading') continue;
+      lab.transfer(id).then(next => {
+        setTransfers(prev => prev[id] === current ? { ...prev, [id]: next } : prev);
+      }).catch(fail);
+    }
+  });
+  useEffect(() => {
+    if (!downloading) return;
+    const timer = setInterval(poll, 900);
+    return () => clearInterval(timer);
+  }, [downloading]);
+  async function install(id: string) {
+    const next = await lab.install(id);
+    setTransfers(prev => ({ ...prev, [id]: next }));
+  }
+  function synced() {
+    setTransfers(prev => Object.fromEntries(Object.entries(prev).filter(([, value]) => value.status === 'downloading')));
+  }
+  return { transfers, install, synced };
+}
+
+export function LabInstall({ item, transfer, install, fail }: {
+  item: Lora; transfer?: Transfer; install: (id: string) => Promise<void>; fail: (error: Error) => void;
 }) {
   const t = useI18n().v2;
   const copy = t.lab;
-  const [transfer, setTransfer] = useState<Transfer>();
   const [binding, setBinding] = useState<SshBinding>();
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => { lab.binding().then(setBinding).catch(fail); }, [fail]);
-  useEffect(() => {
-    let active = true;
-    let timer: ReturnType<typeof setTimeout>;
-    async function poll() {
-      try {
-        const next = await lab.transfer(item.id);
-        if (!active) return;
-        setTransfer(next);
-        if (next.status === 'downloading') timer = setTimeout(poll, 900);
-        else if (next.status !== item.installStatus) update({ ...item, installStatus: next.status });
-      } catch (error) {
-        if (active && error instanceof Error) fail(error);
-      }
-    }
-    void poll();
-    return () => { active = false; clearTimeout(timer); };
-  }, [item, transfer?.status, fail, update]);
   const status = transfer?.status ?? item.installStatus ?? 'not_installed';
   const pending = status === 'downloading';
   async function connect(save: boolean) {
@@ -55,7 +71,7 @@ export function LabInstall({ item, update, fail }: {
         {status === 'failed' ? copy.installFailed : copy[status]} {pending && transfer?.totalBytes ? transfer.percent + '%' : ''}
       </strong>
       {status !== 'installed' && <Button disabled={pending || !item.downloadUrl} onClick={() =>
-        lab.install(item.id).then(setTransfer).catch(fail)}>{status === 'failed' ? copy.retryInstall : copy.install}</Button>}
+        install(item.id).catch(fail)}>{status === 'failed' ? copy.retryInstall : copy.install}</Button>}
     </div>
     <small>{transfer?.fileName ?? item.fileName}
       {item.installedFileName && item.installedFileName !== transfer?.fileName && ' · ' + item.installedFileName}
