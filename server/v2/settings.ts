@@ -31,6 +31,8 @@ const schema = z.object({
     timeoutMs: positive.max(300_000), maxRetries: z.int().min(0).max(5),
   }),
   localH3: z.object({
+    sshHost: z.string().optional(), sshUser: z.string().optional(), sshKeyPath: z.string().optional(),
+    sshPort: positive.max(65535).optional(), remoteLorasDir: z.string().optional(),
     bridgeUrl: endpoint, comfyUrl: endpoint, podId: z.string(), networkVolumeId: z.string(),
     promptProvider: z.literal('none'),
     defaults: z.object({

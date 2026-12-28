@@ -1,3 +1,8 @@
+export interface SshBinding {
+  sshHost: string; sshPort: number; sshUser: string; sshKeyPath: string; remoteLorasDir: string;
+  podId: string; networkVolumeId: string;
+}
+
 export interface V2Settings {
   openrouter: {
     apiKey: string;
@@ -7,7 +12,7 @@ export interface V2Settings {
     timeoutMs: number;
     maxRetries: number;
   };
-  localH3: {
+  localH3: Partial<SshBinding> & {
     bridgeUrl: string;
     comfyUrl: string;
     podId: string;
