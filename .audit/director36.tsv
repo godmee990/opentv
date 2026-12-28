@@ -1,0 +1,6 @@
+ts	phase	decision	why	evidence	result
+2026-12-27T12:40:27.6121974Z	frame	共享写作请求与六段组装，保留运行时约束	首段、后续分段和预览都需要同一份配置	shared/storyboard-plan.ts, server/workflows/executor.ts, .audit/director36/plan.md	两套候选独立开发，重型检查排队
+2026-12-27T13:05:40.2292947Z	fanout	独立脚本与六段配置，复用写作和分镜组装	两套方案均保留现有设置，第二套完整类型检查遇到内存不足	85819cb6,084e03f3	进入跨模型评审，保留完整类型检查和安装验证
+2026-12-27T13:19:31.0692313Z	cross-judge	选用 C1，移植 C2 预览校验和首尾帧预览等改动	分段回执和旧片复用更可靠	ctx_86aed4fd85c7, .audit/director36/synthesis.md	集成、备份和安装验证由一人执行
+2026-12-27T13:34:05.1209947Z	graft	集成和打包	恢复预览与发送一致性	ctx_106cfbf65de2 fc79e095	76+8 项通过，中英文界面通过
+2026-12-27T13:34:05.1229955Z	verify	一次正常分镜脚本实测	安装版验证	E:/OpenTV-Exports/director37/report.md	573 项一致，两镜 3+4 秒，六段有序，候选工作树已移除，保留 C2 084e03f3

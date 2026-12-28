@@ -1,0 +1,5 @@
+ts	phase	decision	why	evidence	result
+2026-12-28T08:10:31.2223017Z	repro	安装版预检两次均误判超分	定位真实错误而不生成视频	a58a41dd server/workflows/run-review.ts:266	仅在内存恢复标记后两次均识别双图和 LoRA
+2026-12-28T08:10:31.2253038Z	plan	分别核对配置、健康状态和路由	避免用下载成功推断可提交全能参考	.audit/ref2va45/plan.md	原任务只做安装版本地检查，模拟提交用中性数据
+2026-12-28T08:28:35.3549754Z	fix	保留兼容的显式标记，分开预检全能参考与超分	避免配置丢失时错误要求源视频	320c1d4d..81b254e0 E:/OpenTV-Exports/ref2va45/red.log	61 项回归和 8 项挂载通过
+2026-12-28T08:28:35.3549754Z	verify	独立校验安装包、配置差异和单次回执	不重复发送	E:/OpenTV-Exports/ref2va45/review.log	574 项一致，仅恢复标记，HTTP 200 confirm，无新任务

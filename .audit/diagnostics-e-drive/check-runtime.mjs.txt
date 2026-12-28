@@ -1,0 +1,41 @@
+import fs from 'node:fs';
+import { homedir } from 'node:os';
+import { join,resolve } from 'node:path';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+const runtime=JSON.parse(fs.readFileSync(join(homedir(),'.opentv/runtime.json'),'utf8'));
+const root=resolve('E:/OpenTV-Projects');
+assert.equal(resolve(runtime.projectsDir),root);
+const get=async function(route){
+ const url=new URL(route,'http://127.0.0.1:'+Number(runtime.port)+'/api/');
+ assert.equal(url.hostname,'127.0.0.1');
+ const result=await fetch(url,{headers:{'X-OpenTV-Token':runtime.apiToken},redirect:'error'});
+ assert.equal(result.status,200);
+ return result;
+};
+const health=await (await get('health?media=0')).json();
+assert.equal(health.pid,runtime.pid);
+assert.equal(health.version,'0.1.13');
+assert.equal(resolve(health.projectsDir),root);
+console.log(health.pid,health.version,health.projectsDir);
+const {projects}=await (await get('projects')).json();
+console.log('visible projects',projects.length);
+const hash=data=>createHash('sha256').update(data).digest('hex');
+for(const projectId of fs.readdirSync(join(homedir(),'OpenTVProjects'))){
+ assert.ok(projects.some(p=>p.id===projectId));
+ const source=join(homedir(),'OpenTVProjects',projectId,'canvases');
+ for(const name of fs.readdirSync(source).filter(n=>n.endsWith('.json'))){
+  const saved=JSON.parse(fs.readFileSync(join(source,name),'utf8'));
+  const {canvas}=await (await get('projects/'+projectId+'/canvases/'+saved.id)).json();
+  assert.equal(canvas.id,saved.id);
+  assert.deepEqual(canvas.nodes.map(n=>n.id),saved.nodes.map(n=>n.id));
+  assert.equal(canvas.revision,saved.revision);
+  const refs=new Map();
+  JSON.stringify(canvas,(_,v)=>{if(v?.relativePath)refs.set(v.relativePath,v.sourceProjectId??v.projectId??projectId);return v});
+  for(const [path,id] of refs){
+    const data=await (await get('projects/'+id+'/assets/file?path='+encodeURIComponent(path))).arrayBuffer();
+    assert.equal(hash(Buffer.from(data)),hash(fs.readFileSync(join(root,id,path))));
+  }
+  console.log(projectId,'revision matched, nodes',canvas.nodes.length,'asset hashes matched',refs.size);
+ }
+}

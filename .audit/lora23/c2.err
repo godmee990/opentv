@@ -1,0 +1,1 @@
+error: invalid_argument: A worker started from a folder workspace needs --repo to create a worktree. Orchestration mutation request ID: 592809c3-0743-4070-85d2-4c74a6b7f830.

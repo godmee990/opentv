@@ -1,0 +1,3 @@
+Linked to item 11 "OpenTV 全自动制作、Ref2VA 校验及断点恢复部署" (owned by chat "Home")
+dispatchId=ctx_2b1d614d0511 taskId=task_b3f886785546 runId=run_0d38ce33e28e state=ready agent=codex model=gpt-6.3-astra effort=medium mode=structured terminal=structworker_9591d46f-74f6-4c7f-a2cc-90cea5110484 workspace=849d49a1-853b-4d5e-ad7d-939200b2d133::C:/Users/KCadmin/orca/workspaces/opentv/production11-c1
+Next: Orca wakes you when workers report; end your turn when you're done.

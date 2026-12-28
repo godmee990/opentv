@@ -1,0 +1,6 @@
+ts	phase	decision	why	evidence	result
+2026-12-28T07:34:02.5473389Z	repro	对照安装版进度接口与详情页	查明未启动下载的原因	fc79e095 server/lora-pod.ts:31 web/src/pages/LoraPage.tsx:212	HTTP 400 且 podReady=false，安装入口隐藏
+2026-12-28T07:34:02.5493386Z	plan	用 H3 地址核对用户提供的 SSH 并单独检查挂载	SSH 后缀变化，不能直接复制旧配置	.audit/lora43/plan.md	新 Pod 登录与卷检查通过，目标文件不存在
+2026-12-28T07:52:42.5982760Z	fix	先复现后修复绑定流程和详情按钮	更换 Pod 后旧绑定不应隐藏下载	d5c36a79,9902727f,E:/OpenTV-Exports/lora43/red.log	回归通过
+2026-12-28T07:52:42.6002761Z	deploy	修正 SSH 终端控制字符影响后重新部署	首次检查误报挂载失败	8b2891b9,a58a41dd,E:/OpenTV-Exports/lora43/pty.log	573 文件复核一致
+2026-12-28T07:52:42.6002761Z	verify	核对一次下载、远端文件和 8199	避免重复下载并核对新 Pod	E:/OpenTV-Exports/lora43/final/download.log,E:/OpenTV-Exports/lora43/companion-after.log	310170240 字节和摘要一致，安装标记与 ComfyUI 通过

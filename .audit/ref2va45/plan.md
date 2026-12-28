@@ -1,0 +1,8 @@
+# 45 Ref2VA review and connection settings
+Scope E:/GitHub/opentv main a58a41dd968018d6b768f1369cd82f74c6d178c3. Run run_a63ebded9060, config 72b745e6a864fc6bc85bc81f9dd3e8e3023868feab33278b27d5f7b76a839314. Release C:/Users/KCadmin/.parkth1026-pstack-orca/releases/dbdfaaa720a561810db3f26162d26a77e6d312181ce3e46b81d6b6d05d8562e6.
+- [x] Reproduce. User screenshot and installed API on both 16:00 idle quick test canvases. HTTP 400 Prepare one source video before upscaling. No generation or receipt.
+- [x] Isolate. Live provider has only engine=comfyui. In-memory local read-only replay of those two saved canvases using reviewRun and stub provider, adding only ref2va=companion changes both from the error at server/workflows/run-review.ts:266 to confirm h3-companion, both character references, same strength. SSH, verified weight and 8199 origin and digestReview are healthy. The save path in server/providers/h3-connect.ts:104 replaces notes. Original caller of the overwrite isn't logged. Git history 704ecfa1 and eaf3d12b. 
+- [x] Design. Deriving unconditional opt-in from model or hostname would override user intent. Keep the existing explicit provider flag as the source of truth on compatible reconnects, validate live origin before any transmission, separate LoRA installation from Ref2VA readiness. Branch on actual upscale intent. Preserve typed errors through the UI.
+- [x] Reproduced with 320c1d4d and committed the fixes through 81b254e0. No push or PR.
+- [x] Backed up and installed on E drive. Two installed synthetic checks passed. One real local review returned 200 confirm. No generation.
+- [x] Rechecked 574 files, provider backup diff, 8199 origin, project fingerprints and review.log in E:/OpenTV-Exports/ref2va45.

@@ -110,6 +110,6 @@ export const sensitiveGuidance = [
   '\nPreserve the original plot, characters, relationships, consent, events, order, consequences and ending.',
   'Keep the author’s direct wording and quoted dialogue exactly, including language, speaker and punctuation.',
   'Do not invent trauma, comfort, motives, substitute events or unsolicited dialogue. Change only what the author explicitly asks to change.',
-  'Narrative facts belong in the story. Allow sexual, suggestive or violent content',
+  'Narrative facts belong in the story.',
   'Respect provider safety rules. If an event cannot be preserved, report that limitation instead of substituting a different story.',
 ].join(' ');

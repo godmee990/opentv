@@ -1,0 +1,8 @@
+# 43 OpenTV LoRA retry after pod change
+Run run_1d471c1d674a, E:/GitHub/opentv, branch main fc79e095e09017ae1baa88c1d93628bdbddef4a7, C:/Users/KCadmin/.parkth1026-pstack-orca/releases/dbdfaaa720a561810db3f26162d26a77e6d312181ce3e46b81d6b6d05d8562e6, model config 72b745e6a864fc6bc85bc81f9dd3e8e3023868feab33278b27d5f7b76a839314.
+- [x] Reproduce. On installed desktop with mismatch, /api/loras/progress returns HTTP 400, /api/loras has podReady=false but target is available and compatible. Orca computer confirms configuration prompt. User screenshot and source at web/src/pages/LoraPage.tsx:212.
+- [x] Isolate. Original matching check 7300408a and per-file UI a93e6f6d. Existing H3 changed to k3zz17fthmdff4 while lora-runpod.json stayed on ko436pvfg5m9e7. getPod rejects before jobs.set, hiding both actions. User supplied complete new login. SSH strict checks, pinned helper and ComfyUI 8188 work. Target absent. 8199 old launcher responds 502 despite direct ReferencePack success.
+- [x] Design. Reject copying the Pod ID and guessing the SSH suffix on URL change. Use the configured H3 URL as target and one validated login paired with its Pod, projectsRoot and volume. Expose safe ready or actionable issue in catalog, separate transfer progress, explicit read-only connection check. Allow validated rebind without file editing. Reuse existing idempotent transfer.
+- [x] Commit failing test d5c36a79 first, then scoped fixes and release recipe through a58a41dd.
+- [x] Back up, build, deploy, verify installed flow and one real download. See E:/OpenTV-Exports/lora43/report.md.
+- [x] Review diff and results. Parent verified SSH SHA256, size, ComfyUI, catalog, progress, 8199 and 573 installation files. Local Git only. No public PR or push.

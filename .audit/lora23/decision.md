@@ -1,0 +1,5 @@
+Phase C completed as ctx_b33b60e89f9d with cross-vendor review recommending C1 at 20/25 over C2 at 12.5/25.
+Phase D parent decision in plan criterion order after review
+C1 3/4/2/3.5/4 = 16.5. Stronger file grouping, detail UX, tested one-asset take handling, explicit review and receipt fingerprint, live SSH blockers remain.
+C2 3.5/3.5/2/1.5/4 = 14.5. Revised retry score from provisional 3.5 after review of uninterrupted batch aggregation, risk of taking A instead of B outweighs retry-only tests. Good cancellation and capability gating. Neither ready on current Pod before proof of PTY, volume and original basename reuse.
+Choose C1, no dropouts. Keep stable identities and separate local fields. Borrow digest capability check, abort-aware verification, header scoping and treatment-aware reuse only. Reject second trial storage and orchestration model. Narrow integration owner for E/F ctx_ead64682548e launched on main with approved scope in integrate.md. Parent readback pending live report.

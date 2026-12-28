@@ -1,0 +1,3 @@
+Linked to item 25 "OpenTV 新建 H3 视频选 LoRA、中文草稿直填、安装进度与红色状态" (owned by chat "Home")
+dispatchId=ctx_5a805212fdd5 taskId=task_cdd76eebefa9 runId=run_a3d5d7b86d50 state=ready agent=codex model=gpt-6.3-astra effort=medium mode=structured terminal=structworker_a37a6138-1d16-45b7-8385-bb830e06b111 workspace=849d49a1-853b-4d5e-ad7d-939200b2d133::C:/Users/KCadmin/orca/workspaces/opentv/lora25-c1
+Next: Orca wakes you when workers report; end your turn when you're done.

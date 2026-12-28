@@ -1,0 +1,35 @@
+import ts from 'typescript';
+import {readFileSync} from 'node:fs';
+const code=readFileSync('E:/OpenTV-Exports/lora26/ui.test.ts','utf8');
+const base=code.slice(0,code.indexOf("  await server.store.addNode("));
+const extra=`
+  const {buildLocalVideoModels}=await import('file:///E:/GitHub/opentv/server/providers/local-video-models.ts');
+  const models=buildLocalVideoModels({id:providerId,kind:'local-video',enabled:true,name:'H3'},'comfyui');
+  const second=await server.store.saveAssetBuffer(project.id,{filename:'forest.png',buffer:(await import("file:///E:/GitHub/opentv/tests/fixtures/media.ts")).makeValidPng(0,10,220),kind:'image'});
+  for(const [id,asset,x] of [['Lake',image,0],['Forest',second,330]]) await server.store.addNode(project.id,canvas.id,{type:'image',id,position:{x,y:0},data:{label:id,outputAssets:[asset],status:'completed'}});
+  await server.store.addNode(project.id,canvas.id,{type:'video',id:'sky',position:{x:660,y:0},data:{label:'Sky',seed:2364,loras:[{id:file.id,revision:file.revision,sha256:file.sha256,triggers:file.triggers,name:'lake-dawn.safetensors',strength:0.8,enabled:true,insert:false}],model:'local/minimax-h3-fl2va',providerId,mode:'image-to-video',durationSec:8,aspectRatio:'9:16',resolution:'480p',videoTreatment:'sensitive',prompt:'Lake'}});
+
+  await server.store.connectNodes(project.id,canvas.id,{source:'Lake',target:'sky',sourceHandle:'out_image',targetHandle:'first_frame'});
+  const submits=[]; t.mock.method(server.providers,'generateVideo',async input=>{submits.push({model:input.model,mode:input.mode,review:input.referenceReview?.protocol,images:input.referenceImages?.length,slots:input.lora?.stack?.length,first:!!input.image});return {modelId:input.model,providerId,outputs:[{buffer:VALID_MP4_BUFFER,mimeType:'video/mp4'}]}});const {url}=await server.listen(0,'127.0.0.1');
+  const browser=await fixture.launchBrowser({executablePath,pipe:true,args:['--no-sandbox','--disable-gpu']});
+  const page=await browser.newPage();
+  page.setDefaultTimeout(6000);
+  await page.setViewport({width:1440,height:1050});await page.setRequestInterception(true);
+  page.on('request',req=>{const u=new URL(req.url());if(u.origin!==url)return req.abort();if(u.pathname==='/api/models')return req.respond({contentType:'application/json',body:JSON.stringify({models})});if(u.pathname==='/api/agents')return req.respond({contentType:'application/json',body:'{"agents":[]}'});return req.continue({headers:{...req.headers(),'X-OpenTV-Token':server.apiToken}})});
+  page.on('pageerror',e=>console.log('PAGE ERROR',e.message));
+  page.on('console',m=>{if(m.type()==='error')console.log('console error',m.text().slice(0,170))});
+  const pause=ms=>new Promise(r=>setTimeout(r,ms));
+  const open=async()=>{await page.goto(url+'/projects/'+project.id+'/canvas/'+canvas.id+'?lang=zh-CN',{waitUntil:'networkidle2'});await page.$eval('.react-flow__node[data-id="sky"]',el=>el.click());await page.waitForSelector('[data-testid=dock-modes-btn]');};
+  const click=async (id,which)=>{await page.click('[data-testid='+id+'-btn]');const sel='[data-testid='+id+'-popover] button';await page.waitForSelector(sel);console.log(id,await page.$$eval(sel,els=>els.map(e=>e.textContent)));return page.$$eval(sel,(els,t)=>{const item=els.find(el=>el.textContent.includes(t));if(item)item.click();return !!item},which)};
+  const check=async label=>{const c=await server.store.getCanvas(project.id,canvas.id);const d=c.nodes.find(n=>n.id==='sky').data;console.log(label,JSON.stringify({ui:await page.$eval('[data-testid=dock-modes-btn]',el=>el.textContent),toast:await page.evaluate(()=>document.body.innerText.split('\\n').filter(t=>t.includes('FL2VA')||t.includes('Ref2VA'))),saved:d.mode,model:d.model,edges:c.edges.map(e=>e.source+'->'+e.targetHandle),loras:d.loras?.length}));};
+  console.log('prefer', (await server.providers.getUserSettings()).preferRunPodH3); await open(); await check('start');await page.evaluate(()=>{window.notes=[];new MutationObserver(ms=>{for(const m of ms)for(const n of m.addedNodes){const v=n.textContent??''; if(v.length>6 && v.length<180)window.notes.push(v)}}).observe(document.body,{subtree:true,childList:true})});
+  await click('dock-modes','全能参考');await pause(550); console.log('messages',await page.evaluate(()=>window.notes));
+  await check('switch');await page.click('.otv-flow-wrap [contenteditable=true]');await page.keyboard.press('End');await page.keyboard.type(' @');await pause(450);
+  console.log('mention',await page.$$eval('button.otv-mention-item',items=>items.map(i=>i.textContent)));await page.$$eval('button.otv-mention-item',items=>items.find(e=>e.textContent.includes('Forest'))?.click());await pause(1100);
+  await open();await check('reload');
+  if((await server.store.getCanvas(project.id,canvas.id)).edges.length!==2)throw Error("Expected two reference images after @ selection");
+  page.on('response',async res=>{if(res.status()>=400 || res.request().method()=='POST')console.log('status',res.status(),new URL(res.url()).pathname,(await res.text()).slice(0,250))});console.log('btn',await page.$eval('[data-testid=dock-run-btn]',e=>[e.disabled,e.title]));await page.click('[data-testid=dock-run-btn]');await page.waitForSelector('[data-testid=review-run]',{timeout:7000}).catch(()=>{});console.log('ui',await page.evaluate(()=>document.body.innerText.slice(-190)));console.log('preflight',await page.evaluate(()=>document.body.innerText.split('\\n').filter(e=>e.includes('参考图')||e.includes('Ref2VA')||e.includes('校验')||e.includes('LoRA')).slice(-8)));if(await page.$('[data-testid=review-run]')){await page.click('[data-testid=review-run]');await t.waitFor(()=>assert.equal(submits.length,1),{timeout:8000})}console.log('simulated',submits,'result',(await server.store.getCanvas(project.id,canvas.id)).nodes.find(n=>n.id==='sky').data.status,await page.evaluate(()=>document.body.innerText.slice(-150)));
+  assert.equal(submits.length,1);assert.equal(submits[0].model,'local/minimax-h3-ref2va');assert.equal(submits[0].images,2);assert.equal(submits[0].slots,1);assert.equal(submits[0].first,false);
+});`;
+const output=ts.transpileModule(base.replace('desktop library persists ratings and the video picker dispatches only after approval','existing first frame converts to Ref2VA and accepts second image with LoRA')+extra,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2023}}).outputText;
+await import('data:text/javascript;base64,'+Buffer.from(output).toString('base64'));
