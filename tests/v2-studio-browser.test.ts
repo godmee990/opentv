@@ -22,12 +22,20 @@ test('v2 shows presets, persists action titles and resumes download progress in 
   fixture.trackStudio(server);
   const { url } = await server.listen(0, '127.0.0.1');
   const lab = labStore(dir);
-  const item = lab.upsert({ fileName: 'fixture.safetensors' });
+  const item = lab.upsert({ fileName: 'fixture_ref2va.safetensors', rating: 'excellent' });
   writeFileSync(join(dir, 'pose.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'));
   actionStore(dir).run(db => db.exec(`INSERT INTO v2_action_poses(pose_id,system_zh,pose_code,category_zh,category_en,name_zh,name_en)
     VALUES ('p','a','b','c','d','Turn','Turn'), ('q','a','b','c','d','Jump','Jump');
     INSERT INTO v2_action_pose_images(image_id,pose_id,local_thumb_path,local_orig_path,download_status)
     VALUES ('angle','q','pose.png','pose.png','downloaded')`));
+  actionStore(dir).run(db => {
+    db.prepare(`INSERT INTO v2_action_lora_bindings(pose_id,lora_id,match_source,match_score,matched_terms_json,
+      fit_reason_zh,fit_reason_en,angle_note_zh,angle_note_en,rerank_trace_id)
+      VALUES('p',?,'semantic_auto',91,'[]','Turn ZH','Turn EN','Profile ZH','Profile EN','sample')`).run(item.id);
+    db.prepare('INSERT INTO calls VALUES(?,?)').run('sample', JSON.stringify({
+      traceId: 'sample', entryPoint: 'action_kb.lora_rerank', status: 'ok', model: 'fixture',
+    }));
+  });
   const browser = await fixture.launchBrowser({ executablePath, headless: true, args: ['--disable-gpu'] });
   for (const [locale, width, label] of [['en-US', 1440, 'Fast Test'], ['zh-CN', 900, '\u6781\u901f\u6d4b\u8bd5']] as const) {
     await server.providers.updateUserSettings({ locale });
@@ -89,6 +97,7 @@ test('v2 shows presets, persists action titles and resumes download progress in 
     await click('.rated-chat > .v2-actions button');
     await click('dialog[open] button:has(img)');
     await title('Jump');
+    assert.match(await page.$eval('.rated-pipeline select:has(optgroup)', el => el.textContent), /\[S\] Ref2VA/);
     await page.select('.rated-pipeline select:has(optgroup)', item.id);
     await click('.rated-pipeline strong.v2-fail + button');
     await page.waitForSelector('progress[value="42"]');
@@ -109,6 +118,16 @@ test('v2 shows presets, persists action titles and resumes download progress in 
     await click('.v2-studio > .v2-actions button:nth-child(4)');
     await click('.lab-list button[title]');
     await output();
+    await page.select('select[name=tier]', 'S');
+    await page.select('select[name=fit]', 'ref2va');
+    assert.match(await page.$eval('.lab-list b', el => el.textContent), /\[S\] Ref2VA/);
+    await click('[data-kb]');
+    await page.waitForSelector('.kb-binding');
+    assert.match(await page.$eval('.kb-binding', el => el.textContent), locale === 'en-US' ? /Profile EN/ : /Profile ZH/);
+    await click('.action-kb > .v2-actions button:nth-child(5)');
+    await page.waitForFunction(() => document.querySelector('.action-kb > .kb-select')?.textContent?.includes('Jump'));
+    await click('.kb-binding button');
+    await page.waitForFunction(() => document.querySelector('dialog.v2-detail[open] h2')?.textContent?.includes('action_kb.lora_rerank'));
     assert.deepEqual(errors, []);
     await page.close();
   }

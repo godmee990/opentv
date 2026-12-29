@@ -1,3 +1,4 @@
+import type { AuthorPrefs, JobStatus } from '@shared/v2/lora-quality';
 import type { SshBinding } from '@shared/v2/types';
 import type { Transfer, Expansion, Lora, LoraRun, ReferenceAsset, Render, Review, Shot } from '@shared/v2/lab';
 import { apiRequest as request } from './client';
@@ -7,6 +8,10 @@ const runs = '/v2/lora-test/runs';
 const put = (body: unknown) => ({ method: 'PUT', body: JSON.stringify(body) });
 const post = (body: unknown) => ({ method: 'POST', body: JSON.stringify(body) });
 export const lab = {
+  quality: () => request<JobStatus>('/v2/loras/quality-status'),
+  refresh: () => request<JobStatus>('/v2/loras/refresh-quality', post({ fetchCivitai: true })),
+  authors: () => request<AuthorPrefs>('/v2/loras/author-prefs'),
+  setAuthors: (prefs: AuthorPrefs) => request<AuthorPrefs>('/v2/loras/author-prefs', put(prefs)),
   example: (id: string, example: string) => apiUrl('/v2/loras/' + id + '/examples/' + encodeURIComponent(example)),
   binding: () => request<SshBinding>('/v2/h3/ssh'),
   check: (input: SshBinding) => request('/v2/h3/ssh/check', post(input)),

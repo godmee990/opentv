@@ -1,3 +1,4 @@
+import { qualityLabel, useJob } from './LoraQuality';
 import { useEffect, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import { ratings, type Lora, type Review, type Transfer } from '@shared/v2/lab';
@@ -19,19 +20,28 @@ export function readReview(form: FormData): Review {
   return { notes: String(form.get('notes')), rating: ratings.find(value => value === form.get('rating')) ?? null };
 }
 
-export function LabLibrary({ selected, choose, fail, transfers, synced }: {
+export function LabLibrary({ selected, choose, update, revision, fail, transfers, synced }: {
+  update: (item: Lora) => void; revision: number;
   transfers: Record<string, Transfer>; synced: () => void;
   selected?: Lora; choose: (item: Lora) => void; fail: (error: Error) => void;
 }) {
   const t = useI18n().v2;
   const copy = t.lab;
   const [items, setItems] = useState<Lora[]>([]);
+  const [tier, setTier] = useState('');
+  const [fit, setFit] = useState('');
+  const job = useJob(lab.quality, async () => {
+    const rows = await lab.loras();
+    setItems(rows);
+    const current = rows.find(row => row.id === selected?.id);
+    if (current) update(current);
+  }, fail);
   const [query, setQuery] = useState('');
   const [rating, setRating] = useState('');
   const [status, setStatus] = useState('');
   const [count, setCount] = useState<number>();
   const [busy, setBusy] = useState(false);
-  useEffect(() => { lab.loras().then(setItems).catch(fail); }, [fail]);
+  useEffect(() => { lab.loras().then(setItems).catch(fail); }, [fail, revision]);
   useEffect(() => {
     if (selected) setItems(list => list.map(row => row.id === selected.id ? selected : row));
   }, [selected]);
@@ -81,6 +91,7 @@ export function LabLibrary({ selected, choose, fail, transfers, synced }: {
     </details>;
   }
   const matches = items.filter(item => (!rating || item.rating === rating) &&
+    (!tier || tier.includes(item.quality?.qualityTier ?? '-')) && (!fit || item.quality?.pipelineFit === fit) &&
     [item.fileName, item.originalFileName ?? '', ...item.legacyFileNames ?? [], item.displayName, item.category,
       item.notes, item.triggerWords, ...item.tags]
       .some(value => value.toLowerCase().includes(query.toLowerCase())));
@@ -90,9 +101,17 @@ export function LabLibrary({ selected, choose, fail, transfers, synced }: {
   return <aside className="lab-panel lab-library">
     <h2>{copy.library} · {items.length}</h2>
     <Button data-lab="sync" disabled={busy} onClick={() => sync().catch(fail)}>{busy ? t.loading : copy.sync}</Button>
+    <Button variant="secondary" disabled={job.running} onClick={() => job.start(lab.refresh)}>{copy.refresh}</Button>
+    {job.progress}
     {count !== undefined && <span role="status">{copy.synced} · {count}</span>}
     <div className="v2-fields lab-filters">
       <label>{copy.search}<input type="search" value={query} onChange={e => setQuery(e.target.value)} /></label>
+      <label>{copy.tier}<select name="tier" value={tier} onChange={e => setTier(e.target.value)}>
+        <option value="">{t.all}</option><option value="SA">{copy.curated}</option><option value="S">{copy.onlyS}</option>
+      </select></label>
+      <label>{copy.fit}<select name="fit" value={fit} onChange={e => setFit(e.target.value)}>
+        <option value="">{t.all}</option><option value="ref2va">{copy.compatible}</option>
+      </select></label>
       <label>{copy.rating}<select value={rating} onChange={e => setRating(e.target.value)}>
         <option value="">{t.all}</option>
         {ratings.map(key => <option key={key} value={key}>{copy[key]}</option>)}
@@ -107,7 +126,7 @@ export function LabLibrary({ selected, choose, fail, transfers, synced }: {
       {matches.filter(item => !status || statusOf(item) === status).map(item =>
         <Button key={item.id} variant={selected?.id === item.id ? 'primary' : 'ghost'}
           title={item.fileName} onClick={() => choose(item)}>
-          <span>{item.displayName}</span>
+          <span><b>{qualityLabel(item.quality)}</b> {item.displayName}</span>
           <strong data-status={statusOf(item)}>{copy.badges[statusOf(item)]}</strong>
         </Button>)}
     </div>

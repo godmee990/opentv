@@ -10,6 +10,7 @@ import { useI18n } from '../store/useI18n';
 import { LabLibrary } from './LabLibrary';
 import { LabHistory } from './LabHistory';
 import { LabInstall, useTransfers } from './LabInstall';
+import { QualityDetail } from './LoraQuality';
 import { LabCard } from './LabCard';
 import { ExpansionProgress, RenderProgress, type Wait } from './LabProgress';
 import labCss from './lab.css?inline';
@@ -98,6 +99,12 @@ export function LoraLab({ settings, openTrace, configure, reference }: {
       setBusy(false);
     }
   }
+  const [revision, setRevision] = useState(0);
+  async function reload() {
+    const current = (await lab.loras()).find(row => row.id === lora?.id);
+    if (current) setLora(current);
+    setRevision(value => value + 1);
+  }
   function choose(item: Lora) {
     if (lora?.id !== item.id) {
       setIncludeTriggers(false);
@@ -129,7 +136,7 @@ export function LoraLab({ settings, openTrace, configure, reference }: {
   const failed = result && result.status !== 'ok';
   return <fieldset className="lab-layout" disabled={busy}>
     <style>{labCss}</style>
-    <LabLibrary selected={lora} choose={choose} fail={fail} transfers={transfers} synced={synced} />
+    <LabLibrary revision={revision} update={setLora} selected={lora} choose={choose} fail={fail} transfers={transfers} synced={synced} />
     <div className="lab-main">
       {error && <p role="alert">{error}</p>}
       {busy && <span role="status">{t.loading}</span>}
@@ -171,6 +178,7 @@ export function LoraLab({ settings, openTrace, configure, reference }: {
       {!lora ? <p>{copy.select}</p> : <>
         <section className="lab-panel">
           <LabInstall key={lora.id} item={lora} transfer={transfers[lora.id]} install={install} fail={fail} />
+          {lora.quality && <QualityDetail q={lora.quality} reload={reload} fail={fail} />}
           <LabCard key={'card-' + lora.id} item={lora} shot={shot} patch={patch} update={setLora} fail={fail} openTrace={openTrace}
             saveTriggers={triggerWords => perform(async () => setLora(await lab.save({ id: lora.id, triggerWords })))} />
           <div className="v2-fields v2-numbers">

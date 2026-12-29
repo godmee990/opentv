@@ -1,3 +1,4 @@
+import { qualityLabel, useJob } from './LoraQuality';
 import { useEffect, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import { matchesAction, type ActionPose, type ActionProgress } from '@shared/v2/actions';
@@ -26,7 +27,13 @@ export function ActionKB({ openTrace, openLab }: {
   const [zoom, setZoom] = useState('');
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [working, setBusy] = useState(false);
+  const [gaps, setGaps] = useState<ActionPose[]>();
+  const job = useJob(actions.status, async () => {
+    setPoses(await actions.list());
+    if (gaps) setGaps(await actions.gaps());
+  }, e => setError(e.message));
+  const busy = working || job.running;
   const [saved, setSaved] = useState('');
   const running = progress?.running;
   useEffect(() => {
@@ -73,8 +80,16 @@ export function ActionKB({ openTrace, openLab }: {
       <Button disabled={busy || !!running || !pending} onClick={() => start('enrich')}>
         {poses.some(p => p.visionStatus !== 'pending') && pending ? copy.resume : copy.enrich}</Button>
       <Button variant="secondary" disabled={busy || !!running || !poses.length} onClick={() => run(actions.match)}>{copy.match}</Button>
+      <Button disabled={busy || !!running || !poses.length} onClick={() => job.start(() => actions.rerank())}>{copy.rerank}</Button>
+      <Button variant="secondary" onClick={() => gaps ? setGaps(undefined) : actions.gaps().then(setGaps).catch(e => setError(e.message))}>
+        {copy.gaps}</Button>
+      {job.progress}{job.traceId && trace(job.traceId)}
       {running && <Button disabled={progress.stopped} onClick={() => start('stop')}>{copy.stop}</Button>}
     </div>
+    {gaps && <section className="kb-select">
+      <strong>{copy.gaps} · {gaps.length}</strong>
+      {gaps.map(p => <div key={p.poseId}>{p.nameZh} · {p.englishTitle} · {p[copy.gap]} <b>{p.suggestedSearchTerms?.join(', ')}</b></div>)}
+    </section>}
     <div className="v2-actions" role="status">
       {running && <><progress max={progress.total || 1} value={progress.completed} />{progress.completed} / {progress.total}</>}
       <span>{copy.images} {images.filter(i => i.downloadStatus === 'downloaded').length} / {images.length}</span>
@@ -140,10 +155,13 @@ export function ActionKB({ openTrace, openLab }: {
               <label key={k}>{copy[k]}<textarea name={k} rows={3} defaultValue={pose[k]} /></label>)}
             <Button type="submit">{saved === pose.poseId ? copy.saved : t.lab.save}</Button>
           </form>
+          <Button disabled={busy || !!running} onClick={() => job.start(() => actions.rerank(pose.poseId))}>{copy.single}</Button>
           <h3>{copy.bindings} · {pose.bindings.length}</h3>
           {pose.bindings.map(b => <div key={b.loraId} className="kb-binding">
-            <strong>{b.displayName}</strong> <small>{t.lab[b.installStatus ?? 'not_installed']}</small>
+            <strong>{qualityLabel(b.quality)} {b.displayName}</strong> <small>{t.lab[b.installStatus ?? 'not_installed']}</small>
             <div>{copy[b.matchSource]} · {b.matchScore}/100 · {b.matchedTerms.join(', ')}</div>
+            {b[copy.reason] && <div>{b[copy.reason]} · {b[copy.angle]}</div>}
+            {b.rerankTraceId && trace(b.rerankTraceId)}
             <div>{t.lab.triggerWords} · {b.triggerWords} · {t.lab.defaultStrength} {b.recommendedStrength}</div>
             <Button variant="secondary" onClick={() => run(() => actions.remove(pose.poseId, b.loraId))}>{copy.remove}</Button>
           </div>)}

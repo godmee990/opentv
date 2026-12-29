@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
+import { groupDirectorLoras } from '@shared/v2/director-studio';
 import type { DirectorDetail, DirectorSession, DirectorShot } from '@shared/v2/director-studio';
 import type { LoraRun } from '@shared/v2/lab';
 import { useI18n } from '../store/useI18n';
@@ -175,7 +176,7 @@ export function RatedStudio({ openTrace }: { openTrace: (id: string) => void }) 
                 }
               })}
               adopt={(pose, rec) => {
-                const choices = loras.filter(a => pose.bindings.some(b => b.loraId === a.id));
+                const choices = groupDirectorLoras(loras, pose).linked;
                 const item = choices.find(a => a.installStatus === 'installed' && rec.suggestedLoras.includes(a.id))
                   ?? choices.find(a => a.installStatus === 'installed') ?? choices.find(a => rec.suggestedLoras.includes(a.id)) ?? choices[0];
                 patch({ poseId: pose.poseId, poseImageId: rec.imageId ?? null, loraId: item?.id ?? null,

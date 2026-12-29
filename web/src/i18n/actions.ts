@@ -5,6 +5,9 @@ export const actionsEn = {
   poses: 'Poses', images: 'Images', search: 'Search poses, terms or LoRAs', terms: 'English terms (comma separated)',
   englishTitle: 'English title', stagingGuidanceEn: 'Staging in English', stagingGuidanceZh: 'Staging in Chinese',
   lab: 'Open in LoRA Lab', add: 'Bind LoRA', remove: 'Unbind', empty: 'No matching poses',
+  rerank: 'Semantic ranking (Top 5)', single: 'Rerank this pose', gaps: 'Unmatched poses', semantic_auto: 'Verified',
+  reason: 'fitReasonEn' as 'fitReasonEn' | 'fitReasonZh', angle: 'angleNoteEn' as 'angleNoteEn' | 'angleNoteZh',
+  gap: 'gapReasonEn' as 'gapReasonEn' | 'gapReasonZh',
   manual: 'Manual', auto: 'Automatic', notice: 'Recognition sends up to two thumbnails per pose to OpenRouter.',
   saved: 'Saved', override: 'Manually edited. Recognizing this pose again will replace your edits.',
 };
@@ -15,6 +18,8 @@ export const actionsZh: typeof actionsEn = {
   poses: '动作', images: '图片', search: '搜索动作、专业词或 LoRA', terms: '英文专业词（逗号分隔）',
   englishTitle: '英文名称', stagingGuidanceEn: '英文调度说明', stagingGuidanceZh: '中文调度说明',
   lab: '带入 LoRA 试片台', add: '添加绑定 LoRA', remove: '解绑', empty: '没有匹配的动作',
+  rerank: '语义重排精选 (Top 5)', single: '重新语义匹配', gaps: '缺口动作清单', semantic_auto: '语义精选',
+  reason: 'fitReasonZh', angle: 'angleNoteZh', gap: 'gapReasonZh',
   manual: '手动', auto: '自动', notice: '视觉识别将每组最多两张缩略图发送至 OpenRouter。',
   saved: '已保存', override: '已手动编辑。重新识别此动作将覆盖编辑内容。',
 };

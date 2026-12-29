@@ -1,3 +1,4 @@
+import { qualityLabel } from './LoraQuality';
 import { OutputQuality } from './OutputQuality';
 import { useState } from 'react';
 import { Button } from 'open-design-ui/button';
@@ -29,7 +30,7 @@ export function DirectorPipeline({ shot: s, patch, assets, pose, poses, loras, r
   const { linked, others } = groupDirectorLoras(loras, pose, transfers);
   const [review, setReview] = useState(true);
   const options = (items: Lora[]) => items.map(a => <option key={a.id} value={a.id}>
-    {l.badges[transfers[a.id]?.status ?? a.installStatus ?? 'not_installed']} · {a.displayName}
+    {l.badges[transfers[a.id]?.status ?? a.installStatus ?? 'not_installed']} · {qualityLabel(a.quality)} {a.displayName}
   </option>);
   const refs = buildRef2vaManifest(assets.filter(a => s.selectedAssetIds.includes(a.id)));
   const angle = s.poseImageId;
