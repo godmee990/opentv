@@ -62,37 +62,36 @@ export async function stitch(dir: string, id: string, clips: LoraRun[], fade: nu
       const ffmpeg = await binary();
       const { width, height } = clips[0];
       const graph: string[] = [];
-      let videos = '', audio = '[a0]';
+      const streams: string[] = [];
       for (const [i, file] of inputs.entries()) {
         const meta = await probe(ffmpeg, file, clips[i].durationSec);
         const size = width + ':' + height;
         graph.push('[' + i + ':v:0]setpts=PTS-STARTPTS,scale=' + size + ':force_original_aspect_ratio=decrease,pad='
           + size + ':(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24,format=yuv420p[v' + i + ']');
-        videos += '[v' + i + ']';
-        const src = meta.audio ? '[' + i + ':a:0]aresample=48000' : 'anullsrc=r=48000:cl=stereo';
-        const pad = i < inputs.length - 1 && fade > 0;
-        const label = '[a' + i + ']';
-        graph.push(src + ',aformat=channel_layouts=stereo,apad,atrim=duration=' + meta.duration
-          + ',asetpts=PTS-STARTPTS' + (pad ? ',asplit[body' + i + '][end' + i + ']' : label));
-        if (pad) {
-          // Mirror the outgoing audio tail so the overlap never shortens the video timeline.
-          graph.push('[end' + i + ']atrim=start=' + Math.max(0, meta.duration - fade)
-            + ',areverse,asetpts=PTS-STARTPTS,apad,atrim=duration=' + fade + '[tail' + i + ']');
-          graph.push('[body' + i + '][tail' + i + ']concat=n=2:v=0:a=1' + label);
+        const dur = meta.duration;
+        const effFade = Math.min(fade, Math.max(0.05, dur / 4));
+        const audio = meta.audio ? '[' + i + ':a:0]aresample=48000,aformat=channel_layouts=stereo,apad'
+          : 'anullsrc=r=48000:cl=stereo';
+        const filters = [audio, 'atrim=duration=' + dur];
+        if (fade > 0 && i > 0) filters.push('afade=t=in:st=0:d=' + effFade);
+        if (fade > 0 && i < inputs.length - 1) {
+          filters.push('afade=t=out:st=' + Math.max(0, dur - effFade) + ':d=' + effFade);
         }
-        if (i) {
-          const next = '[mix' + i + ']';
-          graph.push(audio + '[a' + i + ']' + (fade ? 'acrossfade=d=' + fade : 'concat=n=2:v=0:a=1') + next);
-          audio = next;
-        }
+        graph.push(filters.join(',') + ',asetpts=PTS-STARTPTS[a' + i + ']');
+        streams.push('[v' + i + '][a' + i + ']');
       }
-      graph.push(videos + 'concat=n=' + inputs.length + ':v=1:a=0[out]');
+      graph.push(streams.join('') + 'concat=n=' + inputs.length + ':v=1:a=1[outv][outa]');
       await runCommand(ffmpeg, ['-nostdin', '-loglevel', 'error', '-y', ...inputs.flatMap(file => ['-i', file]),
-        '-filter_complex', graph.join(';'), '-map', '[out]', '-map', audio, '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
+        '-filter_complex', graph.join(';'), '-map', '[outv]', '-map', '[outa]', '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
         '-c:a', 'aac', '-ar', '48000', '-ac', '2', '-movflags', '+faststart', temp], { timeout: 600000 });
     }
     await rename(temp, join(dir, path));
     return path;
+  } catch (error) {
+    if (error instanceof LabError) throw error;
+    const { code, stderr } = error as { code?: number | string; stderr?: string };
+    const detail = stderr?.trim().slice(-500) || (error instanceof Error ? error.message : String(error));
+    throw new LabError('FFmpeg stitch failed: ' + (code == null ? '' : 'exit ' + code + ' ') + detail, 502);
   } finally {
     await rm(temp, { force: true });
   }

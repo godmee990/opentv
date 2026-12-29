@@ -189,7 +189,8 @@ export function directorSequence(dir: string, send: typeof fetch, engine: Engine
     const id = c.req.param('id')!;
     const d = available(id);
     await work(id, 'stitching', async () => {
-      const clips = d.shots.filter(s => s.status === 'done').map(s => d.runsByShotId[s.shotId]);
+      const clips = d.shots.map(s => d.runsByShotId[s.shotId])
+        .filter(run => run?.status === 'succeeded' && run.outputVideoPath);
       const stitchedVideoPath = await stitch(dir, id, clips, audioCrossfadeSec);
       save(id, { stitchedVideoPath, stitchedUpdatedAt: new Date().toISOString() });
     });

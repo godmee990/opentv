@@ -157,7 +157,8 @@ export function SequenceStudio({ error, model, detail, assets, poses, loras, ope
         <Button data-sequence="expand" onClick={() => action('sequence/expand', { force: true }, d.confirmAI)}>{d.batch}</Button>
         <label><input type="checkbox" checked={autoInstall} onChange={e => setAuto(e.target.checked)} /> {d.auto}</label>
         <Button data-sequence="render" onClick={() => action('sequence/render', { autoInstall }, d.confirmGPU)}>{d.chain}</Button>
-        <Button data-sequence="stitch" variant="secondary" disabled={!shots.some(s => s.status === 'done')}
+        <Button data-sequence="stitch" variant="secondary" disabled={!shots.some(({ shotId }) =>
+          runsByShotId[shotId]?.status === 'succeeded' && runsByShotId[shotId].outputVideoPath)}
           onClick={() => action('sequence/stitch')}>{d.stitch}</Button>
       </div>
       {placement === 'batch' && feedback}

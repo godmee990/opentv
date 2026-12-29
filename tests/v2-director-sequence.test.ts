@@ -146,8 +146,8 @@ test('ordered storyboard, audited expansion, H3 handoff, JPEG polish and mixed a
   const { ffmpeg } = await resolveMediaBinaries();
   if (!ffmpeg) return t.diagnostic('Install FFmpeg to exercise render, continuity and stitch');
   for (const audio of [true,false]) await runCommand(ffmpeg, ['-nostdin','-loglevel','error','-f','lavfi','-i',
-    'color=c=blue:s=96x64:r=24', ...audio ? ['-f','lavfi','-i','sine=frequency=440'] : [],
-    '-t','0.6','-c:v','libx264',join(dir, audio ? 'audio.mp4' : 'silent.mp4')]);
+    'color=c=blue:s=96x64:r=24', ...audio ? ['-f','lavfi','-i','sine=frequency=440:sample_rate=32000','-c:a','aac'] : [],
+    '-t',audio ? '9' : '7','-c:v','libx264',join(dir, audio ? 'audio.mp4' : 'silent.mp4')]);
   await post('sequence/render', {}, 202);
   const done = await settled();
   assert.equal(done.shots[1].status, 'done');
@@ -176,7 +176,10 @@ test('ordered storyboard, audited expansion, H3 handoff, JPEG polish and mixed a
   assert.equal(audit.get(polished.traceId)?.promptSlotId, 'v2.director.continuity_polish');
   await post('sequence/render', {}, 202);
   await settled();
-  const stitched = await post('sequence/stitch');
+  const edited = await request('/director/shots/' + a.shotId, 'PUT', { shotScript: 'Edited after rendering' });
+  assert.equal(edited.status, 'ref2va_ready');
+  const stitched = await post('sequence/stitch', { audioCrossfadeSec: 0.15 });
+  assert.equal(stitched.runsByShotId[a.shotId].status, 'succeeded');
   const video = await api.request(path + '/video');
   assert.equal(video.status, 200);
   assert.ok((await video.arrayBuffer()).byteLength > 1000);
@@ -186,6 +189,13 @@ test('ordered storyboard, audited expansion, H3 handoff, JPEG polish and mixed a
   const { stderr } = await runCommand(ffmpeg, ['-i',join(dir, stitched.session.stitchedVideoPath),'-f','null','-']);
   assert.match(stderr, /Audio: aac.*48000 Hz, stereo/);
   assert.match(stderr, /Video: h264/);
+  assert.match(stderr, /Duration: 00:00:16/);
+  const clip = join(dir, stitched.runsByShotId[a.shotId].outputVideoPath);
+  const original = readFileSync(clip);
+  writeFileSync(clip, 'broken MP4');
+  const failed = await post('sequence/stitch', {}, 502);
+  assert.match(failed.error, /FFmpeg stitch failed: exit \d+/);
+  writeFileSync(clip, original);
   await request('/director/shots/' + a.shotId + '/render', 'POST', { confirmed: true });
   assert.equal((await settled()).shots[1].continuityStale, true);
 });
