@@ -135,8 +135,8 @@ export function RatedStudio({ openTrace }: { openTrace: (id: string) => void }) 
   return <div className="rated">
     <style>{ratedStyles}</style>
     {error && !multi && <p role="alert" className="v2-fail">{error}</p>}
-    <fieldset className="rated-layout" disabled={!!busy}>
-      <nav className="rated-sessions" aria-label={d.session}>
+    <fieldset className="rated-layout" disabled={!!busy && busy !== 'sequence'}>
+      <nav inert={!!busy} className="rated-sessions" aria-label={d.session}>
         <Button data-director="new" onClick={() => perform('new', async () => {
           const next = await director.create(d.session + ' 1');
           setDetail(next);
@@ -159,12 +159,12 @@ export function RatedStudio({ openTrace }: { openTrace: (id: string) => void }) 
       <fieldset>
         {session && <div className="v2-actions">
           {(['single','sequence'] as const).map(mode => <Button key={mode} data-mode={mode} variant="ghost"
-            aria-pressed={session.mode === mode} disabled={active || running}
+            aria-pressed={session.mode === mode} disabled={!!busy || active || running}
             onClick={() => perform('mode', async () => setDetail(await director.mode(session.sessionId, mode, session.storyBible)))}>
             {d[mode]}</Button>)}
         </div>}
         {multi && detail ? <SequenceStudio error={error} key={detail.session.sessionId} model={model} detail={detail} assets={assets} poses={poses}
-          loras={loras} openTrace={openTrace} fail={fail} running={running} saving={saving}
+          loras={loras} openTrace={openTrace} fail={fail} running={running} locked={!!busy} saving={saving}
           refresh={() => lab.loras().then(rows => setCatalog(prev => prev && { ...prev, loras: rows })).catch(fail)}
           edit={next => {
             setDetail({ ...detail, shots: detail.shots.map(s => s.shotId === next.shotId ? next : s) });

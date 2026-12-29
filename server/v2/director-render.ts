@@ -5,13 +5,15 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { DirectorShot } from '../../shared/v2/director-studio.ts';
 import { buildRef2vaManifest, type LoraRun } from '../../shared/v2/lab.ts';
 import { outputSize } from '../../shared/v2/quality.ts';
+import { settingsStore } from './settings.ts';
+import { stage } from './progress.ts';
 import { lastFrame } from './director-media.ts';
 import { applyContinuityTag, shotReferences } from './director-references.ts';
 import type { directorStore } from './director-store.ts';
 import type { Engine } from './director-studio.ts';
 import { LabError, labStore } from './lab-store.ts';
 
-export function directorRender(dir: string, engine: Engine, store: ReturnType<typeof directorStore>) {
+export function directorRender(dir: string, engine: Engine, store: ReturnType<typeof directorStore>, send: typeof fetch) {
   const { runs, loras } = labStore(dir);
 
   async function extract(s: DirectorShot, next?: DirectorShot, offset = next?.continuityFrameOffsetSec ?? 0.15) {
@@ -61,17 +63,40 @@ export function directorRender(dir: string, engine: Engine, store: ReturnType<ty
       contentMode: 'sensitive', userDraft: s.shotScript, finalPrompt: s.ref2vaPrompt,
       llmTraceId: s.polishTraceId ?? s.expandTraceId, reusedPromptFromRunId: null,
     }, files, item, signal);
+    function cancel() {
+      const active = runs.get(run.runId);
+      if (active.status !== 'running' && active.status !== 'queued') return;
+      const { comfyUrl } = settingsStore(dir).read().localH3;
+      const queued = active.status === 'queued';
+      void send(comfyUrl + (queued ? '/queue' : '/interrupt'), {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(5000),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(queued ? { delete: [active.h3JobId] } : { prompt_id: active.h3JobId }),
+      }).catch(() => console.warn('ComfyUI cancellation request failed'));
+      stage(active, 'failed');
+      runs.save(active.runId, { ...active, status: 'failed', error: 'Cancelled', updatedAt: new Date().toISOString() });
+      store.save({ ...s, status: 'ref2va_ready', error: null });
+    }
+    if (signal.aborted) {
+      cancel();
+      signal.throwIfAborted();
+    }
     const shot = store.save({ ...s, error: null, continuityStale: false, runId: run.runId, status: 'rendering' });
     if (next?.continuityMode === 'prev_last_frame' && (next.continuityFramePath || next.status === 'done')) {
       next.continuityStale = true;
       store.save(next);
     }
     submitted?.({ shot, run });
-    // H3 has accepted this job. Finish collecting it even if the remaining queue is cancelled.
-    while (run.status === 'running' || run.status === 'queued') {
-      await delay(1000);
-      run = runs.get(run.runId);
-      if (run.status === 'running' || run.status === 'queued') run = await engine.advance(run);
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+      while (run.status === 'running' || run.status === 'queued') {
+        await delay(1000, undefined, { signal });
+        run = runs.get(run.runId);
+        if (run.status === 'running' || run.status === 'queued') run = await engine.advance(run, signal);
+        signal.throwIfAborted();
+      }
+    } finally {
+      signal.removeEventListener('abort', cancel);
     }
     if (run.status !== 'succeeded') throw new LabError(run.error || 'H3 render failed');
     await extract(store.save({ ...shot, status: 'done' }), next);

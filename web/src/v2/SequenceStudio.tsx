@@ -18,8 +18,8 @@ const stages = new Map<string, 'planning' | 'expanding' | 'rendering' | 'stitchi
 
 const notes = ['castNotes','wardrobeProgression','sceneDescription','lightingStyle','cameraStyle','soundscapeTone'] as const;
 
-function SequenceProgress({ start, label, count, total, completed }: {
-  start: number; label: string; count?: number; total: number; completed?: number;
+function SequenceProgress({ start, label, count, total, completed, cancel }: {
+  start: number; label: string; count?: number; total: number; completed?: number; cancel?: React.ReactNode;
 }) {
   const d = useI18n().v2.rated;
   const [now, setNow] = useState(Date.now);
@@ -29,7 +29,7 @@ function SequenceProgress({ start, label, count, total, completed }: {
   }, []);
   return <div className="sequence-progress" role="status">
     <strong>{label} {count != null && <span>{count} / {total}</span>}</strong>
-    <span role="timer">{d.elapsed}{Math.max(0, Math.floor((now - start) / 1000))}s</span>
+    <div className="v2-actions"><span role="timer">{d.elapsed}{Math.max(0, Math.floor((now - start) / 1000))}s</span>{cancel}</div>
     <progress aria-label={label} max={total} value={completed || undefined} />
   </div>;
 }
@@ -43,9 +43,9 @@ function SequenceError({ message, openTrace }: { message: string; openTrace: (id
   </div>;
 }
 
-export function SequenceStudio({ error, model, detail, assets, poses, loras, openTrace, fail, running, saving, refresh, edit, execute }: {
+export function SequenceStudio({ error, model, detail, assets, poses, loras, openTrace, fail, running, locked, saving, refresh, edit, execute }: {
   error: string; model: string; detail: DirectorDetail; assets: ReferenceAsset[]; poses: ActionPose[]; loras: Lora[];
-  openTrace: (id: string) => void; fail: (error: Error) => void; running: boolean; saving: boolean;
+  openTrace: (id: string) => void; fail: (error: Error) => void; running: boolean; locked: boolean; saving: boolean;
   refresh: () => void; edit: (s: DirectorShot) => void; execute: (fn: () => Promise<DirectorDetail>) => Promise<boolean>;
 }) {
   const t = useI18n().v2;
@@ -54,6 +54,12 @@ export function SequenceStudio({ error, model, detail, assets, poses, loras, ope
   const id = session.sessionId;
   const [bible, setBible] = useState(session.storyBible);
   const [preset, setPreset] = useState<QualityPreset>(shots[0].qualityPreset);
+  function changeQuality(value: QualityPreset) {
+    setPreset(value);
+    void execute(() => director.quality(id, value)).then(ok => {
+      if (!ok) setPreset(shots[0].qualityPreset);
+    });
+  }
   const [autoInstall, setAuto] = useState(false);
   const [translating, setTranslating] = useState('');
   const [planTrace, setPlanTrace] = useState('');
@@ -63,13 +69,33 @@ export function SequenceStudio({ error, model, detail, assets, poses, loras, ope
     setConfirmation({ text, run });
     dialog.current?.showModal();
   }
-  const [pending, setPending] = useState<{ label: string; start: number; count?: number }>();
+  const [pending, setPending] = useState<{ label: string; start: number; count?: number; cancellable: boolean }>();
   const [location, setLocation] = useState('batch');
   const busy = pending || running;
+  const requested = useRef(false);
+  const [cancelling, setCancelling] = useState(false);
+  useEffect(() => {
+    if (!busy) {
+      requested.current = false;
+      setCancelling(false);
+    }
+  }, [busy]);
+  function cancel() {
+    requested.current = true;
+    setCancelling(true);
+    if (!pending) void execute(() => director.action(id, 'sequence/cancel')).then(ok => {
+      if (!ok) setCancelling(false);
+    });
+  }
+  const cancellable = pending ? pending.cancellable : ['expanding','rendering'].includes(session.sequenceStatus);
+  const cancelButton = cancellable && <Button disabled={cancelling} onClick={cancel}>
+    {cancelling ? d.cancelling : d.cancel}
+  </Button>;
   const failure = error || session.sequenceError;
-  const placement = shots.some(s => s.shotId === location) || location === 'plan' ? location : 'batch';
+  const local = location === 'plan' || shots.some(s => s.shotId === location);
+  const placement = local && (!running || pending) ? location : 'batch';
   const current = Math.min(progress.totalCount, progress.completedCount + Number(!!progress.activeShotId));
-  const feedback = busy ? <SequenceProgress
+  const feedback = busy ? <SequenceProgress cancel={cancelButton}
     start={pending?.start ?? Date.parse(progress.startedAt ?? session.updatedAt)}
     label={pending?.label ?? d[progress.phase]}
     count={pending ? pending.count : current} completed={running ? progress.completedCount : undefined}
@@ -84,13 +110,16 @@ export function SequenceStudio({ error, model, detail, assets, poses, loras, ope
     const stage = shot ? 'polishing' : stages.get(path);
     if (stage) {
       setLocation(shot?.shotId ?? (path === 'sequence/plan' ? 'plan' : 'batch'));
-      setPending({ label: d[stage], start: Date.now(), count: stage === 'planning' ? undefined : shot?.shotIndex ?? 0 });
+      setPending({ cancellable: stage === 'expanding' || stage === 'rendering', label: d[stage],
+        start: Date.now(), count: stage === 'planning' ? undefined : shot?.shotIndex ?? 0 });
     }
     void execute(async () => {
       if (path === 'sequence/expand' || path === 'sequence/render' || path.endsWith('continuity-polish')) {
-        await director.mode(id, 'sequence', bible);
+        const saved = await director.mode(id, 'sequence', bible);
+        if (requested.current) return saved;
       }
       const next = await director.action(id, path, body);
+      if (requested.current) return director.action(id, 'sequence/cancel');
       if (path === 'sequence/plan') {
         setBible(next.session.storyBible);
         setPlanTrace(next.traceId ?? '');
@@ -116,11 +145,9 @@ export function SequenceStudio({ error, model, detail, assets, poses, loras, ope
     </dialog>, document.body)}
     <div className="v2-actions" role="status">
       <strong>{shots.length} {d.total} {shots.reduce((n, s) => n + s.durationSec, 0)}s</strong>
-      {running ? <>
-        <Button onClick={() => action('sequence/cancel')}>{d.cancel}</Button>
-      </> : <small>{saving ? d.saving : d[session.sequenceStatus]}</small>}
+      {cancelButton || <small>{saving ? d.saving : d[session.sequenceStatus]}</small>}
     </div>
-    <fieldset disabled={running}>
+    <fieldset disabled={locked || running}>
       <section>
         <label>{d.premise}<textarea name="premise" rows={3} value={bible.premise}
           onChange={e => update({ premise: e.target.value })} /></label>
@@ -131,7 +158,7 @@ export function SequenceStudio({ error, model, detail, assets, poses, loras, ope
             onChange={e => update({ loraPoolPolicy: e.target.value as StoryBible['loraPoolPolicy'] })}>
             {(['curated_first','installed_only','all_active'] as const).map(key => <option key={key} value={key}>{d[key]}</option>)}
           </select></label>
-          <label>{t.qualityPreset}<select value={preset} onChange={e => setPreset(e.target.value as QualityPreset)}>
+          <label>{t.qualityPreset}<select data-sequence="quality" value={preset} onChange={e => changeQuality(e.target.value as QualityPreset)}>
             {qualityKeys.map(key => <option key={key} value={key}>{t.qualities[key]} · {qualityPresets[key].width}×{qualityPresets[key].height}</option>)}
           </select></label>
           <label>{d.scene}<select value={bible.sceneAssetId ?? ''} onChange={e => update({ sceneAssetId: e.target.value || null })}>
@@ -157,12 +184,14 @@ export function SequenceStudio({ error, model, detail, assets, poses, loras, ope
       <div className="v2-actions">
         <Button data-sequence="expand" onClick={() => action('sequence/expand', { force: true }, d.confirmAI)}>{d.batch}</Button>
         <label><input type="checkbox" checked={autoInstall} onChange={e => setAuto(e.target.checked)} /> {d.auto}</label>
-        <Button data-sequence="render" onClick={() => action('sequence/render', { autoInstall }, d.confirmGPU)}>{d.chain}</Button>
+        <Button data-sequence="render" onClick={() => action('sequence/render', { autoInstall, qualityPreset: preset }, d.confirmGPU)}>{d.chain}</Button>
         <Button data-sequence="stitch" variant="secondary" disabled={!shots.some(({ shotId }) =>
           runsByShotId[shotId]?.status === 'succeeded' && runsByShotId[shotId].outputVideoPath)}
           onClick={() => action('sequence/stitch')}>{d.stitch}</Button>
       </div>
-      {placement === 'batch' && feedback}
+    </fieldset>
+    {placement === 'batch' && feedback}
+    <fieldset disabled={locked || running}>
       {session.stitchedVideoPath && <section><video data-sequence="final" controls preload="metadata" src={video} />
         <a href={video} download="final.mp4">{d.download}</a></section>}
       {shots.map((s,i) => {
@@ -227,13 +256,7 @@ export function SequenceStudio({ error, model, detail, assets, poses, loras, ope
                 return director.get(id);
               }).finally(() => setTranslating(''));
             })}
-            render={() => {
-              confirmAction(d.confirmGPU, () => execute(async () => {
-                await director.mode(id, 'sequence', bible);
-                await director.render(s.shotId);
-                return director.get(id);
-              }));
-            }} />
+            render={() => action('sequence/render', { shotIds: [s.shotId], skipDone: false }, d.confirmGPU)} />
         </article>;
       })}
       <Button variant="secondary" onClick={() => action('shots')}>{d.add}</Button>

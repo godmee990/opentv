@@ -14,6 +14,8 @@ export const director = {
     apiRequest<DirectorDetail>(sequence + id + '/story-bible', put({ mode, storyBible })),
   action: (id: string, path: string, body: unknown = {}) =>
     apiRequest<DirectorDetail & { traceId?: string }>(sequence + id + '/' + path, post(body)),
+  quality: (id: string, qualityPreset: DirectorShot['qualityPreset']) =>
+    apiRequest<DirectorDetail>(sequence + id + '/shots/quality', put({ qualityPreset })),
   deleteShot: (id: string, shotId: string) =>
     apiRequest<DirectorDetail>(sequence + id + '/shots/' + shotId, { method: 'DELETE' }),
   frame: (path: string) => apiUrl('/v2/director/continuity-frames/' + path.split('/').at(-1)),

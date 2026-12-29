@@ -17,7 +17,7 @@ const offset = z.number().min(0.05).max(3);
 const planInput = bibleSchema.partial().extend({ premise: z.string().trim().min(1),
   shotCountHint: z.int().min(2).max(36).optional(), qualityPreset: z.enum(qualityKeys).default('fast') });
 const options = z.object({ shotIds: z.array(z.string()).min(1), force: z.boolean(),
-  autoInstall: z.boolean(), skipDone: z.boolean() }).partial();
+  autoInstall: z.boolean(), skipDone: z.boolean(), qualityPreset: z.enum(qualityKeys) }).partial();
 const root = '/sessions/:id';
 const seq = root + '/sequence/';
 const shots = root + '/shots';
@@ -28,7 +28,7 @@ export function directorSequence(dir: string, send: typeof fetch, engine: Engine
   busy: Set<string>, detail: (id: string) => DirectorDetail) {
   const api = new Hono();
   const writer = directorWriter(dir, send);
-  const { extract, render } = directorRender(dir, engine, store);
+  const { extract, render } = directorRender(dir, engine, store, send);
   const { assets } = labStore(dir);
   const jobs = new Map<string, { progress: SequenceProgress; controller: AbortController }>();
   function available(id: string) {
@@ -87,6 +87,12 @@ export function directorSequence(dir: string, send: typeof fetch, engine: Engine
     });
     return c.json({ ...detail(id), traceId });
   });
+  api.put(shots + '/quality', async c => {
+    const { qualityPreset } = z.object({ qualityPreset: z.enum(qualityKeys) }).parse(await c.req.json());
+    const id = c.req.param('id')!;
+    store.setQuality(available(id).shots, qualityPreset);
+    return c.json(detail(id));
+  });
   api.post(shots, c => {
     const id = c.req.param('id')!;
     const { session, shots: rows } = available(id);
@@ -140,6 +146,7 @@ export function directorSequence(dir: string, send: typeof fetch, engine: Engine
     if (d.session.mode !== 'sequence') throw new LabError('Switch to sequence mode first');
     const rows = d.shots.filter(s => !input.shotIds || input.shotIds.includes(s.shotId));
     if (!rows.length || input.shotIds && rows.length !== input.shotIds.length) throw new LabError('Invalid shot selection');
+    if (phase === 'rendering' && input.qualityPreset) store.setQuality(rows, input.qualityPreset);
     const controller = new AbortController();
     const progress: SequenceProgress = { phase, activeShotId: null, completedCount: 0,
       totalCount: rows.length, startedAt: new Date().toISOString() };
@@ -148,6 +155,7 @@ export function directorSequence(dir: string, send: typeof fetch, engine: Engine
       for (const row of rows) {
         if (controller.signal.aborted) break;
         const s = store.shot(row.shotId);
+        const previous = d.runsByShotId[s.shotId];
         progress.activeShotId = s.shotId;
         try {
           if (phase === 'expanding') {
@@ -155,12 +163,14 @@ export function directorSequence(dir: string, send: typeof fetch, engine: Engine
               const result = await writer.expand(d.session.storyBible, s, d.shots[s.shotIndex - 2]);
               if (!controller.signal.aborted) store.save(result);
             }
-          } else if (input.skipDone === false || s.status !== 'done' || s.continuityStale) {
+          } else if (input.skipDone === false || s.status !== 'done' || s.continuityStale
+            || previous?.status !== 'succeeded' || previous.width !== s.width || previous.height !== s.height) {
             save(id, { stitchedVideoPath: null, stitchedUpdatedAt: null });
             await render(s, !!input.autoInstall, controller.signal, submitted);
           }
           progress.completedCount++;
         } catch (error) {
+          if (controller.signal.aborted && !submitted) return;
           const failed = store.shot(s.shotId);
           if (!controller.signal.aborted || failed.status === 'rendering') store.save({ ...failed, error: message(error),
             status: failed.status === 'rendering' ? 'ref2va_ready' : failed.status });
@@ -180,7 +190,16 @@ export function directorSequence(dir: string, send: typeof fetch, engine: Engine
   });
   api.post(seq + 'cancel', c => {
     const id = c.req.param('id')!;
-    jobs.get(id)?.controller.abort();
+    const job = jobs.get(id);
+    job?.controller.abort();
+    const session = store.session(id);
+    if (job?.progress.phase === 'rendering' || !job && !busy.has(id) && session.mode === 'sequence'
+      && (session.sequenceStatus === 'rendering' || session.sequenceError === 'Sequence interrupted')) {
+      for (const shot of store.shots(id)) {
+        if (shot.status === 'rendering') store.save({ ...shot, status: 'ref2va_ready', error: null });
+      }
+      save(id, { sequenceStatus: 'cancelled', sequenceError: null });
+    }
     return c.json(detail(id));
   });
   api.post(seq + 'stitch', async c => {

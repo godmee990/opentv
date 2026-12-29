@@ -34,7 +34,7 @@ const chat = z.object({ message: z.string().trim().min(1), pinnedPoseId: id.opti
   pinnedImageId: id.optional(), shotId: id.optional() });
 
 export interface Engine {
-  advance(run: LoraRun): Promise<LoraRun>;
+  advance(run: LoraRun, signal?: AbortSignal): Promise<LoraRun>;
   install(id: string): Transfer;
   expand(input: Shot & { includeTriggerWords: boolean }, files: ReferenceAsset[], lora?: Lora): Promise<Expansion>;
   submit(input: Render, files: ReferenceAsset[], lora?: Lora, signal?: AbortSignal): Promise<LoraRun>;
@@ -75,7 +75,8 @@ export function directorRoutes(dir: string, send: typeof fetch, engine: Engine) 
     const run = runsByShotId[shot.shotId] ?? null;
     for (const row of shots) if (row.loraId) row.performanceCard = readCard(dir, row.loraId);
     const pose = shot.poseId ? poses().find(p => p.poseId === shot.poseId) ?? null : null;
-    const sequenceProgress = sequence.jobs.get(id)?.progress ?? { phase: session.sequenceStatus, activeShotId: null,
+    const progress = session.sequenceStatus !== 'cancelled' ? sequence.jobs.get(id)?.progress : undefined;
+    const sequenceProgress = progress ?? { phase: session.sequenceStatus, activeShotId: null,
       completedCount: shots.filter(s => s.status === 'done').length, totalCount: shots.length, startedAt: null };
     return { session, messages: store.messages(id), shots, pose, run, runsByShotId, sequenceProgress };
   }

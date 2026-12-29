@@ -27,9 +27,9 @@ test('screenwriter confirmation, serial rendering, playback, persistence and mod
   const browser = await fixture.launchBrowser({ executablePath, headless: true, args: ['--disable-gpu'] });
   const video = join(home, 'demo.mp4');
   await runCommand(ffmpeg, ['-f', 'lavfi', '-i', 'color=blue:s=64x64:d=1', '-pix_fmt', 'yuv420p', video]);
-  for (const [locale, label, planning, elapsed, notice, upstream] of [
-    ['en-US','Multi-Shot Screenwriter','Planning multi-shot storyboard...','Elapsed ', 'English H3 submission updated', 'Upstream error'],
-    ['zh-CN','多镜编剧','正在调用 AI 编剧规划多镜剧本...','已耗时 ', '已同步更新英文 H3 提交版', '上游错误'],
+  for (const [locale, label, planning, elapsed, notice, upstream, cancelText, cancellingText] of [
+    ['en-US','Multi-Shot Screenwriter','Planning multi-shot storyboard...','Elapsed ', 'English H3 submission updated', 'Upstream error','Cancel task','Cancelling...'],
+    ['zh-CN','多镜编剧','正在调用 AI 编剧规划多镜剧本...','已耗时 ', '已同步更新英文 H3 提交版', '上游错误','取消任务','正在取消...'],
   ] as const) {
     const dir = join(home, locale);
     await server.providers.updateUserSettings({ locale });
@@ -43,6 +43,9 @@ test('screenwriter confirmation, serial rendering, playback, persistence and mod
         enabledByDefault: true, sortOrder: 0, mediaKind: 'image', mimeType: 'image/png', byteSize: 68, createdAt: '' });
     }
     const planGate = Promise.withResolvers<void>();
+    let holdRender = true;
+    let cancels = 0;
+    let renderQuality = '';
     let invalidPlan = false;
     const translateGate = Promise.withResolvers<void>();
     let submitted: unknown;
@@ -67,7 +70,10 @@ test('screenwriter confirmation, serial rendering, playback, persistence and mod
       }
       if (path === '/api/ref2va') return Response.json({ origin: config.localH3.comfyUrl });
       if (path.endsWith('/result.mp4')) return new Response(new Uint8Array(readFileSync(video)));
-      if (init?.body instanceof FormData) renders++;
+      if (init?.body instanceof FormData) {
+        if (holdRender) return Response.json({ id: path.split('/').at(-1), prompt_id: 'mock', progressPercent: 5 }, { status: 202 });
+        renders++;
+      }
       return Response.json({ id: path.split('/').at(-1), prompt_id: 'mock', url: path + '/result.mp4' });
     });
     const page = await browser.newPage();
@@ -80,6 +86,8 @@ test('screenwriter confirmation, serial rendering, playback, persistence and mod
     page.on('request', async req => {
       const path = new URL(req.url()).pathname;
       if (!path.startsWith('/api/v2/')) return req.continue();
+      if (path.endsWith('/sequence/render')) renderQuality = JSON.parse(req.postData()!).qualityPreset;
+      if (path.endsWith('/sequence/cancel')) cancels++;
       if (path.endsWith('/translate-en')) submitted = JSON.parse(req.postData()!);
       if (req.method() !== 'GET') {
         writes++;
@@ -138,6 +146,28 @@ test('screenwriter confirmation, serial rendering, playback, persistence and mod
     };
     await checkProgress('expand', '0 / 3');
     await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('[data-shot="3"] [data-director=prompt-zh]')?.value.includes('散步'));
+    await page.select('[data-sequence=quality]:enabled', 'standard');
+    const checkQuality = () => page.waitForFunction(() => {
+      const selects = [...document.querySelectorAll<HTMLSelectElement>('[data-shot] select[name=qualityPreset]')];
+      return selects.length === 3 && selects.every(el => el.selectedOptions[0].text.includes('832×480') && !el.matches(':disabled'));
+    });
+    await checkQuality();
+    await open();
+    await checkQuality();
+    await confirm('render');
+    await page.waitForFunction(() => document.querySelector('.sequence-progress')?.textContent?.includes('1 / 3'));
+    const cancel = '.sequence-progress button:enabled';
+    assert.equal(await page.$eval(cancel, el => el.textContent), cancelText);
+    assert.equal(renderQuality, 'standard');
+    hold = Promise.withResolvers<void>();
+    await click(cancel);
+    await page.waitForSelector('.sequence-progress button:disabled');
+    assert.equal(await page.$eval('.sequence-progress button', el => el.textContent), cancellingText);
+    hold.resolve();
+    hold = undefined;
+    await page.waitForSelector('.sequence-progress', { hidden: true });
+    assert.equal(cancels, 1);
+    holdRender = false;
     await checkProgress('render', '0 / 3');
     await page.waitForSelector('[data-shot="3"] video');
     await checkProgress('stitch', '0 / 3');

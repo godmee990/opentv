@@ -71,6 +71,8 @@ test('ordered storyboard, audited expansion, H3 handoff, JPEG polish and mixed a
     INSERT INTO v2_action_pose_images(image_id,pose_id,local_orig_path,download_status)
     VALUES ('angle','p','angle.png','downloaded')`));
   writeFileSync(join(dir, 'angle.png'), 'angle');
+  let interrupt = 0;
+  let holdRender = false;
   const forms: FormData[] = [];
   const calls: string[] = [];
   const prompt = (value: string) => ['subject_definitions','summary','retention_analysis','detailed_description',
@@ -89,8 +91,13 @@ test('ordered storyboard, audited expansion, H3 handoff, JPEG polish and mixed a
       return Response.json({ choices: [{ message: { content: '```json\n' + content + '\n```' } }] });
     }
     if (path === '/api/ref2va') return Response.json({ origin: config.localH3.comfyUrl });
-    if (path.endsWith('/result.mp4')) return new Response(readFileSync(join(dir, forms.length === 1 ? 'audio.mp4' : 'silent.mp4')));
+    if (path.endsWith('/result.mp4')) return new Response(readFileSync(join(dir, forms.length === 1 || forms.length === 3 ? 'audio.mp4' : 'silent.mp4')));
+    if (path === '/interrupt' && init?.method === 'POST') {
+      interrupt++;
+      return Response.json({});
+    }
     if (init?.body instanceof FormData) forms.push(init.body);
+    if (holdRender) return Response.json({ id: path.split('/').at(-1), prompt_id: 'active', progressPercent: 10 }, { status: 202 });
     return Response.json({ id: path.split('/').at(-1), prompt_id: 'job', url: path + '/result.mp4' });
   });
   async function request(path: string, method = 'GET', body?: unknown, expected = 200) {
@@ -158,6 +165,26 @@ test('ordered storyboard, audited expansion, H3 handoff, JPEG polish and mixed a
   const text = String(forms[1].get('prompt'));
   assert.equal(text.match(/<Picture 4>/g)?.length, 2);
   assert.equal(applyContinuityTag(text, '<Picture 4>', false), text);
+  const store = directorStore(dir);
+  const id = done.session.sessionId;
+  assert.ok(done.shots.every(s => s.width === 640 && s.height === 352));
+  await request(path + '/shots/quality', 'PUT', { qualityPreset: 'standard' });
+  assert.ok(store.shots(id).every(s => s.qualityPreset === 'standard' && s.width === 832 && s.height === 480));
+  assert.deepEqual(store.shots(id).map(s => s.runId), done.shots.map(s => s.runId));
+  await request(path + '/shots/quality', 'PUT', { qualityPreset: 'fast' });
+  await post('sequence/render', { qualityPreset: 'standard' }, 202);
+  const upgraded = await settled();
+  assert.equal(forms.length, 4);
+  for (const form of forms.slice(2)) {
+    const settings = JSON.parse(String(form.get('settings')));
+    assert.equal(settings.width, 832);
+    assert.equal(settings.height, 480);
+  }
+  assert.notEqual(upgraded.shots[0].runId, done.shots[0].runId);
+  assert.ok(upgraded.shots[1].continuityFramePath?.endsWith(upgraded.shots[0].runId + '.jpg'));
+  await post('sequence/render', { qualityPreset: 'standard' }, 202);
+  await settled();
+  assert.equal(forms.length, 4);
   const files = shotReferences(dir, done.shots[1]);
   assert.deepEqual(files.map(f => f.label), ['male.png','female.png','other.png','prev_last_frame','angle']);
   const extra = Array.from({ length: 9 }, (_, index) => {
@@ -198,7 +225,29 @@ test('ordered storyboard, audited expansion, H3 handoff, JPEG polish and mixed a
   assert.match(failed.error, /FFmpeg stitch failed: exit \d+/);
   writeFileSync(clip, original);
   await request('/director/shots/' + a.shotId + '/render', 'POST', { confirmed: true });
-  assert.equal((await settled()).shots[1].continuityStale, true);
+  const before = await settled();
+  assert.equal(before.shots[1].continuityStale, true);
+  holdRender = true;
+  const count = forms.length;
+  await post('sequence/render', { skipDone: false }, 202);
+  for (let i = 0; i < 100 && store.shot(a.shotId).status !== 'rendering'; i++) await delay(20);
+  const active = store.shot(a.shotId);
+  assert.equal(active.status, 'rendering');
+  const cancelled = await post('sequence/cancel');
+  assert.equal(interrupt, 1);
+  assert.equal(cancelled.session.sequenceStatus, 'cancelled');
+  assert.equal(cancelled.shots[0].status, 'ref2va_ready');
+  assert.equal(cancelled.shots[0].runId, before.shots[0].runId);
+  assert.equal(cancelled.runsByShotId[a.shotId].status, 'succeeded');
+  assert.equal(lab.runs.get(active.runId!).status, 'failed');
+  assert.equal(forms.length, count + 1);
+  await delay(20);
+  store.update({ ...store.session(id), sequenceStatus: 'rendering' });
+  store.save({ ...active, runId: null });
+  await post('sequence/cancel');
+  assert.equal(store.session(id).sequenceStatus, 'cancelled');
+  assert.equal(store.shot(a.shotId).status, 'ref2va_ready');
+  assert.equal(interrupt, 1);
 });
 
 test('cancellation stops subsequent calls and truncated plans preserve the current storyboard', async t => {
@@ -218,7 +267,11 @@ test('cancellation stops subsequent calls and truncated plans preserve the curre
   });
   const post = (path: string, data = {}) => api.request(root + path, { method: 'POST', body: JSON.stringify(data) });
   assert.equal((await post('/shots')).status, 200);
+  const quality = await api.request(root + '/shots/quality', { method: 'PUT', body: JSON.stringify({ qualityPreset: 'standard' }) });
+  assert.equal(quality.status, 200);
   const rows = store.shots(id);
+  assert.equal(rows.length, 2);
+  assert.ok(rows.every(s => s.qualityPreset === 'standard' && s.width === 832 && s.height === 480));
   for (const s of rows) store.save({ ...s, loraId: item.id, shotScript: 'Walk' });
   assert.equal((await post('/sequence/expand')).status, 202);
   assert.equal((await post('/shots')).status, 409);

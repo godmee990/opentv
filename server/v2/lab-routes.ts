@@ -131,11 +131,15 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch, ho
   }
 
   const active = new Set<string>();
-  async function advance(run: LoraRun, submit?: () => Promise<FormData>) {
+  async function advance(run: LoraRun, submit?: () => Promise<FormData>, signal?: AbortSignal) {
     if (active.has(run.runId)) return run;
     active.add(run.runId);
     try {
-      await renderStep(settings.read().localH3, dir, send, run, await submit?.(), () => runs.save(run.runId, run));
+      const poll: typeof fetch = signal ? (url, init) => send(url, { ...init,
+        signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal }) : send;
+      await renderStep(settings.read().localH3, dir, poll, run, await submit?.(), () => {
+        if (!signal?.aborted) runs.save(run.runId, run);
+      });
     } catch (error) {
       run.status = 'failed';
       stage(run, 'failed');
@@ -143,6 +147,7 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch, ho
     } finally {
       active.delete(run.runId);
     }
+    if (signal?.aborted) return runs.get(run.runId);
     run.updatedAt = new Date().toISOString();
     run.latencyMs = Date.now() - Date.parse(run.createdAt);
     return runs.save(run.runId, timing(run));
@@ -178,7 +183,7 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch, ho
     });
   }
   api.route('/batch-evals', batchRoutes(dir, send, { submit, advance, install: installs.install, downloadPercent: installs.downloadPercent }));
-  const director = directorRoutes(dir, send, { expand, submit, advance, install: installs.install });
+  const director = directorRoutes(dir, send, { expand, submit, advance: (run, signal) => advance(run, undefined, signal), install: installs.install });
   api.route('/director-studio', director);
   api.route('/director', director);
   const path = '/lora-test/runs';

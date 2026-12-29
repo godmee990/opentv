@@ -1,3 +1,4 @@
+import { outputSize, type QualityPreset } from '../../shared/v2/quality.ts';
 import { settingsStore } from './settings.ts';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync, SQLOutputValue } from 'node:sqlite';
@@ -108,6 +109,15 @@ export function directorStore(dir: string) {
       .run(s.title, s.model, JSON.stringify(s.params), s.mode, JSON.stringify(s.storyBible), s.sequenceStatus,
         s.sequenceError, s.stitchedVideoPath, s.stitchedUpdatedAt, new Date().toISOString(), s.sessionId);
   }
+  function setQuality(rows: DirectorShot[], preset: QualityPreset) {
+    const { width, height } = outputSize(preset);
+    const now = new Date().toISOString();
+    run(db => transaction(db, () => {
+      const update = db.prepare('UPDATE v2_director_shots SET quality_preset=?,width=?,height=?,updated_at=? WHERE shot_id=?');
+      for (const row of rows) update.run(preset, width, height, now, row.shotId);
+      db.prepare('UPDATE v2_director_sessions SET updated_at=? WHERE session_id=?').run(now, rows[0].sessionId);
+    }));
+  }
   function replaceShots(session: DirectorSession, rows: DirectorShot[]) {
     run(db => transaction(db, () => {
       db.prepare('UPDATE v2_director_shots SET shot_index=-shot_index WHERE session_id=?').run(session.sessionId);
@@ -153,5 +163,5 @@ export function directorStore(dir: string) {
         .run(assistant.createdAt, title ?? null, user.sessionId);
     }));
   }
-  return { list, session, shot, shots, messages, create, update, remove, save, append, replaceShots };
+  return { list, session, shot, shots, messages, create, update, remove, save, append, setQuality, replaceShots };
 }
