@@ -80,6 +80,21 @@ for (const code of [403, 429]) test('exact version stats persist across a ' + co
   assert.equal(calls, 2);
 });
 
+test('authenticated Civitai challenges stop without retry or response disclosure', async t => {
+  let calls = 0;
+  const { request, wait, lab } = fixture(t, async () => {
+    calls++;
+    return new Response('<html>captcha synthetic-token</html>', { status: 503 });
+  });
+  await request('/settings', 'PUT', { civitai: { apiKey: 'synthetic-token' } });
+  lab.upsert({ fileName: 'fixture', civitaiModelId: '1' });
+  await request('/loras/refresh-quality', 'POST', { fetchCivitai: true });
+  const job = await wait('/loras/quality-status');
+  assert.equal(job.status, 'stopped');
+  assert.doesNotMatch(JSON.stringify(job), /synthetic-token/);
+  assert.equal(calls, 1);
+});
+
 test('pilot, audited selection, manual and dismissed entries, gaps', async t => {
   let denied = true;
   let calls = 0;

@@ -23,11 +23,18 @@ async function lookup(path: string, send: typeof fetch, apiKey: string) {
     }
     if (apiKey && result.status === 404) return null;
     if ((result.status >= 500 || (apiKey && result.status === 429)) && !attempt) {
-      await delay(Math.max(1500, Number(result.headers.get('retry-after')) * 1000 || 0));
+      const retry = result.headers.get('retry-after');
+      const wait = Number(retry) * 1000 || Date.parse(retry ?? '') - Date.now() || 0;
+      if (wait > 30000) throw new Error('Civitai HTTP ' + result.status);
+      await delay(Math.max(1500, wait));
       continue;
     }
     if (!result.ok) throw new Error('Civitai HTTP ' + result.status);
-    return JSON.parse(text) as unknown;
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      throw new Error('Invalid Civitai response');
+    }
   }
 }
 
