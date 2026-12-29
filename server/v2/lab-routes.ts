@@ -161,7 +161,7 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch, ho
   });
   async function submit(input: Render, files: ReferenceAsset[], lora?: Lora, signal?: AbortSignal) {
     const log = input.llmTraceId ? audit.get(input.llmTraceId) : null;
-    if (input.llmTraceId && (!log || !['lora-test.expand', 'batch_eval.draft_from_card'].includes(log.entryPoint) || log.status !== 'ok')) throw new LabError('Invalid expansion trace');
+    if (input.llmTraceId && (!log || !['lora-test.expand', 'batch_eval.draft_from_card', 'director.sequence_expand', 'director.continuity_polish'].includes(log.entryPoint) || log.status !== 'ok')) throw new LabError('Invalid expansion trace');
     const payload = h3Summary(input, files, lora?.installedFileName ?? lora?.fileName ?? '');
     const now = new Date().toISOString();
     const runId = randomUUID();
@@ -178,7 +178,9 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch, ho
     });
   }
   api.route('/batch-evals', batchRoutes(dir, send, { submit, advance, install: installs.install, downloadPercent: installs.downloadPercent }));
-  api.route('/director-studio', directorRoutes(dir, send, { expand, submit }));
+  const director = directorRoutes(dir, send, { expand, submit, advance, install: installs.install });
+  api.route('/director-studio', director);
+  api.route('/director', director);
   const path = '/lora-test/runs';
   api.get(path, c => {
     const { loraId, rating, status } = c.req.query();

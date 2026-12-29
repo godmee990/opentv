@@ -1,12 +1,12 @@
-import { auditStore } from './llm-audit-store.ts';
 import { outputSize, qualityKeys } from '../../shared/v2/quality.ts';
 import { randomInt } from 'node:crypto';
-import { statSync } from 'node:fs';
-import { join } from 'node:path';
+import { shotReferences } from './director-references.ts';
+export { shotReferences, applyContinuityTag } from './director-references.ts';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { DirectorShot } from '../../shared/v2/director-studio.ts';
-import { buildRef2vaManifest, orderAssets, type Expansion, type Lora, type LoraRun, type ReferenceAsset,
+import { directorSequence } from './director-sequence.ts';
+import { phases, type DirectorDetail, type DirectorShot } from '../../shared/v2/director-studio.ts';
+import { buildRef2vaManifest, orderAssets, type Expansion, type Lora, type LoraRun, type ReferenceAsset, type Transfer,
   type Render, type Shot } from '../../shared/v2/lab.ts';
 import { actionStore } from './action-store.ts';
 import { cardContext, readCard } from './card-store.ts';
@@ -22,6 +22,8 @@ const sessionInput = z.object({
     topP: z.number().min(0).max(1) }).partial(),
 }).partial();
 const shotInput = z.object({
+  title: z.string(), phase: z.enum(phases), transitionNote: z.string(),
+  continuityMode: z.enum(['none','prev_last_frame']), continuityFrameOffsetSec: z.number().min(0.05).max(3),
   poseId: id.nullable(), poseImageId: id.nullable(), selectedAssetIds: z.array(id).max(12),
   loraId: id.nullable(), loraStrength: strength, includeTriggerWords: z.boolean(), useLoraCard: z.boolean(), shotScript: z.string(),
   customTriggerWords: z.string().nullable(), ref2vaPromptZh: z.string(),
@@ -31,22 +33,9 @@ const shotInput = z.object({
 const chat = z.object({ message: z.string().trim().min(1), pinnedPoseId: id.optional(),
   pinnedImageId: id.optional(), shotId: id.optional() });
 
-export function shotReferences(dir: string, s: Pick<DirectorShot, 'poseImageId' | 'poseId' | 'selectedAssetIds' | 'createdAt'>) {
-  const { selected } = labStore(dir);
-  if (!s.poseImageId) return selected(s.selectedAssetIds);
-  const row = auditStore(dir).run(db => db.prepare(`SELECT local_orig_path FROM v2_action_pose_images
-    WHERE image_id=? AND pose_id=? AND download_status='downloaded'`).get(s.poseImageId, s.poseId));
-  if (!row?.local_orig_path) throw new LabError('Choose a downloaded angle for this pose');
-  const storagePath = String(row.local_orig_path);
-  const file = statSync(join(dir, storagePath), { throwIfNoEntry: false });
-  if (!file?.isFile()) throw new LabError('Missing pose image');
-  return selected(s.selectedAssetIds, [{
-    id: s.poseImageId, fileName: s.poseImageId + '.png', storagePath, byteSize: file.size,
-    slotRole: 'other', mediaKind: 'image', label: s.poseImageId, mimeType: 'image/png',
-    enabledByDefault: false, sortOrder: Number.MAX_SAFE_INTEGER, createdAt: s.createdAt,
-  }]);
-}
 export interface Engine {
+  advance(run: LoraRun): Promise<LoraRun>;
+  install(id: string): Transfer;
   expand(input: Shot & { includeTriggerWords: boolean }, files: ReferenceAsset[], lora?: Lora): Promise<Expansion>;
   submit(input: Render, files: ReferenceAsset[], lora?: Lora, signal?: AbortSignal): Promise<LoraRun>;
 }
@@ -59,6 +48,8 @@ export function directorRoutes(dir: string, send: typeof fetch, engine: Engine) 
   const api = new Hono();
   const store = directorStore(dir);
   const actions = actionStore(dir);
+  actions.run(db => db.exec(`UPDATE v2_director_sessions SET sequence_status='failed', sequence_error='Sequence interrupted'
+    WHERE sequence_status IN ('planning','expanding','rendering','stitching')`));
   const { assets, loras, runs, selected } = labStore(dir);
   const busy = new Set<string>();
   function poses() {
@@ -71,15 +62,25 @@ export function directorRoutes(dir: string, send: typeof fetch, engine: Engine) 
     }
     return { shot: s, run };
   }
-  function detail(id: string) {
+  function detail(id: string): DirectorDetail {
     const session = store.session(id);
     const shots = store.shots(id);
-    const { shot, run } = current(shots[0]);
-    shots[0] = shot;
+    const runsByShotId: Record<string, LoraRun> = {};
+    shots.forEach((row, index) => {
+      const { shot, run } = current(row);
+      shots[index] = shot;
+      if (run) runsByShotId[row.shotId] = run;
+    });
+    const shot = shots[0];
+    const run = runsByShotId[shot.shotId] ?? null;
     for (const row of shots) if (row.loraId) row.performanceCard = readCard(dir, row.loraId);
     const pose = shot.poseId ? poses().find(p => p.poseId === shot.poseId) ?? null : null;
-    return { session, messages: store.messages(id), shots, pose, run };
+    const sequenceProgress = sequence.jobs.get(id)?.progress ?? { phase: session.sequenceStatus, activeShotId: null,
+      completedCount: shots.filter(s => s.status === 'done').length, totalCount: shots.length, startedAt: null };
+    return { session, messages: store.messages(id), shots, pose, run, runsByShotId, sequenceProgress };
   }
+  const sequence = directorSequence(dir, send, engine, store, busy, detail);
+  api.route('/', sequence.api);
   api.get('/sessions', c => c.json(store.list()));
   api.post('/sessions', async c => {
     const data = sessionInput.parse(await c.req.json());
@@ -150,9 +151,14 @@ export function directorRoutes(dir: string, send: typeof fetch, engine: Engine) 
       if (old.loraId !== s.loraId && patch.customTriggerWords === undefined) s.customTriggerWords = lora.triggerWords;
       if (old.loraId !== s.loraId && patch.loraStrength === undefined) s.loraStrength = lora.defaultStrength ?? 0.8;
     }
+    const multi = store.session(s.sessionId).mode === 'sequence';
+    if (multi && s.durationSec < 5) throw new LabError('Minimum shot length is 5 seconds');
+    if (multi && s.shotIndex === 1) s.continuityMode = 'none';
+    if (s.continuityFrameOffsetSec !== old.continuityFrameOffsetSec) s.continuityStale = true;
     shotReferences(dir, s);
+    s.error = null;
     s.status = ready(s);
-    return c.json(store.save(s, selectedPose?.nameZh));
+    return c.json(store.save(s, multi ? undefined : selectedPose?.nameZh));
   });
   api.post('/shots/:id/translate-en', async c => {
     const body = await c.req.text();
@@ -179,6 +185,11 @@ export function directorRoutes(dir: string, send: typeof fetch, engine: Engine) 
     if (output) {
       Object.assign(s, outputSize(output.qualityPreset ?? s.qualityPreset));
       s.durationSec = output.durationSec ?? s.durationSec;
+      if (store.session(s.sessionId).mode === 'sequence') {
+        if (s.durationSec < 5) throw new LabError('Minimum shot length is 5 seconds');
+        if (output.qualityPreset || output.durationSec) store.save(s);
+        return c.json(await sequence.renderOne(s));
+      }
     }
     return locked(s.sessionId, async () => {
       const lora = s.loraId ? loras.requireActive(s.loraId) : undefined;

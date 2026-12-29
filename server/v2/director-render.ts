@@ -1,0 +1,80 @@
+import { randomInt } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import type { DirectorShot } from '../../shared/v2/director-studio.ts';
+import { buildRef2vaManifest, type LoraRun } from '../../shared/v2/lab.ts';
+import { outputSize } from '../../shared/v2/quality.ts';
+import { lastFrame } from './director-media.ts';
+import { applyContinuityTag, shotReferences } from './director-references.ts';
+import type { directorStore } from './director-store.ts';
+import type { Engine } from './director-studio.ts';
+import { LabError, labStore } from './lab-store.ts';
+
+export function directorRender(dir: string, engine: Engine, store: ReturnType<typeof directorStore>) {
+  const { runs, loras } = labStore(dir);
+
+  async function extract(s: DirectorShot, next?: DirectorShot, offset = next?.continuityFrameOffsetSec ?? 0.15) {
+    if (s.status !== 'done' || !s.runId) throw new LabError('Render the previous shot first');
+    const path = await lastFrame(dir, s.shotId, runs.get(s.runId), offset);
+    if (next?.continuityMode === 'prev_last_frame') {
+      store.save({ ...next, continuityFramePath: path, continuityFrameOffsetSec: offset,
+        continuityStale: next.status === 'done' });
+    }
+    return path;
+  }
+
+  async function render(s: DirectorShot, autoInstall: boolean, signal: AbortSignal,
+    submitted?: (value: { shot: DirectorShot; run: LoraRun }) => void) {
+    if (!s.loraId || !s.ref2vaPrompt.trim()) throw new LabError('Choose a LoRA and confirm an English prompt');
+    if (s.durationSec < 5) throw new LabError('Sequence shots require 5–15 seconds');
+    const rows = store.shots(s.sessionId);
+    const prev = rows[s.shotIndex - 2];
+    const next = rows[s.shotIndex];
+    if (s.continuityMode === 'prev_last_frame') {
+      if (prev?.status !== 'done' || !prev.runId) throw new LabError('Render the previous shot first');
+      if (s.continuityStale || !s.continuityFramePath?.endsWith('-last-' + prev.runId + '.jpg')
+        || !existsSync(join(dir, s.continuityFramePath))) {
+        s.continuityFramePath = await extract(prev, s);
+      }
+    }
+    let item = loras.requireActive(s.loraId);
+    if (item.rating === 'rejected') throw new LabError('Rejected LoRA');
+    if (item.installStatus !== 'installed') {
+      if (!autoInstall) throw new LabError('LoRA not installed');
+      const transfer = engine.install(item.id);
+      while (transfer.status === 'downloading') await delay(1000, undefined, { signal });
+      if (transfer.status !== 'installed') throw new LabError(transfer.error || 'LoRA install failed');
+      item = loras.requireActive(item.id);
+    }
+    signal.throwIfAborted();
+    const files = shotReferences(dir, s);
+    const tag = buildRef2vaManifest(files).find(a => a.id === 'prev_last_frame')?.refTag;
+    if (s.continuityMode === 'prev_last_frame' && !tag) throw new LabError('Missing continuity frame');
+    if (tag) {
+      s.ref2vaPrompt = applyContinuityTag(s.ref2vaPrompt, tag, false);
+      if (s.ref2vaPromptZh) s.ref2vaPromptZh = applyContinuityTag(s.ref2vaPromptZh, tag, true);
+    }
+    let run = await engine.submit({
+      ...outputSize(s.qualityPreset), durationSec: s.durationSec, seed: s.seed ?? randomInt(2147483647),
+      loraId: item.id, loraStrength: s.loraStrength, assetIds: files.map(a => a.id), jobType: s.jobType,
+      contentMode: 'sensitive', userDraft: s.shotScript, finalPrompt: s.ref2vaPrompt,
+      llmTraceId: s.polishTraceId ?? s.expandTraceId, reusedPromptFromRunId: null,
+    }, files, item, signal);
+    const shot = store.save({ ...s, error: null, continuityStale: false, runId: run.runId, status: 'rendering' });
+    if (next?.continuityMode === 'prev_last_frame' && (next.continuityFramePath || next.status === 'done')) {
+      next.continuityStale = true;
+      store.save(next);
+    }
+    submitted?.({ shot, run });
+    // H3 has accepted this job. Finish collecting it even if the remaining queue is cancelled.
+    while (run.status === 'running' || run.status === 'queued') {
+      await delay(1000);
+      run = runs.get(run.runId);
+      if (run.status === 'running' || run.status === 'queued') run = await engine.advance(run);
+    }
+    if (run.status !== 'succeeded') throw new LabError(run.error || 'H3 render failed');
+    await extract(store.save({ ...shot, status: 'done' }), next);
+  }
+  return { extract, render };
+}

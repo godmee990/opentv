@@ -1,7 +1,7 @@
 {
   "batch_eval": {"titleZh":"批量试片","titleEn":"Batch evaluation","summaryZh":"按表演卡生成单镜草稿","summaryEn":"Draft one test shot per card","downstreamStageIds":["ref2va_expand"]},
   "lora_knowledge": {"titleZh":"LoRA 表演指导卡","titleEn":"LoRA performance cards","summaryZh":"从作者示例中提炼镜头与动作提示","summaryEn":"Distill camera and movement cues from author examples","downstreamStageIds":["rated_director","ref2va_expand","batch_eval"]},
-  "rated_director": {"titleZh":"分级导演","titleEn":"Rated director","summaryZh":"按指定动作编写单镜脚本","summaryEn":"Direct one shot using a selected pose","downstreamStageIds":["ref2va_expand"]},
+  "rated_director": {"titleZh":"分级导演","titleEn":"Rated director","summaryZh":"编写单镜脚本或规划多镜连续场景","summaryEn":"Direct single shots and plan continuous sequences","downstreamStageIds":["ref2va_expand"]},
   "action_knowledge": {"titleZh":"动作知识库","titleEn":"Action knowledge","summaryZh":"识别双人动作与镜头调度","summaryEn":"Identify partner poses and camera blocking","downstreamStageIds":["storyboard_script","rated_director"]},
   "user_input": {"titleZh":"创作输入","titleEn":"Creative input","summaryZh":"接收故事、语音或参考素材","summaryEn":"Receive a brief, voice command or source material","downstreamStageIds":["assistant","prompt_edit","reference","ref2va_expand","action_knowledge","lora_knowledge"]},
   "assistant": {"titleZh":"交互助手","titleEn":"Assistant","summaryZh":"根据口述或屏幕内容规划操作","summaryEn":"Plan actions from speech and screen context","downstreamStageIds":["story_director"]},

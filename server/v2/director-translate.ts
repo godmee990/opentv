@@ -15,14 +15,18 @@ export function predominantlyChinese(text: string) {
 export async function translateScript(dir: string, send: typeof fetch, session: DirectorSession,
   source: string, target: 'English' | 'Simplified Chinese') {
   const config = settingsStore(dir).read().openrouter;
+  const sequence = session.mode === 'sequence';
   const result = await callOpenRouter(config, auditStore(dir), {
     entryPoint: 'director.ref2va_translate', promptSlotId,
-    model: session.model || config.sensitiveModel || config.defaultModel,
-    params: { temperature: 0.1, maxTokens: 8192 },
+    model: (!sequence && session.model) || config.sensitiveModel || config.defaultModel,
+    params: { temperature: 0.1, maxTokens: sequence ? 4096 : 8192 },
     messages: [{ role: 'system', text: resolvePromptSlot(promptSlotId, {}, dir).effectivePrompt },
       { role: 'user', text: 'Translate into ' + target + ':\n' + source }],
   }, send);
   const { traceId, status, upstreamError } = result;
+  if (sequence && result.rawResponse?.finishReason === 'length') {
+    return { traceId, status: 'error', upstreamError: { message: 'Translation truncated' }, text: '' };
+  }
   const text = result.rawResponse?.text.trim() ?? '';
   const tokens = (value: string) => value.match(structure)?.map(token => token.trim()).join('|');
   if (status === 'ok' && (tokens(text) !== tokens(source) || predominantlyChinese(text) !== (target === 'Simplified Chinese'))) {

@@ -1,0 +1,195 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { runCommand } from '../server/child-processes.ts';
+import { resolveMediaBinaries } from '../server/media/ffmpeg.ts';
+import { actionStore } from '../server/v2/action-store.ts';
+import { directorStore } from '../server/v2/director-store.ts';
+import { applyContinuityTag, shotReferences } from '../server/v2/director-references.ts';
+import { labStore } from '../server/v2/lab-store.ts';
+import { auditStore } from '../server/v2/llm-audit-store.ts';
+import { v2Routes } from '../server/v2/routes.ts';
+import { settingsStore } from '../server/v2/settings.ts';
+import type { DirectorDetail } from '../shared/v2/director-studio.ts';
+
+test('legacy session survives repeat additive migration', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legacy-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const store = directorStore(dir);
+  const id = store.create({ title: 'Existing', model: null, params: {} }, ['actor']);
+  const shot = store.save({ ...store.shots(id)[0], shotScript: 'keep', includeTriggerWords: false });
+  actionStore(dir).run(db => db.exec('ALTER TABLE v2_director_sessions DROP COLUMN mode; ALTER TABLE v2_director_shots DROP COLUMN continuity_mode'));
+  const upgraded = directorStore(dir);
+  assert.equal(upgraded.session(id).mode, 'single');
+  assert.equal(upgraded.session(id).storyBible.targetDurationSec, 35);
+  assert.deepEqual(directorStore(dir).shot(shot.shotId), shot);
+});
+
+test('ordered storyboard, audited expansion, H3 handoff, JPEG polish and mixed audio stitch', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'sequence-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const config = settingsStore(dir).update({ openrouter: { apiKey: 'fixture-key', sensitiveModel: 'rated' } });
+  const lab = labStore(dir);
+  const item = lab.upsert({ fileName: 'camera.safetensors', rating: 'excellent' });
+  lab.loras.save(item.id, { ...item, installStatus: 'installed' });
+  lab.upsert({ fileName: 'skip.safetensors', rating: 'rejected' });
+  lab.upsert({ fileName: 'pika_h3_flex_turbo.safetensors', rating: 'good' });
+  const excluded = lab.upsert({ fileName: 'other.safetensors', rating: 'excellent' });
+  const audit = auditStore(dir);
+  actionStore(dir).run(db => db.exec(`INSERT INTO v2_action_poses(pose_id,system_zh,pose_code,category_zh,category_en,name_zh,name_en)
+    VALUES ('p','a','b','c','d','e','f');
+    INSERT INTO v2_action_pose_images(image_id,pose_id,local_orig_path,download_status)
+    VALUES ('angle','p','angle.png','downloaded')`));
+  writeFileSync(join(dir, 'angle.png'), 'angle');
+  const forms: FormData[] = [];
+  const calls: string[] = [];
+  const prompt = (value: string) => ['subject_definitions','summary','retention_analysis','detailed_description',
+    'overall_soundscape','non_diegetic_music'].map(k => k + ':\n' + value).join('\n');
+  const api = v2Routes(dir, async (url, init) => {
+    const path = new URL(String(url)).pathname;
+    if (path.endsWith('/chat/completions')) {
+      const request = JSON.parse(String(init?.body));
+      calls.push(JSON.stringify(request));
+      const plan = { storyBible: { lightingStyle: 'warm' }, shots: ['setup','buildup'].map((phase,i) => ({
+        title: phase, phase, durationSec: 5, loraId: i ? 'invalid' : item.id, poseId: 'p', poseImageId: 'angle',
+        shotScript: 'Turn', transitionNote: 'hand off ' + i,
+      })) };
+      const content = JSON.stringify(calls.length === 1 ? plan : { ref2vaPromptZh: prompt('转身'), ref2vaPromptEn: prompt('Turn') });
+      return Response.json({ choices: [{ message: { content } }] });
+    }
+    if (path === '/api/ref2va') return Response.json({ origin: config.localH3.comfyUrl });
+    if (path.endsWith('/result.mp4')) return new Response(readFileSync(join(dir, forms.length === 1 ? 'audio.mp4' : 'silent.mp4')));
+    if (init?.body instanceof FormData) forms.push(init.body);
+    return Response.json({ id: path.split('/').at(-1), prompt_id: 'job', url: path + '/result.mp4' });
+  });
+  async function request(path: string, method = 'GET', body?: unknown, expected = 200) {
+    const res = await api.request(path, { method, body: body instanceof FormData ? body : JSON.stringify(body) });
+    const data = await res.json();
+    assert.equal(res.status, expected, path + JSON.stringify(data));
+    return data;
+  }
+  await request('/loras/' + excluded.id + '/pipeline-fit', 'PUT', { pipelineFitOverride: 'incompatible' });
+  let sceneAssetId = '';
+  for (const role of ['female','male','other']) {
+    const form = new FormData();
+    form.set('file', new File([role], role + '.png'));
+    form.set('slotRole', role);
+    sceneAssetId = (await request('/assets', 'POST', form)).id;
+  }
+  const root = '/director/sessions';
+  const path = root + '/' + (await request(root, 'POST', {})).session.sessionId;
+  const post = (suffix: string, data = {}, status = 200) => request(path + '/' + suffix, 'POST', data, status);
+  async function settled() {
+    for (let i = 0; i < 120; i++) {
+      const d: DirectorDetail = await request(path);
+      if (d.session.sequenceStatus === 'done') return d;
+      assert.notEqual(d.session.sequenceStatus, 'failed', JSON.stringify(d.shots) + d.session.sequenceError);
+      await delay(100);
+    }
+    throw new Error('Queue timed out');
+  }
+  const planned = await post('sequence/plan', { premise: 'At dawn', targetDurationSec: 10, sceneAssetId });
+  assert.equal(audit.get(planned.traceId)?.promptSlotId, 'v2.director.sequence_plan');
+  const call = JSON.parse(calls[0]);
+  assert.equal(call.max_tokens, 4096);
+  assert.equal(call.model, 'rated');
+  assert.deepEqual(JSON.parse(call.messages[1].content).catalog.map((a: { loraId: string }) => a.loraId), [item.id]);
+  const [a,b] = planned.shots;
+  assert.equal(b.loraId, item.id);
+  const added = await post('shots');
+  const third = added.shots[2].shotId;
+  const reordered = await post('shots/reorder', { shotIds: [third,a.shotId,b.shotId] });
+  assert.equal(reordered.shots[1].continuityStale, true);
+  const removed = await request(path + '/shots/' + third, 'DELETE');
+  assert.deepEqual(removed.shots.map((s: { shotIndex: number }) => s.shotIndex), [1,2]);
+  await post('sequence/expand', {}, 202);
+  const expanded = await settled();
+  assert.match(calls[2], /hand off 0/);
+  assert.match(calls[2], /warm/);
+  assert.match(calls[2], /prev_last_frame/);
+  for (const s of expanded.shots) {
+    assert.equal(s.ref2vaPromptZh, prompt('转身'));
+    assert.equal(s.ref2vaPrompt, prompt('Turn'));
+    assert.equal(audit.get(s.expandTraceId!)?.promptSlotId, 'v2.director.sequence_expand');
+  }
+  const { ffmpeg } = await resolveMediaBinaries();
+  if (!ffmpeg) return t.diagnostic('Install FFmpeg to exercise render, continuity and stitch');
+  for (const audio of [true,false]) await runCommand(ffmpeg, ['-nostdin','-loglevel','error','-f','lavfi','-i',
+    'color=c=blue:s=96x64:r=24', ...audio ? ['-f','lavfi','-i','sine=frequency=440'] : [],
+    '-t','0.6','-c:v','libx264',join(dir, audio ? 'audio.mp4' : 'silent.mp4')]);
+  await post('sequence/render', {}, 202);
+  const done = await settled();
+  assert.equal(done.shots[1].status, 'done');
+  assert.equal(forms.length, 2);
+  assert.equal(forms[1].get('prompt_provider'), 'none');
+  assert.equal(JSON.parse(String(forms[1].get('loras'))).length, 1);
+  const text = String(forms[1].get('prompt'));
+  assert.equal(text.match(/<Picture 4>/g)?.length, 2);
+  assert.equal(applyContinuityTag(text, '<Picture 4>', false), text);
+  const files = shotReferences(dir, done.shots[1]);
+  assert.deepEqual(files.map(f => f.label), ['male.png','female.png','other.png','prev_last_frame','angle']);
+  const extra = Array.from({ length: 9 }, (_, index) => {
+    const id = 'extra-' + index;
+    return lab.assets.save(id, { ...files[2], id }).id;
+  });
+  const capped = shotReferences(dir, { ...done.shots[1], selectedAssetIds: [...a.selectedAssetIds, ...extra] });
+  assert.equal(capped.length, 9);
+  assert.deepEqual(capped.slice(-2).map(a => a.id), ['prev_last_frame', 'angle']);
+  const frame = await api.request('/director/continuity-frames/' + files[3].storagePath.split('/')[1]);
+  assert.equal(frame.headers.get('X-Content-Type-Options'), 'nosniff');
+  assert.equal(Buffer.from(await frame.arrayBuffer()).readUInt16BE(), 0xffd8);
+  const invalid = await api.request('/director/continuity-frames/config.json');
+  assert.equal(invalid.status, 404);
+  const polished = await post('shots/' + b.shotId + '/continuity-polish');
+  assert.match(calls[3], /data:image\/jpeg;base64,/);
+  assert.equal(audit.get(polished.traceId)?.promptSlotId, 'v2.director.continuity_polish');
+  await post('sequence/render', {}, 202);
+  await settled();
+  const stitched = await post('sequence/stitch');
+  const video = await api.request(path + '/video');
+  assert.equal(video.status, 200);
+  assert.ok((await video.arrayBuffer()).byteLength > 1000);
+  const range = await api.request(path + '/video', { headers: { Range: 'bytes=0-15' } });
+  assert.equal(range.status, 206);
+  assert.equal((await range.arrayBuffer()).byteLength, 16);
+  const { stderr } = await runCommand(ffmpeg, ['-i',join(dir, stitched.session.stitchedVideoPath),'-f','null','-']);
+  assert.match(stderr, /Audio: aac.*48000 Hz, stereo/);
+  assert.match(stderr, /Video: h264/);
+  await request('/director/shots/' + a.shotId + '/render', 'POST', { confirmed: true });
+  assert.equal((await settled()).shots[1].continuityStale, true);
+});
+
+test('cancellation stops subsequent calls and truncated plans preserve the current storyboard', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'director-cancel-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  settingsStore(dir).update({ openrouter: { apiKey: 'mock' } });
+  const gate = Promise.withResolvers<void>();
+  const store = directorStore(dir);
+  const item = labStore(dir).upsert({ fileName: 'queue.safetensors', rating: 'good' });
+  const id = store.create({ title: 'Original', model: null, params: {} }, []);
+  const root = '/director/sessions/' + id;
+  let calls = 0;
+  const api = v2Routes(dir, async () => {
+    calls++;
+    await gate.promise;
+    return Response.json({ choices: [{ finish_reason: 'length', message: { content: '{' } }] });
+  });
+  const post = (path: string, data = {}) => api.request(root + path, { method: 'POST', body: JSON.stringify(data) });
+  assert.equal((await post('/shots')).status, 200);
+  const rows = store.shots(id);
+  for (const s of rows) store.save({ ...s, loraId: item.id, shotScript: 'Walk' });
+  assert.equal((await post('/sequence/expand')).status, 202);
+  assert.equal((await post('/shots')).status, 409);
+  await post('/sequence/cancel');
+  gate.resolve();
+  for (let n = 0; n < 40 && store.session(id).sequenceStatus === 'expanding'; n++) await delay(20);
+  assert.equal(store.session(id).sequenceStatus, 'cancelled');
+  assert.equal(calls, 1);
+  const res = await post('/sequence/plan', { premise: 'Another walk' });
+  assert.equal(res.status, 502);
+  assert.match(store.session(id).sequenceError ?? '', /length/);
+  assert.deepEqual(store.shots(id).map(s => s.shotId), rows.map(s => s.shotId));
+});

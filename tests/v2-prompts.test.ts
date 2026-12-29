@@ -15,6 +15,11 @@ test('all prompt slots have provenance, contracts and a stage reachable from use
   const seen = new Set(['user_input']);
   for (const id of seen) for (const edge of edges) if (edge.from === id) seen.add(edge.to);
   assert.deepEqual(seen, new Set(stages.map(stage => stage.id)));
+  for (const name of ['sequence_plan','sequence_expand','continuity_polish']) {
+    const slot = definitions.get('v2.director.' + name);
+    assert.equal(slot?.group, 'v2_sensitive');
+    assert.equal(slot?.stageId, 'rated_director');
+  }
   const slots = Array.from(definitions.values());
   assert.equal(new Set(slots.map(slot => slot.slotId)).size, slots.length);
   assert.equal(slots.filter(slot => slot.group === 'opentv_original').length, 157);
