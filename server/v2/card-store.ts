@@ -1,6 +1,7 @@
 import type { SQLOutputValue } from 'node:sqlite';
 import { z } from 'zod';
 import { cardLists, type CardFields, type Lora, type PerformanceCard } from '../../shared/v2/lab.ts';
+import { graded } from './quality-store.ts';
 import { actionStore } from './action-store.ts';
 import { strength } from './lab-store.ts';
 import { auditStore } from './llm-audit-store.ts';
@@ -28,7 +29,8 @@ export function readCard(dir: string, id: string) {
   return row && decode(row);
 }
 
-export function attachCards(dir: string, items: Lora[]) {
+export function cardCatalog(dir: string, loras: Lora[]) {
+  const items = graded(dir, loras);
   actionStore(dir).run(db => {
     const bound = new Set(db.prepare('SELECT DISTINCT lora_id FROM v2_action_lora_bindings WHERE dismissed=0').all().map(r => r.lora_id));
     const cards = new Map(db.prepare('SELECT * FROM v2_lora_cards').all().map(row => [row.lora_id, decode(row)]));
@@ -37,6 +39,7 @@ export function attachCards(dir: string, items: Lora[]) {
       item.boundToPose = bound.has(item.id);
     }
   });
+  return items;
 }
 
 export function saveCard(dir: string, id: string, data: CardFields, trace: string | null, manual: boolean) {

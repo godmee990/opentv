@@ -1,5 +1,6 @@
+import { cardCatalog } from './card-store.ts';
 import { cardRoutes } from './lora-cards.ts';
-import { graded, qualityRoutes } from './quality-store.ts';
+import { qualityRoutes } from './quality-store.ts';
 import { outputSize, qualityKeys } from '../../shared/v2/quality.ts';
 import { directorRoutes } from './director-studio.ts';
 import { randomUUID } from 'node:crypto';
@@ -54,8 +55,8 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch, ho
     const names = await discover(settings.read().localH3, send);
     return c.json(syncCatalog(dir, configDir, settings.read().localH3, names));
   });
-  api.post('/loras', async c => c.json(graded(dir, [upsert(loraInput.parse(await c.req.json()))])[0]));
-  api.put('/loras/:id', async c => c.json(graded(dir, [upsert(loraInput.parse(await c.req.json()), c.req.param('id'))])[0]));
+  api.post('/loras', async c => c.json(cardCatalog(dir, [upsert(loraInput.parse(await c.req.json()))])[0]));
+  api.put('/loras/:id', async c => c.json(cardCatalog(dir, [upsert(loraInput.parse(await c.req.json()), c.req.param('id'))])[0]));
   api.delete('/loras/:id', c => {
     loras.remove(c.req.param('id'));
     return c.json({ ok: true });

@@ -1,5 +1,4 @@
-import { attachCards } from './card-store.ts';
-import { graded } from './quality-store.ts';
+import { cardCatalog } from './card-store.ts';
 import { join, relative, isAbsolute } from 'node:path';
 import { realpath } from 'node:fs/promises';
 import { serveStatic } from '@hono/node-server/serve-static';
@@ -46,8 +45,7 @@ export function installRoutes(dir: string, configDir: string, send: typeof fetch
   const progress = new Map<string, Transfer>();
   api.get('/loras', c => {
     const { q, tag, rating } = c.req.query();
-    const items = graded(dir, loras.list());
-    attachCards(dir, items);
+    const items = cardCatalog(dir, loras.list());
     for (const item of items) {
       if (progress.get(item.id)?.status === 'downloading') item.installStatus = 'downloading';
     }
@@ -89,7 +87,8 @@ export function installRoutes(dir: string, configDir: string, send: typeof fetch
   api.post('/loras/import', async c => {
     const input = z.looseObject({ url: z.string().optional() }).parse(await c.req.json());
     const imported = input.url ? await fromUrl(input.url, send) : {};
-    return c.json(upsert(loraInput.parse({ ...imported, ...input })));
+    const saved = upsert(loraInput.parse({ ...imported, ...input }));
+    return c.json(cardCatalog(dir, [saved])[0]);
   });
   api.post('/loras/:id/generate-profile', async c => {
     const item = loras.get(c.req.param('id'));
@@ -101,8 +100,8 @@ export function installRoutes(dir: string, configDir: string, send: typeof fetch
         { role: 'user', text: [item.displayName, item.triggerWords, item.usageGuide, item.notes].join('\n') },
       ],
     }, send);
-    return c.json({ traceId: result.traceId, status: result.status,
-      item: result.status === 'ok' && result.rawResponse?.text ? upsert({ usageGuide: result.rawResponse.text }, item.id) : item });
+    const saved = result.status === 'ok' && result.rawResponse?.text ? upsert({ usageGuide: result.rawResponse.text }, item.id) : item;
+    return c.json({ traceId: result.traceId, status: result.status, item: cardCatalog(dir, [saved])[0] });
   });
   api.post('/loras/:id/install', c => {
     const item = loras.get(c.req.param('id'));

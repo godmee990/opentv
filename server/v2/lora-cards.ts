@@ -2,12 +2,11 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import { needsCard, type Lora } from '../../shared/v2/lab.ts';
 import type { JobStatus } from '../../shared/v2/lora-quality.ts';
-import { attachCards, fields, readCard, saveCard } from './card-store.ts';
+import { cardCatalog, fields, readCard, saveCard } from './card-store.ts';
 import { LabError, labStore } from './lab-store.ts';
 import { auditStore } from './llm-audit-store.ts';
 import { callOpenRouter } from './llm-gateway.ts';
 import { resolvePromptSlot } from './prompt-registry.ts';
-import { graded } from './quality-store.ts';
 import { settingsStore } from './settings.ts';
 
 const promptSlotId = 'v2.lora_kb.extract_profile_card';
@@ -84,8 +83,7 @@ export function cardRoutes(dir: string, send: typeof fetch) {
   api.post('/extract-cards', async c => {
     const { loraId, scope, force } = input.parse(JSON.parse((await c.req.text()) || '{}'));
     if (busy) return c.json(job, 409);
-    const items = graded(dir, loraId ? [loras.get(loraId)] : loras.list());
-    attachCards(dir, items);
+    const items = cardCatalog(dir, loraId ? [loras.get(loraId)] : loras.list());
     if (loraId && items[0].performanceCard?.manualOverride && !force) throw new LabError('Manual card protected', 409);
     const queue = loraId ? items : items.filter(item => needsCard(item, scope, force));
     job = { status: 'running', processed: 0, total: queue.length, succeeded: 0, failed: 0 };
