@@ -50,6 +50,7 @@ export function QualityDetail({ id, q, reload, fail }: {
   id: string; q: LoraQualityMetrics; reload: () => Promise<void>; fail: (e: Error) => void;
 }) {
   const t = useI18n().v2.lab;
+  const [savingFit, setSavingFit] = useState(false);
   async function set(key?: 'trustedAuthors' | 'blockedAuthors') {
     const prefs = await lab.authors();
     const other = (name: string) => name.toLowerCase() !== q.author.toLowerCase();
@@ -61,10 +62,11 @@ export function QualityDetail({ id, q, reload, fail }: {
   }
   return <section className="lab-quality">
     <strong>{qualityLabel(q)} · {t.breakdown} {q.qualityScore}/100</strong>
-    <label>{t.fit} <select name="pipelineFitOverride" disabled={q.pipelineFit === 'incompatible'}
+    <label>{t.fit} <select name="pipelineFitOverride" disabled={savingFit || q.pipelineFit === 'incompatible'}
       value={q.pipelineFitOverride ?? ''} onChange={e => {
         const fit = pipelineModes.find(mode => mode === e.target.value) ?? null;
-        lab.setFit(id, fit).then(reload).catch(fail);
+        setSavingFit(true);
+        lab.setFit(id, fit).then(reload).catch(fail).finally(() => setSavingFit(false));
       }}>
       <option value="">{t.automaticFit}</option>
       <option value="ref2va">{tags.ref2va}</option>
