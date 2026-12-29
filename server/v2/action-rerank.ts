@@ -97,7 +97,8 @@ export async function rerank(dir: string, store: ActionStore, send: typeof fetch
         trace = record.traceId;
         if (record.httpStatus === 403) job.status = 'stopped';
         if (record.status !== 'ok') throw new Error([record.httpStatus, record.upstreamError?.message || record.status].join(' '));
-        data = result.parse(JSON.parse(record.rawResponse?.text ?? ''));
+        const output: unknown = JSON.parse(record.rawResponse?.text ?? '');
+        data = result.parse(Array.isArray(output) && output.length === 1 ? output[0] : output);
       }
       replace(store, pose, candidates, data, trace);
       job.succeeded++;

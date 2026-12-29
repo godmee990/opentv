@@ -93,7 +93,7 @@ test('pilot, audited selection, manual and dismissed entries, gaps', async t => 
     const selected = candidates.map(({ id }: { id: string }, i: number) => ({
       loraId: id, score: 95 - i, reasonZh: 'A', reasonEn: 'Fidelity', angleNoteZh: 'B', angleNoteEn: 'Profile',
     }));
-    return Response.json({ choices: [{ message: { content: JSON.stringify({ selected }) } }] });
+    return Response.json({ choices: [{ message: { content: JSON.stringify([{ selected }]) } }] });
   });
   settingsStore(dir).update({ openrouter: { apiKey: 'synthetic' } });
   promptStore(dir).update('v2.action_kb.lora_rerank', 'Curate');
