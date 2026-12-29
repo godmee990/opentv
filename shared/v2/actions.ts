@@ -7,9 +7,10 @@ export interface ActionImage {
   downloadStatus: 'pending' | 'downloaded' | 'failed';
 }
 
-export interface ActionBinding extends Pick<Lora, 'displayName' | 'fileName' | 'triggerWords' | 'installStatus'> {
+export interface ActionBinding extends Pick<Lora, 'displayName' | 'fileName' | 'triggerWords' | 'installStatus' | 'quality'> {
   loraId: string;
-  matchSource: 'auto' | 'manual';
+  matchSource: 'auto' | 'semantic_auto' | 'manual';
+  fitReasonZh?: string; fitReasonEn?: string; angleNoteZh?: string; angleNoteEn?: string; rerankTraceId?: string;
   matchScore: number;
   matchedTerms: string[];
   recommendedStrength: number;
@@ -28,6 +29,7 @@ export interface Translation {
 
 export interface ActionPose extends Translation {
   poseId: string;
+  gapReasonZh?: string; gapReasonEn?: string; suggestedSearchTerms?: string[]; rerankStatus?: string; rerankTraceId?: string;
   poseCode: string;
   categoryZh: string;
   nameZh: string;

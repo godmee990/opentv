@@ -10,7 +10,7 @@ function normalized(text: string) {
 const categories = new Map(Object.entries(gallery.categories));
 const cameraOnly = /\b(shot|camera|angle|view|depth of field|profile|close up)\b/;
 
-function termsFor(pose: ActionPose) {
+export function termsFor(pose: ActionPose) {
   const category = categories.get(pose.categoryZh) ?? pose.englishCategory;
   const terms = [category, pose.nameZh, pose.categoryZh, pose.englishTitle, pose.englishCategory,
     ...pose.professionalTerms, ...pose.searchAliases];
@@ -23,7 +23,7 @@ function termsFor(pose: ActionPose) {
     .map(normalized).filter(t => t.length > 1 && !/^(camera|pose|couple|adult|front|side|angle|view|two people)$/.test(t)));
 }
 
-function corpus(lora: Lora) {
+export function corpus(lora: Lora) {
   const primary = [lora.fileName, lora.displayName, lora.triggerWords, ...lora.tags];
   const secondary = [lora.usageGuide, ...lora.examples?.flatMap(e => [e.prompt, e.notes, e.samplePrompt]) ?? []];
   const index = (fields: (string | undefined)[]) => ' ' + fields.filter(Boolean).map(s => normalized(s!)).join(' | ') + ' ';
@@ -39,6 +39,7 @@ export function matchLoras(store: ActionStore, loras: Lora[]) {
       (pose_id,lora_id,match_source,match_score,matched_terms_json,recommended_strength,priority,notes)
       VALUES (?,?,'auto',?,?,?,0,'') ON CONFLICT(pose_id,lora_id) DO NOTHING`);
     for (const pose of poses) {
+      if (pose.rerankStatus === 'completed' || pose.bindings.some(b => b.matchSource === 'semantic_auto')) continue;
       const terms = termsFor(pose);
       for (const { lora, primary, secondary } of catalog) {
         const matched: string[] = [];

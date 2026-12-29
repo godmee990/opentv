@@ -1,3 +1,6 @@
+import { graded } from './quality-store.ts';
+import { labStore } from './lab-store.ts';
+import { tierRank } from '../../shared/v2/lora-quality.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ActionPose, Translation } from '../../shared/v2/actions.ts';
 import { auditStore } from './llm-audit-store.ts';
@@ -23,24 +26,45 @@ export function actionStore(dir: string) {
       notes TEXT, dismissed INTEGER DEFAULT 0, created_at TEXT DEFAULT CURRENT_TIMESTAMP,
       updated_at TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(pose_id,lora_id));`));
 
-  function list(): ActionPose[] {
+  run(db => {
+    for (const [table, extra] of Object.entries({
+      v2_action_poses: ['gap_reason_zh', 'gap_reason_en', 'suggested_search_terms_json', 'rerank_status', 'rerank_trace_id'],
+      v2_action_lora_bindings: ['fit_reason_zh', 'fit_reason_en', 'angle_note_zh', 'angle_note_en', 'rerank_trace_id'],
+    })) {
+      const columns = new Set(db.prepare('PRAGMA table_info(' + table + ')').all().map(row => row.name));
+      for (const column of extra) if (!columns.has(column)) db.exec('ALTER TABLE ' + table + ' ADD COLUMN ' + column + ' TEXT');
+    }
+  });
+
+  function list(director = false): ActionPose[] {
+    const quality = new Map(graded(dir, labStore(dir).loras.list()).map(l => [l.id, l.quality]));
     return run(db => {
       const poses = db.prepare(`SELECT pose_id poseId, pose_code poseCode, category_zh categoryZh, name_zh nameZh,
         category_en englishCategory, name_en englishTitle, professional_terms_json professionalTerms,
         search_aliases_json searchAliases, staging_guidance_zh stagingGuidanceZh, staging_guidance_en stagingGuidanceEn,
-        vision_status visionStatus, vision_trace_id visionTraceId, vision_error visionError, manual_override manualOverride
+        gap_reason_zh gapReasonZh, gap_reason_en gapReasonEn, suggested_search_terms_json suggestedSearchTerms,
+        rerank_status rerankStatus, rerank_trace_id rerankTraceId, vision_status visionStatus, vision_trace_id visionTraceId, vision_error visionError, manual_override manualOverride
         FROM v2_action_poses ORDER BY pose_id`).all();
       const images = db.prepare(`SELECT image_id imageId, angle_zh angleZh, angle_en angleEn, download_status downloadStatus
         FROM v2_action_pose_images WHERE pose_id=? ORDER BY sort_order`);
       const bindings = db.prepare(`SELECT lora_id loraId, match_source matchSource, match_score matchScore,
-        matched_terms_json matchedTerms, recommended_strength recommendedStrength, priority, notes,
+        fit_reason_zh fitReasonZh, fit_reason_en fitReasonEn, angle_note_zh angleNoteZh, angle_note_en angleNoteEn,
+        rerank_trace_id rerankTraceId, matched_terms_json matchedTerms, recommended_strength recommendedStrength, priority, notes,
         json_extract(record,'$.displayName') displayName, fileName, json_extract(record,'$.triggerWords') triggerWords,
         coalesce(installStatus,'not_installed') installStatus FROM v2_action_lora_bindings JOIN v2_loras ON id=lora_id
         WHERE pose_id=? AND dismissed=0 ORDER BY priority DESC, match_score DESC, lora_id`);
       return poses.map(p => ({
-        ...p, manualOverride: !!p.manualOverride, professionalTerms: JSON.parse(String(p.professionalTerms)),
+        ...p, suggestedSearchTerms: JSON.parse(String(p.suggestedSearchTerms ?? '[]')),
+        manualOverride: !!p.manualOverride, professionalTerms: JSON.parse(String(p.professionalTerms)),
         searchAliases: JSON.parse(String(p.searchAliases)), images: images.all(p.poseId),
-        bindings: bindings.all(p.poseId).map(b => ({ ...b, matchedTerms: JSON.parse(String(b.matchedTerms)) })),
+        bindings: bindings.all(p.poseId).map(b => {
+          const q = quality.get(String(b.loraId));
+          return { ...b, quality: q, qualityTier: q?.qualityTier, pipelineFit: q?.pipelineFit,
+            installStatus: b.installStatus, matchScore: Number(b.matchScore),
+            fitReason: b.fitReasonEn, matchedTerms: JSON.parse(String(b.matchedTerms)) };
+        }).filter(b => !director || (b.quality?.qualityScore !== 0 && b.quality?.pipelineFit !== 'incompatible'))
+          .sort((a, b) => director ? Number(b.installStatus === 'installed') - Number(a.installStatus === 'installed')
+            || tierRank(a.quality) - tierRank(b.quality) || b.matchScore - a.matchScore : 0),
       })) as unknown as ActionPose[];
     });
   }

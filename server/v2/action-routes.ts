@@ -1,3 +1,6 @@
+import type { JobStatus } from '../../shared/v2/lora-quality.ts';
+import { graded } from './quality-store.ts';
+import { rerank } from './action-rerank.ts';
 import { copyFile, mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Hono } from 'hono';
@@ -13,6 +16,8 @@ export function actionRoutes(dir: string, send: typeof fetch) {
   const api = new Hono();
   const { assets, loras } = labStore(dir);
   let store: ReturnType<typeof actionStore>;
+  let job: JobStatus = { status: 'idle', processed: 0, total: 0, succeeded: 0, failed: 0 };
+  let ranking = false;
   let progress: ActionProgress = { running: null, completed: 0, total: 0, stopped: false };
   api.onError((error, c) => {
     if (error instanceof LabError) return c.json({ error: error.message }, error.status);
@@ -21,10 +26,28 @@ export function actionRoutes(dir: string, send: typeof fetch) {
   });
   api.use('*', async (c, next) => {
     store ??= actionStore(dir);
-    if (progress.running && c.req.method !== 'GET' && !c.req.path.endsWith('/stop')) {
+    if ((ranking || progress.running) && c.req.method !== 'GET' && !c.req.path.endsWith('/stop')) {
       return c.json({ error: 'Action job running' }, 409);
     }
     await next();
+  });
+  api.get('/rerank-status', c => c.json(job));
+  api.get('/gaps', c => c.json(store.list().filter(p => !p.bindings.length).map(p => ({
+    ...p, suggestedSearchTerms: p.suggestedSearchTerms?.length ? p.suggestedSearchTerms : [p.englishTitle],
+  }))));
+  api.post('/rerank-loras', async c => {
+    const body = await c.req.text();
+    const { poseId } = z.object({ poseId: z.string().min(1).optional() }).parse(body ? JSON.parse(body) : {});
+    if (ranking || progress.running) throw new LabError('Action job running', 409);
+    const poses = store.list().filter(p => !poseId || p.poseId === poseId);
+    if (!poses.length && poseId) throw new LabError('Unknown pose', 404);
+    job = { status: 'running', processed: 0, total: poses.length, succeeded: 0, failed: 0 };
+    ranking = true;
+    void rerank(dir, store, send, job, poses).catch(error => {
+      job.status = 'failed';
+      job.error = String(error);
+    }).finally(() => { ranking = false; });
+    return c.json(job, 202);
   });
   api.get('/progress', c => c.json(progress));
   api.get('/poses', c => c.json(store.list()));
@@ -54,7 +77,7 @@ export function actionRoutes(dir: string, send: typeof fetch) {
     store.save(pose.poseId, { ...pose, ...patch });
     return c.json({ ok: true });
   });
-  api.post('/match-loras', c => c.json(matchLoras(store, loras.list())));
+  api.post('/match-loras', c => c.json(matchLoras(store, graded(dir, loras.list()).filter(l => l.quality.qualityTier !== 'C' && l.quality.pipelineFit !== 'incompatible'))));
   api.post('/poses/:poseId/bindings', async c => {
     const data = z.object({ loraId: z.string(), recommendedStrength: strength.optional(),
       priority: z.int().default(1), notes: z.string().default('') }).parse(await c.req.json());
@@ -65,6 +88,7 @@ export function actionRoutes(dir: string, send: typeof fetch) {
       (pose_id,lora_id,match_source,match_score,matched_terms_json,recommended_strength,priority,notes)
       VALUES (?,?,'manual',100,'[]',?,?,?) ON CONFLICT(pose_id,lora_id) DO UPDATE SET
       match_source='manual',match_score=100,matched_terms_json='[]',recommended_strength=excluded.recommended_strength,
+      fit_reason_zh=NULL,fit_reason_en=NULL,angle_note_zh=NULL,angle_note_en=NULL,rerank_trace_id=NULL,
       priority=excluded.priority,notes=excluded.notes,dismissed=0,updated_at=CURRENT_TIMESTAMP`)
       .run(id, lora.id, data.recommendedStrength ?? lora.defaultStrength, data.priority, data.notes));
     return c.json({ ok: true });
@@ -102,7 +126,7 @@ export function actionRoutes(dir: string, send: typeof fetch) {
   });
   api.get('/director-context', c => {
     if (c.req.query('rating') !== 'adult') throw new LabError('Adult rating required');
-    const poses = store.list().filter(p => matchesAction(p, c.req.query('q') ?? '')).map(p => ({
+    const poses = store.list(true).filter(p => matchesAction(p, c.req.query('q') ?? '')).map(p => ({
       poseId: p.poseId, categoryZh: p.categoryZh, englishCategory: p.englishCategory, nameZh: p.nameZh,
       englishTitle: p.englishTitle, professionalTerms: p.professionalTerms, stagingGuidanceEn: p.stagingGuidanceEn,
       stagingGuidanceZh: p.stagingGuidanceZh, bindings: p.bindings,

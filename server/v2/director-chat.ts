@@ -49,7 +49,8 @@ export async function directorChat(dir: string, send: typeof fetch, session: Dir
   const index = poses.map(p => ({
     poseId: p.poseId, categoryZh: p.categoryZh, categoryEn: p.englishCategory, nameZh: p.nameZh, nameEn: p.englishTitle,
     terms: p.professionalTerms.slice(0, 4), staging: p.stagingGuidanceZh.slice(0, 120),
-    loras: p.bindings.slice(0, 5).map(b => ({ id: b.loraId, installed: b.installStatus === 'installed' })),
+    loras: p.bindings.slice(0, 5).map(b => ({ id: b.loraId, qualityTier: b.quality?.qualityTier,
+      pipelineFit: b.quality?.pipelineFit, fitReason: b.fitReasonEn?.slice(0, 180), installed: b.installStatus === 'installed' })),
   }));
   const context = JSON.stringify({ references, actionKB: index, pinned: pinned && {
     poseId: pinned.poseId, imageId: angle, images: pinned.images,

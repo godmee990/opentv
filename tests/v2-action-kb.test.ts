@@ -88,9 +88,9 @@ test('sync, audited pilot, retry, bindings, context and lab handoff', async t =>
   const poseId = 'pair60_P001';
   await job('enrich', { poseId });
   assert.equal(calls.length, 7);
-  const a = lab.upsert({ fileName: 'knee_lift.safetensors' });
+  const a = lab.upsert({ fileName: 'knee_lift.safetensors', rating: 'excellent' });
   lab.upsert({ fileName: 'unrelated', usageGuide: 'medium shot' });
-  const b = lab.upsert({ fileName: 'test', usageGuide: 'supported lift' });
+  const b = lab.upsert({ fileName: 'test', rating: 'excellent', usageGuide: 'supported lift' });
   assert.equal((await request('match-loras', 'POST')).bindings, 8);
   const path = 'poses/' + poseId;
   const first: ActionPose = (await request('poses'))[0];

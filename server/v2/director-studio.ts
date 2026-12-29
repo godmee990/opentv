@@ -45,10 +45,7 @@ export function directorRoutes(dir: string, send: typeof fetch, engine: Engine) 
   const { assets, loras, runs, selected } = labStore(dir);
   const busy = new Set<string>();
   function poses() {
-    const list = actions.list();
-    for (const p of list) p.bindings.sort((a, b) =>
-      Number(b.installStatus === 'installed') - Number(a.installStatus === 'installed'));
-    return list;
+    return actions.list(true);
   }
   function references(s: DirectorShot) {
     if (!s.poseImageId) return selected(s.selectedAssetIds);

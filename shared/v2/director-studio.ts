@@ -1,3 +1,4 @@
+import { tierRank } from './lora-quality.ts';
 import type { QualityPreset } from './quality.ts';
 import type { ActionPose } from './actions.ts';
 import type { Lora, LoraRun, Transfer } from './lab.ts';
@@ -35,7 +36,11 @@ export function groupDirectorLoras(loras: Lora[], pose?: Pick<ActionPose, 'bindi
   const linked: Lora[] = [];
   const others: Lora[] = [];
   const installed = (a: Lora) => Number((transfers[a.id]?.status ?? a.installStatus) === 'installed');
-  for (const item of loras) (bound.has(item.id) ? linked : others).push(item);
-  for (const group of [linked, others]) group.sort((a, b) => installed(b) - installed(a));
+  for (const item of loras) {
+    if (item.rating === 'rejected' || item.quality?.qualityScore === 0 || item.quality?.pipelineFit === 'incompatible') continue;
+    (bound.has(item.id) ? linked : others).push(item);
+  }
+  for (const group of [linked, others]) group.sort((a, b) => installed(b) - installed(a)
+    || tierRank(a.quality) - tierRank(b.quality) || (b.quality?.qualityScore ?? 0) - (a.quality?.qualityScore ?? 0));
   return { linked, others };
 }

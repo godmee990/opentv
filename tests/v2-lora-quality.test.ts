@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test, { type TestContext } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { labStore } from '../server/v2/lab-store.ts';
+import { actionStore } from '../server/v2/action-store.ts';
+import { v2Routes } from '../server/v2/routes.ts';
+import { settingsStore } from '../server/v2/settings.ts';
+import { promptStore } from '../server/v2/prompt-registry.ts';
+import { auditStore } from '../server/v2/llm-audit-store.ts';
+import { graded } from '../server/v2/quality-store.ts';
+import { grade, pipelineFit } from '../shared/v2/lora-quality.ts';
+
+function fixture(t: TestContext, send: typeof fetch) {
+  const dir = mkdtempSync(join(tmpdir(), 'quality-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const api = v2Routes(dir, send);
+  async function request(path: string, method = 'GET', input?: unknown) {
+    const response = await api.request(path, { method, body: JSON.stringify(input) });
+    assert.ok(response.ok, path + response.status);
+    return response.json();
+  }
+  async function wait(path: string) {
+    for (let n = 0; n < 100; n++) {
+      const status = await request(path);
+      if (status.status !== 'running') return status;
+      await delay(10);
+    }
+    throw new Error('Job timeout');
+  }
+  return { dir, request, wait, lab: labStore(dir) };
+}
+
+test('fit, completeness, community and manual grade precedence', t => {
+  const { lab, dir } = fixture(t, async () => assert.fail());
+  const item = lab.upsert({ fileName: 'Ref2VA_FL2V', triggerWords: 'pose', examples: [
+    { id: '1', mediaKind: 'video', url: 'https://example.org', prompt: 'example' },
+  ] });
+  assert.equal(pipelineFit(item), 'ref2va');
+  assert.equal(pipelineFit(item, { compatible: false }), 'incompatible');
+  assert.equal(pipelineFit({ ...item, fileName: 'first-last-frame', displayName: 'I2V' }), 'fl2v_i2v');
+  const q = graded(dir, [item])[0].quality;
+  assert.equal(q.qualityScore, 75);
+  assert.equal(q.breakdown.communityScore, 10);
+  const stats = { ...q, author: 'Sample', statsStatus: 'ok' as const, downloadCount: 99999, thumbsUpCount: 9999 };
+  const prefs = { trustedAuthors: ['sample'], blockedAuthors: [] };
+  assert.equal(grade(item, stats, 'ref2va', prefs).qualityScore, 100);
+  item.rating = 'excellent';
+  assert.equal(grade(item, q, 'fl2v_i2v', prefs).qualityScore, 95);
+  assert.equal(grade(item, stats, 'ref2va', { ...prefs, blockedAuthors: ['Sample'] }).qualityScore, 0);
+  item.rating = 'rejected';
+  assert.equal(grade(item, stats, 'ref2va', prefs).qualityTier, 'C');
+});
+
+for (const code of [403, 429]) test('exact version stats persist across a ' + code + ' stop', async t => {
+  let calls = 0;
+  const { request, wait, lab } = fixture(t, async url => {
+    if (calls++) return new Response('', { status: code });
+    const ids = new URL(String(url)).searchParams.getAll('ids');
+    assert.equal(ids.length, 20);
+    return Response.json({ items: ids.map(id => ({ id, creator: { username: 'Maker' }, stats: { downloadCount: 100 },
+      modelVersions: [{ id: 42, stats: { downloadCount: 23 } }] })) });
+  });
+  for (let i = 1; i <= 41; i++) lab.upsert({ fileName: 'r2v-' + i, civitaiVersionId: '42', civitaiModelId: String(i) });
+  await request('/loras/refresh-quality', 'POST', { fetchCivitai: true });
+  const status = await wait('/loras/quality-status');
+  assert.equal(status.status, 'stopped');
+  assert.equal(status.succeeded, 20);
+  await request('/loras/author-prefs', 'PUT', { trustedAuthors: [], blockedAuthors: ['maker'] });
+  const [first] = await request('/loras');
+  assert.equal(first.quality.downloadCount, 23);
+  assert.equal(first.quality.qualityScore, 0);
+  assert.equal(calls, 2);
+});
+
+test('pilot, audited selection, manual and dismissed entries, gaps', async t => {
+  let denied = true;
+  let calls = 0;
+  const { request, wait, lab, dir } = fixture(t, async (_, init) => {
+    calls++;
+    const [system, user] = JSON.parse(String(init?.body)).messages;
+    assert.equal(system.content, 'Curate');
+    const { candidates } = JSON.parse(user.content);
+    assert.equal(candidates.length, 7);
+    if (denied) return new Response('{}', { status: 403 });
+    const selected = candidates.map(({ id }: { id: string }, i: number) => ({
+      loraId: id, score: 95 - i, reasonZh: 'A', reasonEn: 'Fidelity', angleNoteZh: 'B', angleNoteEn: 'Profile',
+    }));
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ selected }) } }] });
+  });
+  settingsStore(dir).update({ openrouter: { apiKey: 'synthetic' } });
+  promptStore(dir).update('v2.action_kb.lora_rerank', 'Curate');
+  const store = actionStore(dir);
+  store.run(db => db.exec(`INSERT INTO v2_action_poses(pose_id,system_zh,pose_code,category_zh,category_en,name_zh,name_en)
+    VALUES ('p','a','b','c','d','Turn','Turn'), ('q','a','b','c','d','Jump','Jump')`));
+  const items = Array.from({ length: 9 }, (_, i) => lab.upsert({ fileName: 'turn_r2v_' + i }));
+  lab.upsert({ fileName: 'turn', rating: 'rejected' });
+  lab.upsert({ fileName: 'turn_FL2V' });
+  await request('/actions/match-loras', 'POST');
+  await request('/actions/poses/p/bindings', 'POST', { loraId: items[0].id });
+  await request('/actions/poses/p/bindings/' + items[1].id, 'DELETE');
+  await request('/actions/rerank-loras', 'POST');
+  const stopped = await wait('/actions/rerank-status');
+  assert.equal(stopped.status, 'stopped');
+  assert.equal(calls, 1);
+  assert.equal(auditStore(dir).get(stopped.traceId)?.httpStatus, 403);
+  denied = false;
+  await request('/actions/rerank-loras', 'POST');
+  assert.equal((await wait('/actions/rerank-status')).succeeded, 2);
+  const [pose] = store.list();
+  assert.equal(pose.bindings.length, 6);
+  assert.equal(pose.bindings[0].matchSource, 'manual');
+  assert.equal(pose.bindings[1].fitReasonEn, 'Fidelity');
+  assert.equal(auditStore(dir).get(pose.bindings[1].rerankTraceId!)?.entryPoint, 'action_kb.lora_rerank');
+  assert.equal(store.run(db => db.prepare('SELECT dismissed FROM v2_action_lora_bindings WHERE lora_id=?').get(items[1].id)?.dismissed), 1);
+  assert.deepEqual((await request('/actions/gaps'))[0].suggestedSearchTerms, ['Jump']);
+});
