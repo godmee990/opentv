@@ -50,3 +50,30 @@ test('v2 calls persist redacted details, HTTP failures, refusals and timeouts', 
   assert.equal(audit.list({ q: 'denied' }).items.length, 2);
   assert.equal(audit.list({ offset: '1', limit: '1' }).items[0].traceId, timeout.traceId);
 });
+
+test('interrupted HTTP 200 completions retry within budget and audit only the final outcome', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'v2-interrupt-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const audit = auditStore(dir);
+  const config = { ...settingsStore(dir).read().openrouter, apiKey: 'private-key', maxRetries: 1 };
+  const call: LlmCall = { entryPoint: 'director.plan', model: 'fixture', promptSlotId: 'slot', params: {}, messages: [] };
+  let attempts = 0;
+  const interrupted = () => {
+    attempts++;
+    return Response.json({ choices: [{ finish_reason: 'error', message: { content: '{"partial":"private-key' } }],
+      usage: { completion_tokens: 0 } });
+  };
+  const failed = await callOpenRouter(config, audit, call, async () => interrupted());
+  assert.equal(attempts, 2);
+  assert.equal(failed.status, 'error');
+  assert.equal(failed.upstreamError?.code, 'stream_error');
+  assert.match(failed.upstreamError?.rawBodyExcerpt ?? '', /partial/);
+  assert.equal(failed.rawResponse?.finishReason, 'error');
+  assert.equal(failed.rawResponse?.text, '{"partial":"[redacted]');
+  assert.doesNotMatch(JSON.stringify(audit.get(failed.traceId)), /private-key/);
+  const ok = await callOpenRouter(config, audit, call, async () => attempts === 2 ? interrupted()
+    : Response.json({ choices: [{ finish_reason: 'stop', message: { content: 'complete' } }] }));
+  assert.equal(ok.status, 'ok');
+  assert.equal(ok.rawResponse?.text, 'complete');
+  assert.equal(ok.upstreamError, null);
+});

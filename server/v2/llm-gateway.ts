@@ -28,6 +28,7 @@ export async function callOpenRouter(config: Router, audit: ReturnType<typeof au
   const { temperature, maxTokens, topP, responseFormat, extra } = call.params;
   for (let attempt = 0; attempt <= config.maxRetries; attempt++) {
     record.httpStatus = null;
+    record.rawResponse = null;
     record.upstreamError = null;
     if (!config.apiKey) {
       record.upstreamError = { message: 'OpenRouter API key is missing' };
@@ -60,6 +61,16 @@ export async function callOpenRouter(config: Router, audit: ReturnType<typeof au
       const error = data?.error ?? choice?.error;
       const text = choice?.message?.content ?? choice?.message?.refusal;
       const refused = !!choice?.message?.refusal || ['content_filter', 'refusal'].includes(choice?.finish_reason);
+      if (choice?.finish_reason === 'error') {
+        record.rawResponse = {
+          text: typeof text === 'string' ? text : '', finishReason: 'error', usage: data.usage, modelReturned: data.model,
+        };
+        record.upstreamError = {
+          code: 'stream_error', message: 'Upstream stream interrupted (finishReason: error)',
+          rawBodyExcerpt: redact(body, config.apiKey).slice(0, 4096),
+        };
+        continue;
+      }
       if (!response.ok || error || (!refused && (typeof text !== 'string' || !text.trim()))) {
         record.upstreamError = {
           code: String(error?.code ?? response.status),
