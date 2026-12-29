@@ -1,3 +1,4 @@
+import { graded, qualityRoutes } from './quality-store.ts';
 import { outputSize, qualityKeys } from '../../shared/v2/quality.ts';
 import { directorRoutes } from './director-studio.ts';
 import { randomUUID } from 'node:crypto';
@@ -45,13 +46,14 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch, ho
     if (error instanceof z.ZodError || error instanceof SyntaxError) return c.json({ error: 'Invalid lab input' }, 400);
     return c.json({ error: 'Cannot access LoRA Lab storage or bridge' }, 500);
   });
+  api.route('/loras', qualityRoutes(dir, configDir, send));
   api.route('/', installRoutes(dir, configDir, send, home));
   api.post('/loras/sync', async c => {
     const names = await discover(settings.read().localH3, send);
     return c.json(syncCatalog(dir, configDir, settings.read().localH3, names));
   });
-  api.post('/loras', async c => c.json(upsert(loraInput.parse(await c.req.json()))));
-  api.put('/loras/:id', async c => c.json(upsert(loraInput.parse(await c.req.json()), c.req.param('id'))));
+  api.post('/loras', async c => c.json(graded(dir, [upsert(loraInput.parse(await c.req.json()))])[0]));
+  api.put('/loras/:id', async c => c.json(graded(dir, [upsert(loraInput.parse(await c.req.json()), c.req.param('id'))])[0]));
   api.delete('/loras/:id', c => {
     loras.remove(c.req.param('id'));
     return c.json({ ok: true });

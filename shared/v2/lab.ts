@@ -1,8 +1,9 @@
+import type { LoraQualityMetrics } from './lora-quality.ts';
 import type { QualityPreset } from './quality.ts';
 import type { LlmCallRecord, PublicSettings } from './types.ts';
 
 export const roles = ['male', 'female', 'other'] as const;
-export const ratings = ['normal', 'good', 'excellent'] as const;
+export const ratings = ['normal', 'good', 'excellent', 'rejected'] as const;
 export type Review = { rating: typeof ratings[number] | null; notes: string };
 export type Parameters = {
   strength?: number; width?: number; height?: number; durationSec?: number; steps?: number; cfg?: number; samplePrompt?: string;
@@ -19,6 +20,7 @@ export type Lora = Review & {
   installedVolumeId?: string; installedFileName?: string; legacyId?: string; originalFileName?: string; legacyFileNames?: string[]; installStatus?: Transfer['status'];
   downloadUrl?: string; fileSizeBytes?: number; sha256?: string; usageGuide?: string; recommendedParams?: Parameters;
   examples?: Example[]; sourceUrl?: string; civitaiModelId?: string; civitaiVersionId?: string;
+  quality?: LoraQualityMetrics;
   editedFields?: string[];
   id: string; fileName: string; displayName: string; triggerWords: string; defaultStrength: number;
   category: string; tags: string[]; sourceStatus: 'manual' | 'synced'; createdAt: string; updatedAt: string;

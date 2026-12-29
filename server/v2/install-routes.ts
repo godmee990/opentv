@@ -1,3 +1,4 @@
+import { graded } from './quality-store.ts';
 import { join, relative, isAbsolute } from 'node:path';
 import { realpath } from 'node:fs/promises';
 import { serveStatic } from '@hono/node-server/serve-static';
@@ -44,7 +45,7 @@ export function installRoutes(dir: string, configDir: string, send: typeof fetch
   const progress = new Map<string, Transfer>();
   api.get('/loras', c => {
     const { q, tag, rating } = c.req.query();
-    const items = loras.list();
+    const items = graded(dir, loras.list());
     for (const item of items) {
       if (progress.get(item.id)?.status === 'downloading') item.installStatus = 'downloading';
     }

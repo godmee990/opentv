@@ -18,7 +18,7 @@ export function legacyBinding(dir: string) {
   return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, '')) : {};
 }
 
-function legacy(configDir: string) {
+export function legacy(configDir: string) {
   const root = legacyBinding(configDir).projectsRoot ?? configDir;
   const path = join(root, '.lora.sqlite');
   if (!existsSync(path)) return [];
