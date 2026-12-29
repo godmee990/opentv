@@ -17,6 +17,9 @@ export const v2 = {
   save: (settings: PublicSettings, apiKey: string) => request<PublicSettings>('/v2/settings', {
     method: 'PUT', body: JSON.stringify({ ...settings, openrouter: { ...settings.openrouter, apiKey } }),
   }),
+  saveCivitai: (apiKey: string, clearApiKey: boolean) => request<PublicSettings>('/v2/settings', {
+    method: 'PUT', body: JSON.stringify({ civitai: { apiKey, clearApiKey } }),
+  }),
   models: () => request<{ models: string[] }>('/v2/openrouter/models'),
   test: () => request<Pick<LlmCallRecord, 'traceId' | 'status' | 'httpStatus'>>('/v2/openrouter/test', { method: 'POST', body: '{}' }),
   health: () => request<H3Health>('/v2/h3/health', { method: 'POST', body: '{}' }),

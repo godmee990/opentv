@@ -74,6 +74,7 @@ export const zh = {
     key: 'API 密钥',
     baseUrl: '接口地址',
     defaultModel: '默认多模态模型',
+    configured: '???', missingKey: '???', clearKey: '????', saveKey: '????',
     sensitiveModel: '敏感内容扩写模型（可选）',
     timeoutMs: '超时（毫秒）',
     maxRetries: '重试次数',

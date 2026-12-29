@@ -5,6 +5,7 @@ export interface SshBinding {
 }
 
 export interface V2Settings {
+  civitai: { apiKey: string };
   openrouter: {
     apiKey: string;
     baseUrl: string;
@@ -32,6 +33,7 @@ export interface V2Settings {
 }
 
 export type PublicSettings = {
+  civitai: { hasApiKey: boolean; last4: string };
   openrouter: Omit<V2Settings['openrouter'], 'apiKey'> & { hasApiKey: boolean; last4: string };
   localH3: V2Settings['localH3'];
 };

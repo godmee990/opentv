@@ -122,3 +122,32 @@ test('pilot, audited selection, manual and dismissed entries, gaps', async t => 
   assert.equal(store.run(db => db.prepare('SELECT dismissed FROM v2_action_lora_bindings WHERE lora_id=?').get(items[1].id)?.dismissed), 1);
   assert.deepEqual((await request('/actions/gaps'))[0].suggestedSearchTerms, ['Jump']);
 });
+
+test('Civitai key stays masked across patches and authenticates exact and fallback version stats', async t => {
+  const calls: string[] = [];
+  const { request, wait, lab } = fixture(t, async (url, init) => {
+    assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer synthetic-1234');
+    calls.push(String(url));
+    if (String(url).endsWith('models/2')) return new Response('', { status: 404 });
+    if (String(url).endsWith('model-versions/33')) return Response.json({ id: 33, stats: { downloadCount: 8 } });
+    return Response.json({ id: 1, nsfw: true, creator: { username: 'Maker' }, stats: { downloadCount: 100 },
+      modelVersions: [{ id: 11, stats: { downloadCount: 5, thumbsUpCount: 3 } }] });
+  });
+  for (const patch of [{ civitai: { apiKey: 'synthetic-1234' } }, { civitai: { apiKey: ' ' } }, { openrouter: { maxRetries: 0 } }, undefined]) {
+    const settings = await request('/settings', patch ? 'PUT' : 'GET', patch);
+    assert.deepEqual(settings.civitai, { hasApiKey: true, last4: '1234' });
+    assert.doesNotMatch(JSON.stringify(settings), /synthetic/);
+  }
+  for (const version of ['11', '22', '33']) lab.upsert({ fileName: version, civitaiVersionId: version, civitaiModelId: version === '33' ? '2' : '1' });
+  await request('/loras/refresh-quality', 'POST', { fetchCivitai: true });
+  assert.equal((await wait('/loras/quality-status')).succeeded, 3);
+  assert.equal(calls.length, 3);
+  const items = await request('/loras');
+  const quality = (id: string) => items.find((item: { fileName: string }) => item.fileName === id).quality;
+  assert.equal(quality('11').author, 'Maker');
+  assert.equal(quality('11').downloadCount, 5);
+  assert.equal(quality('11').thumbsUpCount, 3);
+  assert.equal(quality('22').downloadCount, 100);
+  assert.equal(quality('33').downloadCount, 8);
+  assert.deepEqual((await request('/settings', 'PUT', { civitai: { clearApiKey: true } })).civitai, { hasApiKey: false, last4: '' });
+});

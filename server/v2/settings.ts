@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { PublicSettings, V2Settings } from '../../shared/v2/types.ts';
 
 const defaults: V2Settings = {
+  civitai: { apiKey: '' },
   openrouter: {
     apiKey: '', baseUrl: 'https://openrouter.ai/api/v1', defaultModel: 'google/gemini-3.5-flash',
     sensitiveModel: '', timeoutMs: 60_000, maxRetries: 1,
@@ -23,6 +24,7 @@ const endpoint = z.url({ protocol: /^https?$/ }).refine(value => {
 }).transform(value => value.replace(/\/+$/, ''));
 const positive = z.int().positive();
 const schema = z.object({
+  civitai: z.object({ apiKey: z.string().trim() }).default(defaults.civitai),
   openrouter: z.object({
     apiKey: z.string().trim(), baseUrl: endpoint.refine(value => {
       const url = new URL(value);
@@ -44,15 +46,20 @@ const schema = z.object({
 });
 
 const patchSchema = z.object({
+  civitai: z.object({ apiKey: z.string().trim().optional(), clearApiKey: z.boolean().optional() }).optional(),
   openrouter: schema.shape.openrouter.partial().optional(),
   localH3: schema.shape.localH3.partial().extend({
     defaults: schema.shape.localH3.shape.defaults.partial().optional(),
   }).optional(),
 });
 
-export function publicSettings({ openrouter, localH3 }: V2Settings): PublicSettings {
+function mask(apiKey: string) {
+  return { hasApiKey: !!apiKey, last4: apiKey.length > 4 ? apiKey.slice(-4) : '' };
+}
+
+export function publicSettings({ civitai, openrouter, localH3 }: V2Settings): PublicSettings {
   const { apiKey, ...rest } = openrouter;
-  return { localH3, openrouter: { ...rest, hasApiKey: !!apiKey, last4: apiKey.length > 4 ? apiKey.slice(-4) : '' } };
+  return { localH3, civitai: mask(civitai.apiKey), openrouter: { ...rest, ...mask(apiKey) } };
 }
 
 function saveJson(file: string, value: unknown) {
@@ -91,7 +98,9 @@ export function settingsStore(dir: string) {
     else if (urlPod && target?.podId && target.podId !== old.localH3.podId) {
       localH3.comfyUrl = 'https://' + target.podId + '-8188.proxy.runpod.net';
     } else if (urlPod) localH3.podId = urlPod;
-    const next = parse({ openrouter, localH3 });
+    const key = patch.civitai?.apiKey;
+    const apiKey = patch.civitai?.clearApiKey ? '' : key && !/^[*?]{3,}/.test(key) ? key : old.civitai.apiKey;
+    const next = parse({ openrouter, localH3, civitai: { apiKey } });
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     if (target && (target.podId || target.comfyUrl || target.networkVolumeId)) {
       const binding = join(dir, 'lora-runpod.json');

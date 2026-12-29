@@ -15,6 +15,7 @@ export function StudioSettings() {
   const t = useI18n().v2;
   const [settings, setSettings] = useState<PublicSettings>();
   const [savedSettings, setSavedSettings] = useState<PublicSettings>();
+  const [civitaiKey, setCivitaiKey] = useState('');
   const [key, setKey] = useState('');
   const [models, setModels] = useState<string[]>([]);
   const [health, setHealth] = useState<H3Health>();
@@ -50,6 +51,21 @@ export function StudioSettings() {
       if (action === 'test') setTestResult(await v2.test());
       if (action === 'health') setHealth(await v2.health());
       if (action === 'models') setModels((await v2.models()).models);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : t.fail);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function saveCivitai(clear: boolean) {
+    if (!settings) return;
+    setBusy(true);
+    try {
+      const saved = await v2.saveCivitai(clear ? '' : civitaiKey, clear);
+      setSettings({ ...settings, civitai: saved.civitai });
+      setSavedSettings(saved);
+      setCivitaiKey('');
+      setMessage(t.saved);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : t.fail);
     } finally {
@@ -109,6 +125,14 @@ export function StudioSettings() {
               {t.logs} · {testResult.traceId}
             </Button>
           </div>}
+          <h2 className="otv-sc-page-title">Civitai API Key</h2>
+          <div className="v2-actions">
+            <label>{settings.civitai?.hasApiKey ? t.configured + ' ? ****' + settings.civitai.last4 : t.missingKey}
+              <input type="password" autoComplete="new-password" aria-label="Civitai API Key"
+                value={civitaiKey} onChange={e => setCivitaiKey(e.target.value)} /></label>
+            <Button disabled={!civitaiKey.trim()} onClick={() => saveCivitai(false)}>{t.saveKey}</Button>
+            <Button variant="secondary" disabled={!settings.civitai?.hasApiKey} onClick={() => saveCivitai(true)}>{t.clearKey}</Button>
+          </div>
           {(busy || message) && <div role="status">{busy ? t.loading : message}</div>}
           <div className="v2-actions">
             <h2 className="otv-sc-page-title">MiniMax H3</h2>

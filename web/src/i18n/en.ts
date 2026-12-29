@@ -74,6 +74,7 @@ export const en = {
     key: 'API key',
     baseUrl: 'Base URL',
     defaultModel: 'Default multimodal model',
+    configured: 'Configured', missingKey: 'Not configured', clearKey: 'Clear key', saveKey: 'Save key',
     sensitiveModel: 'Sensitive content expansion model (optional)',
     timeoutMs: 'Timeout (ms)',
     maxRetries: 'Retries',

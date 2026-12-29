@@ -4,6 +4,7 @@ import type { Lora } from '../../shared/v2/lab.ts';
 import { grade, pipelineFit, type AuthorPrefs, type LegacySource, type Stats, type JobStatus } from '../../shared/v2/lora-quality.ts';
 import { auditStore } from './llm-audit-store.ts';
 import { labStore } from './lab-store.ts';
+import { settingsStore } from './settings.ts';
 import { fetchStats } from './civitai-stats.ts';
 import { legacy } from './catalog.ts';
 
@@ -68,7 +69,7 @@ export function qualityRoutes(dir: string, configDir: string, send: typeof fetch
       'INSERT OR REPLACE INTO v2_lora_quality VALUES(?,?)').run(id, JSON.stringify(stats)));
     job = { status: 'running', total: rows.size, processed: 0, succeeded: 0, failed: 0 };
     if (fetchCivitai) {
-      void fetchStats(rows, send, job, save).catch(error => {
+      void fetchStats(rows, send, job, save, settingsStore(dir).read().civitai.apiKey).catch(error => {
         job.status = 'stopped';
         job.error = String(error);
       });
