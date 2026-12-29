@@ -10,7 +10,7 @@ function decode<T>(row?: Record<string, SQLOutputValue>): T {
   if (!row) throw new LabError('Director record not found', 404);
   return Object.fromEntries(Object.entries(row).map(([key, value]) => [
     key.replace(/_json$/, '').replace(/_(.)/g, (_, letter) => letter.toUpperCase()),
-    key.endsWith('_json') ? JSON.parse(String(value)) : key === 'include_trigger_words' || key === 'ref2va_zh_dirty' ? !!value : value,
+    key.endsWith('_json') ? JSON.parse(String(value)) : key === 'use_lora_card' || key === 'include_trigger_words' || key === 'ref2va_zh_dirty' ? !!value : value,
   ])) as T;
 }
 
@@ -36,7 +36,7 @@ export function directorStore(dir: string) {
   run(db => transaction(db, () => {
     const columns = new Set(db.prepare('PRAGMA table_info(v2_director_shots)').all().map(row => row.name));
     for (const [name, type] of Object.entries({
-      quality_preset: "TEXT DEFAULT 'fast'", custom_trigger_words: 'TEXT', ref2va_prompt_zh: "TEXT DEFAULT ''",
+      use_lora_card: 'INTEGER DEFAULT 1', quality_preset: "TEXT DEFAULT 'fast'", custom_trigger_words: 'TEXT', ref2va_prompt_zh: "TEXT DEFAULT ''",
       ref2va_zh_dirty: 'INTEGER DEFAULT 0', translate_trace_id: 'TEXT',
     })) {
       if (!columns.has(name)) db.exec('ALTER TABLE v2_director_shots ADD COLUMN ' + name + ' ' + type);
@@ -100,11 +100,11 @@ export function directorStore(dir: string) {
     const now = new Date().toISOString();
     run(db => transaction(db, () => {
       db.prepare(`UPDATE v2_director_shots SET pose_id=?,pose_image_id=?,selected_asset_ids_json=?,lora_id=?,
-        lora_strength=?,include_trigger_words=?,shot_script=?,job_type=?,ref2va_prompt=?,expand_trace_id=?,
+        lora_strength=?,include_trigger_words=?,use_lora_card=?,shot_script=?,job_type=?,ref2va_prompt=?,expand_trace_id=?,
         custom_trigger_words=?,ref2va_prompt_zh=?,ref2va_zh_dirty=?,translate_trace_id=?,
         seed=?,quality_preset=?,width=?,height=?,duration_sec=?,run_id=?,status=?,updated_at=? WHERE shot_id=?`)
         .run(s.poseId, s.poseImageId, JSON.stringify(s.selectedAssetIds), s.loraId, s.loraStrength,
-          Number(s.includeTriggerWords), s.shotScript, s.jobType, s.ref2vaPrompt, s.expandTraceId,
+          Number(s.includeTriggerWords), Number(s.useLoraCard), s.shotScript, s.jobType, s.ref2vaPrompt, s.expandTraceId,
           s.customTriggerWords, s.ref2vaPromptZh, Number(s.ref2vaZhDirty), s.translateTraceId, s.seed,
           s.qualityPreset, s.width, s.height, s.durationSec, s.runId, s.status, now, s.shotId);
       db.prepare('UPDATE v2_director_sessions SET updated_at=?, title=coalesce(?,title) WHERE session_id=?')

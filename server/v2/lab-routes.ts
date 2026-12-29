@@ -1,3 +1,4 @@
+import { cardRoutes } from './lora-cards.ts';
 import { graded, qualityRoutes } from './quality-store.ts';
 import { outputSize, qualityKeys } from '../../shared/v2/quality.ts';
 import { directorRoutes } from './director-studio.ts';
@@ -46,6 +47,7 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch, ho
     if (error instanceof z.ZodError || error instanceof SyntaxError) return c.json({ error: 'Invalid lab input' }, 400);
     return c.json({ error: 'Cannot access LoRA Lab storage or bridge' }, 500);
   });
+  api.route('/loras', cardRoutes(dir, send));
   api.route('/loras', qualityRoutes(dir, configDir, send));
   api.route('/', installRoutes(dir, configDir, send, home));
   api.post('/loras/sync', async c => {

@@ -1,3 +1,4 @@
+import { attachCards } from './card-store.ts';
 import { graded } from './quality-store.ts';
 import { join, relative, isAbsolute } from 'node:path';
 import { realpath } from 'node:fs/promises';
@@ -46,6 +47,7 @@ export function installRoutes(dir: string, configDir: string, send: typeof fetch
   api.get('/loras', c => {
     const { q, tag, rating } = c.req.query();
     const items = graded(dir, loras.list());
+    attachCards(dir, items);
     for (const item of items) {
       if (progress.get(item.id)?.status === 'downloading') item.installStatus = 'downloading';
     }

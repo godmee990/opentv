@@ -8,6 +8,7 @@ import type { DirectorShot } from '../../shared/v2/director-studio.ts';
 import { buildRef2vaManifest, orderAssets, type Expansion, type Lora, type LoraRun, type ReferenceAsset,
   type Render, type Shot } from '../../shared/v2/lab.ts';
 import { actionStore } from './action-store.ts';
+import { cardContext, readCard } from './card-store.ts';
 import { directorChat } from './director-chat.ts';
 import { predominantlyChinese, translateScript } from './director-translate.ts';
 import { directorStore } from './director-store.ts';
@@ -21,7 +22,7 @@ const sessionInput = z.object({
 }).partial();
 const shotInput = z.object({
   poseId: id.nullable(), poseImageId: id.nullable(), selectedAssetIds: z.array(id).max(12),
-  loraId: id.nullable(), loraStrength: strength, includeTriggerWords: z.boolean(), shotScript: z.string(),
+  loraId: id.nullable(), loraStrength: strength, includeTriggerWords: z.boolean(), useLoraCard: z.boolean(), shotScript: z.string(),
   customTriggerWords: z.string().nullable(), ref2vaPromptZh: z.string(),
   jobType: z.enum(['standard', 'replacement']), ref2vaPrompt: z.string(),
   seed: z.int().nonnegative().nullable(), qualityPreset: z.enum(qualityKeys), durationSec: z.int().min(1).max(15),
@@ -73,6 +74,7 @@ export function directorRoutes(dir: string, send: typeof fetch, engine: Engine) 
     const shots = store.shots(id);
     const { shot, run } = current(shots[0]);
     shots[0] = shot;
+    for (const row of shots) if (row.loraId) row.performanceCard = readCard(dir, row.loraId);
     const pose = shot.poseId ? poses().find(p => p.poseId === shot.poseId) ?? null : null;
     return { session, messages: store.messages(id), shots, pose, run };
   }
@@ -116,7 +118,8 @@ export function directorRoutes(dir: string, send: typeof fetch, engine: Engine) 
         throw new LabError('Invalid pose or angle');
       const refs = buildRef2vaManifest(selected(s.selectedAssetIds)).map(a => a.refTag + ' ' + a.slotRole);
       if (input.pinnedImageId || s.poseImageId) refs.push('<Picture ' + (refs.filter(r => r.startsWith('<Picture')).length + 1) + '> pose');
-      const reply = await directorChat(dir, send, session, messages, input.message, list, pin, input.pinnedImageId, refs);
+      const reply = await directorChat(dir, send, session, messages, input.message, list, pin, input.pinnedImageId, refs,
+        s.useLoraCard ? cardContext(s.performanceCard) : '');
       store.append(reply.userMessage, reply.assistantMessage, pin?.nameZh);
       return c.json(reply);
     });
@@ -183,6 +186,7 @@ export function directorRoutes(dir: string, send: typeof fetch, engine: Engine) 
       if (operation === 'expand') {
         if (!s.shotScript.trim()) throw new LabError('Write a shot script first');
         const local = lora && { ...lora, triggerWords: (s.customTriggerWords ?? lora.triggerWords).trim() };
+        if (s.useLoraCard && lora) input.userDraft += cardContext(readCard(dir, lora.id));
         const result = await engine.expand({ ...input, includeTriggerWords: s.includeTriggerWords }, files, local);
         s.expandTraceId = result.traceId;
         if (result.status !== 'ok') return c.json({ ...result, shot: store.save(s) });

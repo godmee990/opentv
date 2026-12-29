@@ -44,7 +44,7 @@ function parseReply(text: string, poses: ActionPose[], pinned?: ActionPose, angl
 }
 
 export async function directorChat(dir: string, send: typeof fetch, session: DirectorSession, history: DirectorMessage[],
-  message: string, poses: ActionPose[], pinned: ActionPose | undefined, angle: string | undefined, references: string[]) {
+  message: string, poses: ActionPose[], pinned: ActionPose | undefined, angle: string | undefined, references: string[], card: string) {
   const config = settingsStore(dir).read().openrouter;
   const index = poses.map(p => ({
     poseId: p.poseId, categoryZh: p.categoryZh, categoryEn: p.englishCategory, nameZh: p.nameZh, nameEn: p.englishTitle,
@@ -65,7 +65,7 @@ export async function directorChat(dir: string, send: typeof fetch, session: Dir
     entryPoint: 'director.rated_chat', promptSlotId: directorSlot, params: session.params,
     model: session.model || config.sensitiveModel || config.defaultModel,
     messages: [{ role: 'system', text: resolvePromptSlot(directorSlot, {}, dir).effectivePrompt },
-      ...history.map(m => ({ role: m.role, text: m.content })), { role: 'user', text: context + '\n' + message }],
+      ...history.map(m => ({ role: m.role, text: m.content })), { role: 'user', text: context + card + '\n' + message }],
   }, send);
   const { traceId, status, upstreamError } = record;
   const text = record.rawResponse?.text || upstreamError?.message || status;

@@ -13,6 +13,15 @@ export function auditStore(dir: string) {
         CREATE TABLE IF NOT EXISTS v2_loras (id TEXT PRIMARY KEY, record TEXT NOT NULL,
           fileName TEXT GENERATED ALWAYS AS (json_extract(record,'$.fileName')) UNIQUE);
         CREATE TABLE IF NOT EXISTS v2_lora_quality (lora_id TEXT PRIMARY KEY REFERENCES v2_loras(id) ON DELETE CASCADE, stats TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS v2_lora_cards (
+          lora_id TEXT PRIMARY KEY REFERENCES v2_loras(id) ON DELETE CASCADE,
+          summary_zh TEXT DEFAULT '', summary_en TEXT DEFAULT '', recommended_strength REAL,
+          camera_angles_zh_json TEXT DEFAULT '[]', camera_angles_en_json TEXT DEFAULT '[]',
+          action_vocab_zh_json TEXT DEFAULT '[]', action_vocab_en_json TEXT DEFAULT '[]',
+          pacing_beats_zh_json TEXT DEFAULT '[]', pacing_beats_en_json TEXT DEFAULT '[]',
+          sound_cues_en_json TEXT DEFAULT '[]', pitfalls_zh_json TEXT DEFAULT '[]', pitfalls_en_json TEXT DEFAULT '[]',
+          status TEXT NOT NULL CHECK(status IN ('pending','ready','failed')), trace_id TEXT, error TEXT,
+          manual_override INTEGER DEFAULT 0, updated_at TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS v2_author_prefs (id INTEGER PRIMARY KEY, prefs TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS v2_reference_assets (id TEXT PRIMARY KEY, record TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS v2_lora_runs (id TEXT PRIMARY KEY, record TEXT NOT NULL);

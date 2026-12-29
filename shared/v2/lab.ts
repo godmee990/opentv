@@ -16,7 +16,18 @@ export type Transfer = {
   status: 'installed' | 'not_installed' | 'downloading' | 'failed'; percent: number;
   verifying?: boolean; bytesDownloaded: number; totalBytes: number; fileName: string; error?: string;
 };
+export const cardLists = ['cameraAnglesZh', 'cameraAnglesEn', 'actionVocabZh', 'actionVocabEn',
+  'pacingBeatsZh', 'pacingBeatsEn', 'soundCuesEn', 'pitfallsZh', 'pitfallsEn'] as const;
+export type CardFields = Record<typeof cardLists[number], string[]> & {
+  summaryZh: string; summaryEn: string; recommendedStrength: number | null;
+};
+export type PerformanceCard = CardFields & {
+  status: 'pending' | 'ready' | 'failed'; traceId: string | null; error: string | null;
+  manualOverride: boolean; updatedAt: string;
+};
 export type Lora = Review & {
+  performanceCard?: PerformanceCard;
+  boundToPose?: boolean;
   installedVolumeId?: string; installedFileName?: string; legacyId?: string; originalFileName?: string; legacyFileNames?: string[]; installStatus?: Transfer['status'];
   downloadUrl?: string; fileSizeBytes?: number; sha256?: string; usageGuide?: string; recommendedParams?: Parameters;
   examples?: Example[]; sourceUrl?: string; civitaiModelId?: string; civitaiVersionId?: string;
@@ -25,6 +36,12 @@ export type Lora = Review & {
   id: string; fileName: string; displayName: string; triggerWords: string; defaultStrength: number;
   category: string; tags: string[]; sourceStatus: 'manual' | 'synced'; createdAt: string; updatedAt: string;
 };
+export function needsCard(item: Lora, scope = 'curated', force = false) {
+  if (!force && (item.performanceCard?.manualOverride || item.performanceCard?.status === 'ready')) return false;
+  return item.installStatus === 'installed' || (scope === 'curated' &&
+    (item.boundToPose || item.quality?.qualityTier === 'S' || item.quality?.qualityTier === 'A'));
+}
+
 export interface ReferenceAsset {
   id: string; slotRole: typeof roles[number]; mediaKind: 'image' | 'video'; label: string;
   fileName: string; mimeType: string; byteSize: number; storagePath: string;
