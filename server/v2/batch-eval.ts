@@ -136,12 +136,12 @@ export function batchRoutes(dir: string, send: typeof fetch, engine: QueueEngine
   async function queue(id: string) {
     while (true) {
       const b = store.get(id);
-      if (b.status !== 'running') return;
       const next = b.items.find(i => i.included && i.status === 'prepared');
       if (!next) {
         store.status(id, b.items.some(i => i.included && i.status === 'failed') ? 'failed' : 'completed');
         return;
       }
+      if (b.status !== 'running') return;
       await render(b, next);
     }
   }
