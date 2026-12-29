@@ -75,7 +75,16 @@ function metadata(entry: ReturnType<typeof legacy>[number], config: V2Settings['
 }
 
 export function syncCatalog(dir: string, configDir: string, config: V2Settings['localH3'], live: string[]) {
-  const entries = legacy(configDir);
+  const deleted = auditStore(dir).run(db => db.prepare('SELECT * FROM v2_deleted_loras').all());
+  const ids = new Set(deleted.map(row => row.legacy_id));
+  const blocked = new Set<string>(deleted.flatMap(row => [row.file_name, ...JSON.parse(String(row.names))]));
+  const entries = legacy(configDir).filter(entry => {
+    const names = [entry.source.path.split('/').at(-1)!, ...entry.names];
+    if (!ids.has(entry.id) && !names.some(name => blocked.has(name))) return true;
+    for (const name of names) blocked.add(name);
+    return false;
+  });
+  live = live.filter(name => !blocked.has(name));
   const items = labStore(dir).loras.list();
   const files = new Map(items.map(item => [item.fileName, item]));
   const previous = new Map(items.map(item => [item.legacyId, item]));

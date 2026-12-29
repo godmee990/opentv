@@ -1,3 +1,4 @@
+import { deleteRoutes } from './lora-delete.ts';
 import { cardCatalog } from './card-store.ts';
 import { join, relative, isAbsolute } from 'node:path';
 import { realpath } from 'node:fs/promises';
@@ -63,6 +64,8 @@ export function installRoutes(dir: string, configDir: string, send: typeof fetch
       sshKeyPath: config.sshKeyPath ?? (match && legacy.identity || ''),
       remoteLorasDir: config.remoteLorasDir ?? '/workspace/ComfyUI/models/loras' };
   }
+  const removal = deleteRoutes(dir, defaults, id => progress.get(id)?.status === 'downloading', execute);
+  api.route('/loras', removal.api);
   api.get('/loras/:id/examples/:example', async (c, next) => {
     const item = loras.get(c.req.param('id'));
     const path = item.examples?.find(entry => entry.id === c.req.param('example'))?.localPath;
@@ -88,6 +91,8 @@ export function installRoutes(dir: string, configDir: string, send: typeof fetch
     const input = z.looseObject({ url: z.string().optional() }).parse(await c.req.json());
     const imported = input.url ? await fromUrl(input.url, send) : {};
     const saved = upsert(loraInput.parse({ ...imported, ...input }));
+    auditStore(dir).run(db => db.prepare('DELETE FROM v2_deleted_loras WHERE file_name=? OR EXISTS (SELECT 1 FROM json_each(names) WHERE value=?)')
+      .run(saved.fileName, saved.fileName));
     return c.json(cardCatalog(dir, [saved])[0]);
   });
   api.post('/loras/:id/generate-profile', async c => {
@@ -105,6 +110,7 @@ export function installRoutes(dir: string, configDir: string, send: typeof fetch
   });
   api.post('/loras/:id/install', c => {
     const item = loras.get(c.req.param('id'));
+    if (removal.deleting.has(item.id)) throw new LabError('LoRA busy', 409);
     const current = progress.get(item.id);
     if (current?.status === 'downloading') return c.json(current);
     if (!item.downloadUrl) throw new LabError('Missing download URL');

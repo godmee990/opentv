@@ -40,7 +40,7 @@ export function transfer(item: Lora): Transfer {
     percent: status === 'installed' ? 100 : 0, bytesDownloaded: status === 'installed' ? totalBytes : 0 };
 }
 
-export async function runPod(input: SshBinding, file?: Lora, report?: (bytes: number) => void, execute = ssh) {
+export async function runPod(input: SshBinding, file?: Lora, report?: (bytes: number) => void, execute = ssh, remove?: string[]) {
   const target = binding.parse(input);
   const token = randomUUID();
   const script = [
@@ -49,6 +49,12 @@ export async function runPod(input: SshBinding, file?: Lora, report?: (bytes: nu
     'test "$(realpath "$dir")" = "$dir"', 'test "$(findmnt -n -T "$dir" -o TARGET)" = /workspace',
     'test "$(findmnt -n -T "$dir" -o FSROOT)" = /networkvolumes/' + target.networkVolumeId,
   ];
+  if (remove) {
+    for (const name of remove) {
+      if (!/^[\p{L}\p{N}_ +.-]+\.safetensors$/iu.test(name) || name.includes('..')) throw new LabError('Unsafe filename');
+      script.push("rm -f -- \"$dir/\"'" + name + "'");
+    }
+  }
   if (file) {
     const name = transfer(file).fileName;
     const url = new URL(file.downloadUrl ?? '');

@@ -10,6 +10,7 @@ export function auditStore(dir: string) {
     try {
       db.exec(`PRAGMA busy_timeout = 5000;
         CREATE TABLE IF NOT EXISTS calls (traceId TEXT PRIMARY KEY, record TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS v2_deleted_loras (id TEXT PRIMARY KEY, file_name TEXT, deleted_at TEXT, reason TEXT, legacy_id TEXT, names TEXT);
         CREATE TABLE IF NOT EXISTS v2_loras (id TEXT PRIMARY KEY, record TEXT NOT NULL,
           fileName TEXT GENERATED ALWAYS AS (json_extract(record,'$.fileName')) UNIQUE);
         CREATE TABLE IF NOT EXISTS v2_lora_quality (lora_id TEXT PRIMARY KEY REFERENCES v2_loras(id) ON DELETE CASCADE, stats TEXT NOT NULL);
