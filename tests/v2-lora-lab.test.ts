@@ -151,7 +151,9 @@ test('LoRA Lab retains references and edits, audits multimodal expansion and reu
   assert.equal(await (await api.request('/assets/' + male.id + '/file')).text(), 'male');
   await request('/assets/' + video.id, 'DELETE');
   assert.equal((await request('/assets')).length, 2);
-  await request('/loras/' + item.id, 'DELETE');
+  assert.equal((await api.request('/loras/' + item.id, { method: 'DELETE' })).status, 409);
+  assert.equal((await request('/loras')).length, 2);
+  await request('/loras/' + item.id, 'DELETE', { deleteRemote: false });
   assert.equal((await request('/loras')).length, 1);
 });
 

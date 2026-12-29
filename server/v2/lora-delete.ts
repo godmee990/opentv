@@ -32,7 +32,9 @@ export function deleteRoutes(dir: string, target: () => SshBinding, downloading:
     deleting.add(id);
     try {
       if (remoteDeleted) {
-        const config = binding.parse(target());
+        const parsed = binding.safeParse(target());
+        if (!parsed.success) throw new LabError('Configure the RunPod SSH binding before removing installed weights', 409);
+        const config = parsed.data;
         if (item.installedVolumeId && item.installedVolumeId !== config.networkVolumeId) throw new LabError('Volume mismatch');
         await execute(config, undefined, undefined, undefined, names);
       }
