@@ -128,7 +128,7 @@ export function StudioSettings() {
           </div>}
           <h2 className="otv-sc-page-title">Civitai API Key</h2>
           <div className="v2-actions">
-            <div className="v2-fields"><label>{settings.civitai?.hasApiKey ? t.configured + ' ? ****' + settings.civitai.last4 : t.missingKey}
+            <div className="v2-fields"><label>{settings.civitai?.hasApiKey ? t.configured + ' · ****' + settings.civitai.last4 : t.missingKey}
               <input type="password" autoComplete="new-password" aria-label="Civitai API Key"
                 value={civitaiKey} onChange={e => setCivitaiKey(e.target.value)} /></label></div>
             <Button disabled={!civitaiKey.trim()} onClick={() => saveCivitai(false)}>{t.saveKey}</Button>

@@ -32,8 +32,8 @@ function Extract({ item, fail, refresh, quick }: Omit<Props, 'openTrace'> & { qu
 function Cues({ card }: { card: PerformanceCard }) {
   const t = useI18n().v2.cards;
   return <>
-    <p>{[card.summaryZh, card.summaryEn].filter(Boolean).join(' ? ')}</p>
-    {cardLists.map(key => card[key].length > 0 && <div key={key}><strong>{t[key]}</strong> {card[key].join(' ? ')}</div>)}
+    <p>{[card.summaryZh, card.summaryEn].filter(Boolean).join(' · ')}</p>
+    {cardLists.map(key => card[key].length > 0 && <div key={key}><strong>{t[key]}</strong> {card[key].join(' · ')}</div>)}
     {card.recommendedStrength !== null && <div>{t.recommendedStrength} {card.recommendedStrength}</div>}
   </>;
 }

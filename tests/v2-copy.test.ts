@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import test from 'node:test';
+import ts from 'typescript';
+
+test('v2 UI, dictionaries and registries contain intact UTF-8 copy', () => {
+  const failures: string[] = [];
+  const roots = ['web/src/i18n', 'web/src/v2', 'server/v2', 'shared/v2'];
+  const files = roots.flatMap(root => readdirSync(root, { recursive: true, encoding: 'utf8' }).map(file => join(root, file)));
+  for (const file of [...files, 'web/src/api/lab.ts']) {
+    if (!/\.(tsx?|json|css)$/.test(file)) continue;
+    const source = readFileSync(file, 'utf8');
+    assert.doesNotMatch(source, /^\uFEFF|\uFFFD/, file);
+    const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
+    function visit(node: ts.Node) {
+      if (ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node) || ts.isJsxText(node)) {
+        const sql = /^\s*(SELECT|UPDATE|INSERT|DELETE|ORDER BY)\b/i.test(node.text);
+        if (/\?{2}|\uFFFD|\w\?s\b/.test(node.text) || (!sql && /\s\?\s/.test(node.text))) {
+          failures.push(file + ':' + (tree.getLineAndCharacterOfPosition(node.pos).line + 1) + ' ' + node.text.slice(0, 70));
+        }
+      }
+      ts.forEachChild(node, visit);
+    }
+    visit(tree);
+  }
+  assert.deepEqual(failures, []);
+});

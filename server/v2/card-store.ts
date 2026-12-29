@@ -1,4 +1,5 @@
 import type { SQLOutputValue } from 'node:sqlite';
+import workflow from './workflow.json' with { type: 'json' };
 import { z } from 'zod';
 import { cardLists, type CardFields, type Lora, type PerformanceCard } from '../../shared/v2/lab.ts';
 import { graded } from './quality-store.ts';
@@ -52,6 +53,6 @@ export function saveCard(dir: string, id: string, data: CardFields, trace: strin
 
 export function cardContext(card?: PerformanceCard) {
   if (card?.status !== 'ready') return '';
-  return '\nLoRA ????? / LoRA Performance Card (reference only, align framing and movement):\n'
+  return '\n' + workflow.lora_knowledge.titleZh + ' / LoRA Performance Card (reference only, align framing and movement):\n'
     + JSON.stringify(fields.parse(card));
 }

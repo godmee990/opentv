@@ -72,6 +72,10 @@ test('v2 shows presets, persists action titles and resumes download progress in 
       }
       return req.continue();
     });
+    const checkCopy = async () => {
+      const text = await page.$eval('.v2-studio', el => el.textContent);
+      assert.doesNotMatch(text, /\?{2}|\uFFFD|\s\?\s/);
+    };
     const click = async (selector: string) => {
       await page.waitForSelector(selector, { visible: true });
       await page.click(selector);
@@ -110,6 +114,10 @@ test('v2 shows presets, persists action titles and resumes download progress in 
       await page.goto(url + '/settings/v2');
       await output();
       await page.waitForSelector('input[aria-label="Civitai API Key"][type=password]');
+      await checkCopy();
+      await click('.v2-studio > .v2-actions button:nth-child(2)');
+      await page.waitForNetworkIdle();
+      await checkCopy();
       await click('.v2-studio > .v2-actions button:nth-child(3)');
     };
     const title = (name: string) => page.waitForFunction(value =>
@@ -152,6 +160,10 @@ test('v2 shows presets, persists action titles and resumes download progress in 
     status = 'installed';
     await page.waitForSelector('.rated-pipeline .v2-pass');
     assert.ok(reads > before);
+    await checkCopy();
+    await click('[data-director=flow]');
+    await page.waitForSelector('.v2-graph');
+    await checkCopy();
     await click('.v2-studio > .v2-actions button:nth-child(4)');
     await confirmBatch('cards', 'loras/extract-cards', 1);
     await click('.lab-list button[title="fixture_ref2va.safetensors"]');
@@ -165,6 +177,7 @@ test('v2 shows presets, persists action titles and resumes download progress in 
     await page.select('select[name=tier]', 'S');
     await page.select('select[name=fit]', 'ref2va');
     assert.match(await page.$eval('.lab-list b', el => el.textContent), /\[S\] Ref2VA/);
+    await checkCopy();
     await click('[data-kb]');
     await page.waitForSelector('.kb-binding');
     await confirmBatch('rerank', 'actions/rerank-loras', 2);
@@ -174,6 +187,7 @@ test('v2 shows presets, persists action titles and resumes download progress in 
     await page.waitForFunction(() => document.querySelector('.action-kb > .kb-select')?.textContent?.includes('Jump'));
     await click('.kb-binding button');
     await page.waitForFunction(() => document.querySelector('dialog.v2-detail[open] h2')?.textContent?.includes('action_kb.lora_rerank'));
+    await checkCopy();
     assert.deepEqual(errors, []);
     await page.close();
   }
