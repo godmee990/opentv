@@ -1,0 +1,14 @@
+.eval-studio { margin-top: var(--od-space-16); overflow-wrap: anywhere; }
+.eval-studio [role=alert] { color: var(--otv-danger); }
+.eval-grid, .eval-picks { display: grid; gap: var(--od-space-12); grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); }
+.eval-picks { overflow: auto; max-height: 220px; padding: var(--od-space-8); }
+.eval-grid article { align-content: start; background: var(--otv-shell-bg); }
+.eval-grid article[data-active=true] { outline: 2px solid var(--otv-text-1); }
+.eval-grid :is(img, video) { display: block; width: 100%; max-height: 48vh; object-fit: contain; }
+.eval-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--od-space-4); }
+.eval-strip button { padding: 0; min-width: 0; height: auto; overflow: hidden; }
+.eval-lightbox.v2-batch { width: min(90vw, 1280px); }
+.eval-lightbox img { max-height: 76vh; margin-top: var(--od-space-12); }
+.eval-studio details > .lab-panel { margin-block: var(--od-space-8); }
+.eval-studio .eval-row { display: grid; gap: var(--od-space-8); grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); }
+.cleanup ul { max-height: 40vh; overflow: auto; }

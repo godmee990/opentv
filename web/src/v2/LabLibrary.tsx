@@ -1,3 +1,4 @@
+import { DeleteLoras } from './DeleteLoras';
 import { fitsRef2VA } from '@shared/v2/lora-quality';
 import { BatchButton } from './BatchButton';
 import { qualityLabel, useJob } from './LoraQuality';
@@ -22,8 +23,8 @@ export function readReview(form: FormData): Review {
   return { notes: String(form.get('notes')), rating: ratings.find(value => value === form.get('rating')) ?? null };
 }
 
-export function LabLibrary({ model, selected, choose, update, revision, fail, transfers, synced }: {
-  model: string; update: (item: Lora) => void; revision: number;
+export function LabLibrary({ cleanup, model, selected, choose, update, revision, fail, transfers, synced }: {
+  cleanup: () => Promise<void>; model: string; update: (item: Lora) => void; revision: number;
   transfers: Record<string, Transfer>; synced: () => void;
   selected?: Lora; choose: (item: Lora) => void; fail: (error: Error) => void;
 }) {
@@ -104,6 +105,7 @@ export function LabLibrary({ model, selected, choose, update, revision, fail, tr
   for (const item of matches) counts[statusOf(item)]++;
   return <aside className="lab-panel lab-library">
     <h2>{copy.library} · {items.length}</h2>
+    <DeleteLoras items={items} refresh={cleanup} />
     <Button data-lab="sync" disabled={busy} onClick={() => sync().catch(fail)}>{busy ? t.loading : copy.sync}</Button>
     <Button variant="secondary" disabled={job.running} onClick={() => job.start(lab.refresh)}>{copy.refresh}</Button>
     {job.progress}

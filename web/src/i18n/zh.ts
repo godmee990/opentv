@@ -1,3 +1,4 @@
+import { batchZh } from './batch.ts';
 import { cardsZh } from './cards.ts';
 import { directorZh } from './director.ts';
 import { actionsZh } from './actions.ts';
@@ -19,6 +20,7 @@ import { BRAND } from '../../../shared/brand.ts';
 import { labZh } from './lab.ts';
 export const zh = {
   v2: {
+    batch: batchZh,
     cards: cardsZh,
     rated: directorZh,
     actions: actionsZh,

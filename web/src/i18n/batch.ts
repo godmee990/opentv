@@ -1,0 +1,27 @@
+export const batchEn = {
+  single: 'Single test', title: 'Batch Review', create: 'New batch', history: 'Batch history',
+  solo: 'Mode A · LoRA only (first pass)', action: 'Mode B · With pose (second pass)',
+  pose: 'Pose', bound: 'Use each LoRA’s bound pose', installed: 'Installed and unrated', curated: 'Ref2VA / dual S+A picks',
+  manual: 'Select manually', selected: 'Selected', auto: 'Auto-install missing weights via SSH',
+  prepare: 'Generate drafts and six-section prompts', start: 'Start unattended render queue',
+  pause: 'Pause after current item', resume: 'Resume', skip: 'Skip', retry: 'Retry', include: 'Include',
+  review: 'Review and rate', unrated: 'Unrated', video: 'Loop video', strip: 'Show frames', noFrames: 'Frames unavailable',
+  purge: 'Purge rejected LoRAs', remove: 'Delete LoRA and RunPod file', remote: 'Delete files on RunPod via SSH',
+  local: 'Delete local records and prevent re-sync', warning: 'This cannot be undone.', removed: 'Deleted', unavailable: 'LoRA deleted',
+  states: { draft: 'Draft', preparing: 'Preparing', ready: 'Ready', running: 'Running', paused: 'Paused',
+    completed: 'Completed', failed: 'Failed', pending: 'Pending', prepared: 'Prepared', installing: 'Installing',
+    rendering: 'Rendering', succeeded: 'Rendered', skipped: 'Skipped' },
+};
+export const batchZh: typeof batchEn = {
+  single: '单条试片', title: '批量审片台', create: '新建批次', history: '历史批次',
+  solo: '模式 A：纯 LoRA 裸测（推荐第 1 轮）', action: '模式 B：带动作图联测（第 2 轮）',
+  pose: '动作', bound: '按各 LoRA 绑定的动作', installed: '已安装未评级 LoRA', curated: 'Ref2VA / 双适配 S+A 精选',
+  manual: '手动勾选', selected: '已选', auto: '未安装自动 SSH 下载（默认关）',
+  prepare: '批量生成草稿与六段', start: '开始无人值守队列渲染',
+  pause: '当前项完成后暂停', resume: '继续渲染', skip: '跳过', retry: '重试', include: '纳入',
+  review: '一屏审片打分台', unrated: '待评', video: '循环播放', strip: '查看关键帧', noFrames: '关键帧不可用',
+  purge: '一键清理已淘汰 LoRA', remove: '删除 LoRA（同步删 RunPod）', remote: '同步删除 RunPod 网盘文件（SSH）',
+  local: '删除本地记录并防止同步复活', warning: '此操作无法撤销。', removed: '已删除', unavailable: 'LoRA 已删除',
+  states: { draft: '草稿', preparing: '生成中', ready: '就绪', running: '运行中', paused: '已暂停', completed: '已完成',
+    failed: '失败', pending: '待生成', prepared: '已生成', installing: '安装中', rendering: '渲染中', succeeded: '已出片', skipped: '已跳过' },
+};

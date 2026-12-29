@@ -5,7 +5,7 @@ import { useI18n } from '../store/useI18n';
 
 export function BatchButton({ title, model, count, disabled, run, kind }: {
   title: string; model: string; count: number; disabled: boolean; run: () => void;
-  kind: 'rerank' | 'enrich' | 'cards';
+  kind: 'rerank' | 'enrich' | 'cards' | 'eval';
 }) {
   const t = useI18n().v2.cards;
   const dialog = useRef<HTMLDialogElement>(null);
@@ -17,7 +17,7 @@ export function BatchButton({ title, model, count, disabled, run, kind }: {
       onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}
       aria-labelledby={id} aria-describedby={id + '-body'}>
       <h2 id={id}>{title}</h2>
-      <p id={id + '-body'}>{(count ? t.warning : t.empty).replaceAll('{count}', String(count)).replace('{unit}', kind === 'cards' ? t.loras : t.poses)
+      <p id={id + '-body'}>{(count ? t.warning : t.empty).replaceAll('{count}', String(count)).replace('{unit}', kind === 'cards' || kind === 'eval' ? t.loras : t.poses)
         .replace('{model}', () => model)}</p>
       <div className="v2-actions">
         <Button variant="secondary" onClick={() => dialog.current?.close()}>{t.cancel}</Button>

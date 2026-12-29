@@ -1,3 +1,5 @@
+import { BatchStudio } from './BatchStudio';
+import { DeleteLoras } from './DeleteLoras';
 import { CardEditor } from './PerformanceCard';
 import { OutputQuality } from './OutputQuality';
 import { outputSize } from '@shared/v2/quality';
@@ -25,6 +27,7 @@ export function LoraLab({ settings, openTrace, configure, reference }: {
 }) {
   const t = useI18n().v2;
   const copy = t.lab;
+  const [batch, setBatch] = useState(false);
   const [lora, setLora] = useState<Lora>();
   const [assets, setAssets] = useState<ReferenceAsset[]>([]);
   const [runs, setRuns] = useState<LoraRun[]>([]);
@@ -50,6 +53,7 @@ export function LoraLab({ settings, openTrace, configure, reference }: {
   const chooseReference = useEffectEvent((item: Lora) => choose(item));
   useEffect(() => {
     let active = true;
+    if (reference) setBatch(false);
     if (reference?.lora) chooseReference(reference.lora);
     if (!reference) lab.runs('').then(async rows => {
       const pending = rows.find(row => ['running', 'queued'].includes(row.status));
@@ -103,7 +107,7 @@ export function LoraLab({ settings, openTrace, configure, reference }: {
   const [revision, setRevision] = useState(0);
   async function reload() {
     const current = (await lab.loras()).find(row => row.id === lora?.id);
-    if (current) setLora(prev => prev?.id === current.id ? current : prev);
+    setLora(prev => prev?.id === lora?.id ? current : prev);
     setRevision(value => value + 1);
   }
   function choose(item: Lora) {
@@ -135,9 +139,15 @@ export function LoraLab({ settings, openTrace, configure, reference }: {
   const includeTriggerWords = hasTriggers && includeTriggers;
   const currentRun = runs.find(run => run.status === 'running' || run.status === 'queued') ?? runs[0];
   const failed = result && result.status !== 'ok';
-  return <fieldset className="lab-layout" disabled={busy}>
+  return <>
     <style>{labCss}</style>
-    <LabLibrary model={settings.openrouter.sensitiveModel || settings.openrouter.defaultModel}
+    <div className="v2-actions eval-studio">
+      <Button variant={batch ? 'secondary' : 'primary'} onClick={() => { setBatch(false); void reload().catch(fail); }}>{t.batch.single}</Button>
+      <Button data-eval-tab="" variant={batch ? 'primary' : 'secondary'} onClick={() => setBatch(true)}>{t.batch.title}</Button>
+    </div>
+    {batch ? <BatchStudio model={settings.openrouter.defaultModel} openTrace={openTrace} /> :
+    <fieldset className="lab-layout" disabled={busy}>
+    <LabLibrary cleanup={reload} model={settings.openrouter.sensitiveModel || settings.openrouter.defaultModel}
       revision={revision} update={setLora} selected={lora} choose={choose} fail={fail} transfers={transfers} synced={synced} />
     <div className="lab-main">
       {error && <p role="alert">{error}</p>}
@@ -179,6 +189,7 @@ export function LoraLab({ settings, openTrace, configure, reference }: {
       </section>
       {!lora ? <p>{copy.select}</p> : <>
         <section className="lab-panel">
+          <DeleteLoras single items={[lora]} refresh={reload} />
           <LabInstall key={lora.id} item={lora} transfer={transfers[lora.id]} install={install} fail={fail} />
           {lora.quality && <QualityDetail id={lora.id} q={lora.quality} reload={reload} fail={fail} />}
           <CardEditor key={lora.id} item={lora} fail={fail} openTrace={openTrace} refresh={() => reload().catch(fail)} />
@@ -274,5 +285,6 @@ export function LoraLab({ settings, openTrace, configure, reference }: {
           })} />
       </>}
     </div>
-  </fieldset>;
+    </fieldset>}
+  </>;
 }
