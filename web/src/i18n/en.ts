@@ -90,7 +90,10 @@ export const en = {
     width: 'Width',
     height: 'Height',
     qualityPreset: 'Output Quality',
-    qualities: { fast: 'Fast Test', standard: 'Standard Preview', portrait_fast: 'Portrait Fast', hd: 'HD Final' },
+    qualities: {
+      fast: 'Fast Test', standard: 'Standard Preview', hd: 'HD Final',
+      portrait_fast: 'Portrait Fast', portrait_standard: 'Portrait Standard', portrait_hd: 'Portrait HD',
+    },
     durationSec: 'Duration (s)',
     steps: 'Steps',
     seed: 'Seed',

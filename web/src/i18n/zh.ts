@@ -90,7 +90,10 @@ export const zh = {
     width: '宽度',
     height: '高度',
     qualityPreset: '出品质量',
-    qualities: { fast: '极速测试', standard: '标准试片', portrait_fast: '竖屏极速', hd: '高清成片' },
+    qualities: {
+      fast: '极速测试', standard: '标准试片', hd: '高清成片',
+      portrait_fast: '竖屏极速', portrait_standard: '竖屏标准', portrait_hd: '竖屏高清',
+    },
     durationSec: '时长（秒）',
     steps: '步数',
     seed: '种子',

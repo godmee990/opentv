@@ -10,6 +10,7 @@ import { labStore } from '../server/v2/lab-store.ts';
 import { settingsStore } from '../server/v2/settings.ts';
 import { v2Routes } from '../server/v2/routes.ts';
 import { browserTestConfig } from './helpers/browser.ts';
+import { checkQualityOptions } from './helpers/v2-quality.ts';
 import { manageOpenDesignFixture } from './opendesign-fixture.ts';
 
 test('screenwriter confirmation, serial rendering, playback, persistence and mode switching in both languages', async t => {
@@ -146,6 +147,7 @@ test('screenwriter confirmation, serial rendering, playback, persistence and mod
     };
     await checkProgress('expand', '0 / 3');
     await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('[data-shot="3"] [data-director=prompt-zh]')?.value.includes('散步'));
+    await checkQualityOptions(page, '[data-sequence=quality]', locale);
     await page.select('[data-sequence=quality]:enabled', 'standard');
     const checkQuality = () => page.waitForFunction(() => {
       const selects = [...document.querySelectorAll<HTMLSelectElement>('[data-shot] select[name=qualityPreset]')];

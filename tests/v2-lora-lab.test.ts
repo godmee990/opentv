@@ -145,6 +145,17 @@ test('LoRA Lab retains references and edits, audits multimodal expansion and reu
   assert.equal(existsSync(file), false);
   assert.equal(await (await api.request(nextPath + '/video')).text(), '0000ftypmock');
   assert.deepEqual(await request('/llm-logs/' + result.traceId), log);
+  for (const [qualityPreset, width, height] of [['portrait_standard', 480, 832], ['portrait_hd', 736, 1280]] as const) {
+    const { localH3 } = await request('/settings', 'PUT', { localH3: { defaults: { qualityPreset } } });
+    const defaults = localH3.defaults;
+    assert.deepEqual([defaults.qualityPreset, defaults.width, defaults.height], [qualityPreset, width, height]);
+    for (const size of [defaults.width, defaults.height]) assert.ok(size >= 256 && size <= 2048 && size % 32 === 0);
+    const portrait = await request('/lora-test/render', 'POST', { ...input, qualityPreset });
+    assert.equal(portrait.qualityPreset, qualityPreset);
+    assert.deepEqual(JSON.parse(String(forms.at(-1)?.get('settings'))), { width, height, duration: 5, seed: 12 });
+    await request('/lora-test/runs/' + portrait.runId);
+    await request('/lora-test/runs/' + portrait.runId, 'DELETE');
+  }
   const { runs } = labStore(dir);
   runs.save(next.runId, { ...other, outputVideoPath: male.storagePath });
   await request(nextPath, 'DELETE');

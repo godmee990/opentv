@@ -267,11 +267,14 @@ test('cancellation stops subsequent calls and truncated plans preserve the curre
   });
   const post = (path: string, data = {}) => api.request(root + path, { method: 'POST', body: JSON.stringify(data) });
   assert.equal((await post('/shots')).status, 200);
-  const quality = await api.request(root + '/shots/quality', { method: 'PUT', body: JSON.stringify({ qualityPreset: 'standard' }) });
-  assert.equal(quality.status, 200);
+  for (const [qualityPreset, width, height] of [['portrait_standard', 480, 832], ['portrait_hd', 736, 1280]] as const) {
+    const quality = await api.request(root + '/shots/quality', { method: 'PUT', body: JSON.stringify({ qualityPreset }) });
+    assert.equal(quality.status, 200);
+    const shots = store.shots(id);
+    assert.equal(shots.length, 2);
+    assert.ok(shots.every(s => s.qualityPreset === qualityPreset && s.width === width && s.height === height));
+  }
   const rows = store.shots(id);
-  assert.equal(rows.length, 2);
-  assert.ok(rows.every(s => s.qualityPreset === 'standard' && s.width === 832 && s.height === 480));
   for (const s of rows) store.save({ ...s, loraId: item.id, shotScript: 'Walk' });
   assert.equal((await post('/sequence/expand')).status, 202);
   assert.equal((await post('/shots')).status, 409);

@@ -9,6 +9,7 @@ import { directorStore } from '../server/v2/director-store.ts';
 import { actionStore } from '../server/v2/action-store.ts';
 import { labStore } from '../server/v2/lab-store.ts';
 import { browserTestConfig } from './helpers/browser.ts';
+import { checkQualityOptions } from './helpers/v2-quality.ts';
 import { manageOpenDesignFixture } from './opendesign-fixture.ts';
 
 test('v2 shows presets, persists action titles and resumes download progress in both languages', async t => {
@@ -111,6 +112,7 @@ test('v2 shows presets, persists action titles and resumes download progress in 
     };
     const output = async () => {
       await page.waitForSelector('select[name=qualityPreset]', { visible: true });
+      await checkQualityOptions(page, 'select[name=qualityPreset]', locale);
       const fields = await page.evaluate(() => {
         const select = document.querySelector<HTMLSelectElement>('select[name=qualityPreset]')!;
         const duration = document.querySelector<HTMLInputElement>('input[name=durationSec]')!;
