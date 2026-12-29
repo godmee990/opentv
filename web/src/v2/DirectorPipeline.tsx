@@ -1,3 +1,4 @@
+import { DirectorCard } from './PerformanceCard';
 import { qualityLabel } from './LoraQuality';
 import { OutputQuality } from './OutputQuality';
 import { useState } from 'react';
@@ -79,6 +80,8 @@ export function DirectorPipeline({ shot: s, patch, assets, pose, poses, loras, r
         <label><input type="checkbox" checked={s.includeTriggerWords}
           onChange={e => patch({ includeTriggerWords: e.target.checked })} /> {l.includeTriggerWords}</label>
       </div>
+      {item && <DirectorCard key={item.id} item={item} enabled={s.useLoraCard} toggle={useLoraCard => patch({ useLoraCard })}
+        fail={fail} refresh={refresh} openTrace={openTrace} />}
       {item && <DownloadProgress transfer={transfers[item.id]} />}
       {item && transfers[item.id]?.error && <p role="alert">{transfers[item.id].error}</p>}
     </section>

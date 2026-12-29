@@ -57,3 +57,35 @@
 
 .v2-studio .lab-progress { display: grid; gap: var(--od-space-6); }
 .v2-studio .lab-progress progress { width: 100%; }
+
+.v2-batch {
+  box-sizing: border-box;
+  width: min(460px, 92vw);
+  padding: var(--od-space-24);
+  border: 1px solid var(--otv-border-subtle);
+  border-radius: var(--od-radius-md);
+  color: var(--otv-text-1);
+  background: var(--otv-bg);
+  overflow-wrap: anywhere;
+}
+.v2-batch::backdrop { background: var(--od-overlay); }
+.v2-batch h2 { margin: 0; font-size: var(--od-text-body); }
+.v2-batch .v2-actions { justify-content: end; }
+
+.v2-card {
+  padding: var(--od-space-12);
+  background: var(--otv-shell-bg);
+  border-radius: var(--od-radius-md);
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.v2-card summary { cursor: pointer; font-weight: 600; }
+.card-spinner {
+  width: 1em;
+  height: 1em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: v2-spin 1s linear infinite;
+}
+@keyframes v2-spin { to { transform: rotate(1turn); } }

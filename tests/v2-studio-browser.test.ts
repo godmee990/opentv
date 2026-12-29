@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { createServer } from '../server/index.ts';
+import { saveCard } from '../server/v2/card-store.ts';
 import { actionStore } from '../server/v2/action-store.ts';
 import { labStore } from '../server/v2/lab-store.ts';
 import { browserTestConfig } from './helpers/browser.ts';
@@ -23,6 +24,11 @@ test('v2 shows presets, persists action titles and resumes download progress in 
   const { url } = await server.listen(0, '127.0.0.1');
   const lab = labStore(dir);
   const item = lab.upsert({ fileName: 'fixture_ref2va.safetensors', rating: 'excellent' });
+  const pending = lab.upsert({ fileName: 'pending.safetensors' });
+  lab.loras.save(pending.id, { ...pending, installStatus: 'installed' });
+  saveCard(dir, item.id, { summaryZh: 'A', summaryEn: 'Pivot', cameraAnglesZh: [], cameraAnglesEn: ['high angle'],
+    pacingBeatsZh: [], pacingBeatsEn: [], actionVocabZh: [], actionVocabEn: [], soundCuesEn: [], pitfallsZh: [],
+    pitfallsEn: [], recommendedStrength: 0.7 }, 'sample', false);
   writeFileSync(join(dir, 'pose.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'));
   actionStore(dir).run(db => db.exec(`INSERT INTO v2_action_poses(pose_id,system_zh,pose_code,category_zh,category_en,name_zh,name_en)
     VALUES ('p','a','b','c','d','Turn','Turn'), ('q','a','b','c','d','Jump','Jump');
@@ -47,9 +53,16 @@ test('v2 shows presets, persists action titles and resumes download progress in 
     page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
     let status = 'not_installed';
     let reads = 0;
+    const requests: string[] = [];
+    const submitted: string[] = [];
     await page.setRequestInterception(true);
     page.on('request', req => {
       const path = new URL(req.url()).pathname;
+      requests.push(path);
+      if (req.method() === 'POST' && /\/(rerank-loras|extract-cards|enrich)$/.test(path)) {
+        submitted.push(path);
+        return req.respond({ contentType: 'application/json', body: JSON.stringify({ status: 'completed', running: null }) });
+      }
       if (path.endsWith('/v2/loras')) reads++;
       if (path.endsWith('/install')) status = 'downloading';
       if (path.endsWith('/install-status') || path.endsWith('/install')) {
@@ -62,6 +75,26 @@ test('v2 shows presets, persists action titles and resumes download progress in 
     const click = async (selector: string) => {
       await page.waitForSelector(selector, { visible: true });
       await page.click(selector);
+    };
+    const confirmBatch = async (kind: string, path: string, count: number) => {
+      await page.waitForNetworkIdle({ concurrency: 2 });
+      const selector = '[data-batch=' + kind + ']';
+      const modal = 'dialog.v2-batch[open]';
+      const before = requests.length;
+      await click(selector);
+      const warning = await page.$eval(modal + ' p', el => el.textContent);
+      assert.ok(warning.includes('google/gemini-3.5-flash') && warning.includes(String(count)), warning);
+      await click(modal + ' button:first-child');
+      await page.waitForSelector(modal, { hidden: true });
+      await click(selector);
+      await page.keyboard.press('Escape');
+      await page.waitForSelector(modal, { hidden: true });
+      assert.deepEqual(requests.slice(before), []);
+      await click(selector);
+      const sent = page.waitForRequest(req => req.url().endsWith(path) && req.method() === 'POST');
+      await click(modal + ' [data-confirm]');
+      await sent;
+      assert.deepEqual(submitted.splice(0), ['/api/v2/' + path]);
     };
     const output = async () => {
       await page.waitForSelector('select[name=qualityPreset]', { visible: true });
@@ -76,6 +109,7 @@ test('v2 shows presets, persists action titles and resumes download progress in 
     const open = async () => {
       await page.goto(url + '/settings/v2');
       await output();
+      await page.waitForSelector('input[aria-label="Civitai API Key"][type=password]');
       await click('.v2-studio > .v2-actions button:nth-child(3)');
     };
     const title = (name: string) => page.waitForFunction(value =>
@@ -99,6 +133,9 @@ test('v2 shows presets, persists action titles and resumes download progress in 
     await title('Jump');
     assert.match(await page.$eval('.rated-pipeline select:has(optgroup)', el => el.textContent), /\[S\] Ref2VA/);
     await page.select('.rated-pipeline select:has(optgroup)', item.id);
+    await page.waitForSelector('input[name=useLoraCard]:checked');
+    await click('.rated-pipeline .v2-card summary');
+    assert.match(await page.$eval('.rated-pipeline .v2-card', el => el.textContent), /high angle/);
     await click('.rated-pipeline strong.v2-fail + button');
     await page.waitForSelector('progress[value="42"]');
     await open();
@@ -116,13 +153,22 @@ test('v2 shows presets, persists action titles and resumes download progress in 
     await page.waitForSelector('.rated-pipeline .v2-pass');
     assert.ok(reads > before);
     await click('.v2-studio > .v2-actions button:nth-child(4)');
-    await click('.lab-list button[title]');
+    await confirmBatch('cards', 'loras/extract-cards', 1);
+    await click('.lab-list button[title="fixture_ref2va.safetensors"]');
+    await click('.lab-panel .v2-card summary');
+    await page.waitForSelector('textarea[name=cameraAnglesEn]', { visible: true });
+    await click('[data-card-trace]');
+    await page.waitForFunction(() => document.querySelector('dialog.v2-detail[open] h2')?.textContent?.includes('action_kb.lora_rerank'));
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('dialog.v2-detail', { hidden: true });
     await output();
     await page.select('select[name=tier]', 'S');
     await page.select('select[name=fit]', 'ref2va');
     assert.match(await page.$eval('.lab-list b', el => el.textContent), /\[S\] Ref2VA/);
     await click('[data-kb]');
     await page.waitForSelector('.kb-binding');
+    await confirmBatch('rerank', 'actions/rerank-loras', 2);
+    await confirmBatch('enrich', 'actions/enrich', 2);
     assert.match(await page.$eval('.kb-binding', el => el.textContent), locale === 'en-US' ? /Profile EN/ : /Profile ZH/);
     await click('.action-kb > .v2-actions button:nth-child(5)');
     await page.waitForFunction(() => document.querySelector('.action-kb > .kb-select')?.textContent?.includes('Jump'));

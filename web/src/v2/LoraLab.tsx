@@ -1,3 +1,4 @@
+import { CardEditor } from './PerformanceCard';
 import { OutputQuality } from './OutputQuality';
 import { outputSize } from '@shared/v2/quality';
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
@@ -42,7 +43,7 @@ export function LoraLab({ settings, openTrace, configure, reference }: {
     steps: defaults.steps, durationSec: defaults.durationSec, seed: defaults.seed < 0 ? randomSeed() : defaults.seed, loraStrength: defaults.loraStrength,
   }));
   const fail = useCallback((err: Error) => setError(err.message), []);
-  const { transfers, install, synced } = useTransfers(lora, fail);
+  const { transfers, install, synced } = useTransfers(lora, fail, () => reload().catch(fail));
   function patch(values: Partial<Render>) {
     setShot(prev => ({ ...prev, ...values }));
   }
@@ -102,7 +103,7 @@ export function LoraLab({ settings, openTrace, configure, reference }: {
   const [revision, setRevision] = useState(0);
   async function reload() {
     const current = (await lab.loras()).find(row => row.id === lora?.id);
-    if (current) setLora(current);
+    if (current) setLora(prev => prev?.id === current.id ? current : prev);
     setRevision(value => value + 1);
   }
   function choose(item: Lora) {
@@ -136,7 +137,8 @@ export function LoraLab({ settings, openTrace, configure, reference }: {
   const failed = result && result.status !== 'ok';
   return <fieldset className="lab-layout" disabled={busy}>
     <style>{labCss}</style>
-    <LabLibrary revision={revision} update={setLora} selected={lora} choose={choose} fail={fail} transfers={transfers} synced={synced} />
+    <LabLibrary model={settings.openrouter.sensitiveModel || settings.openrouter.defaultModel}
+      revision={revision} update={setLora} selected={lora} choose={choose} fail={fail} transfers={transfers} synced={synced} />
     <div className="lab-main">
       {error && <p role="alert">{error}</p>}
       {busy && <span role="status">{t.loading}</span>}
@@ -179,6 +181,7 @@ export function LoraLab({ settings, openTrace, configure, reference }: {
         <section className="lab-panel">
           <LabInstall key={lora.id} item={lora} transfer={transfers[lora.id]} install={install} fail={fail} />
           {lora.quality && <QualityDetail q={lora.quality} reload={reload} fail={fail} />}
+          <CardEditor key={lora.id} item={lora} fail={fail} openTrace={openTrace} refresh={() => reload().catch(fail)} />
           <LabCard key={'card-' + lora.id} item={lora} shot={shot} patch={patch} update={setLora} fail={fail} openTrace={openTrace}
             saveTriggers={triggerWords => perform(async () => setLora(await lab.save({ id: lora.id, triggerWords })))} />
           <div className="v2-fields v2-numbers">

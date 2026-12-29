@@ -1,6 +1,6 @@
 import type { AuthorPrefs, JobStatus } from '@shared/v2/lora-quality';
 import type { SshBinding } from '@shared/v2/types';
-import type { Transfer, Expansion, Lora, LoraRun, ReferenceAsset, Render, Review, Shot } from '@shared/v2/lab';
+import type { PerformanceCard, CardFields, Transfer, Expansion, Lora, LoraRun, ReferenceAsset, Render, Review, Shot } from '@shared/v2/lab';
 import { apiRequest as request } from './client';
 import { apiUrl } from './transport';
 
@@ -8,6 +8,12 @@ const runs = '/v2/lora-test/runs';
 const put = (body: unknown) => ({ method: 'PUT', body: JSON.stringify(body) });
 const post = (body: unknown) => ({ method: 'POST', body: JSON.stringify(body) });
 export const lab = {
+  cardStatus: () => request<JobStatus>('/v2/loras/extract-cards-status'),
+  extractCards: () => request<JobStatus>('/v2/loras/extract-cards', post({ scope: 'curated' })),
+  extractCard: (loraId: string, force: boolean) =>
+    request<JobStatus & { performanceCard?: PerformanceCard }>('/v2/loras/extract-cards', post({ loraId, force })),
+  saveCard: (id: string, fields: Partial<CardFields>) =>
+    request<PerformanceCard>('/v2/loras/' + id + '/card', put(fields)),
   quality: () => request<JobStatus>('/v2/loras/quality-status'),
   refresh: () => request<JobStatus>('/v2/loras/refresh-quality', post({ fetchCivitai: true })),
   authors: () => request<AuthorPrefs>('/v2/loras/author-prefs'),

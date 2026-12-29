@@ -1,3 +1,4 @@
+import { BatchButton } from './BatchButton';
 import { qualityLabel, useJob } from './LoraQuality';
 import { useEffect, useState } from 'react';
 import { Button } from 'open-design-ui/button';
@@ -11,7 +12,8 @@ import actionCss from './actions.css?inline';
 const filters = ['all', 'bound', 'unbound', 'pending'] as const;
 const count = (poses: ActionPose[]) => poses.reduce((n, p) => n + p.bindings.length, 0);
 
-export function ActionKB({ openTrace, openLab }: {
+export function ActionKB({ openTrace, openLab, model }: {
+  model: string;
   openTrace: (id: string) => void;
   openLab: (assetId: string, lora?: Lora) => void;
 }) {
@@ -71,16 +73,17 @@ export function ActionKB({ openTrace, openLab }: {
       : Boolean(p.bindings.length) === (filter === 'bound'))));
   const pose = visible.find(p => p.poseId === selected) ?? visible[0];
   const images = poses.flatMap(p => p.images);
-  const pending = poses.some(p => p.visionStatus !== 'enriched' && !p.manualOverride);
+  const pending = poses.filter(p => p.visionStatus !== 'enriched' && !p.manualOverride).length;
   const trace = (id: string) => <Button variant="secondary" onClick={() => openTrace(id)}>{id}</Button>;
   return <section className="action-kb">
     <style>{actionCss}</style>
     <div className="v2-actions">
       <Button disabled={busy || !!running} onClick={() => start('crawl')}>{copy.crawl}</Button>
-      <Button disabled={busy || !!running || !pending} onClick={() => start('enrich')}>
-        {poses.some(p => p.visionStatus !== 'pending') && pending ? copy.resume : copy.enrich}</Button>
+      <BatchButton kind="enrich" model={model} count={pending} title={copy.enrich}
+        disabled={busy || !!running} run={() => start('enrich')} />
       <Button variant="secondary" disabled={busy || !!running || !poses.length} onClick={() => run(actions.match)}>{copy.match}</Button>
-      <Button disabled={busy || !!running || !poses.length} onClick={() => job.start(() => actions.rerank())}>{copy.rerank}</Button>
+      <BatchButton kind="rerank" model={model} count={poses.length} title={copy.rerank}
+        disabled={busy || !!running} run={() => job.start(() => actions.rerank())} />
       <Button variant="secondary" onClick={() => gaps ? setGaps(undefined) : actions.gaps().then(setGaps).catch(e => setError(e.message))}>
         {copy.gaps}</Button>
       {job.progress}{job.traceId && trace(job.traceId)}

@@ -1,0 +1,26 @@
+export const cardsEn = {
+  batch: 'Extract curated LoRA cards in bulk', title: 'LoRA performance card', extract: 'Extract card',
+  quick: 'Extract this LoRA?s card', inject: 'Use in director and Ref2VA expansion',
+  confirm: 'Confirm', cancel: 'Cancel', poses: 'poses', loras: 'LoRAs',
+  empty: 'No pending items (0). No requests will be sent to OpenRouter ({model}).',
+  warning: 'OpenRouter ({model}) will process {count} {unit}. Expect about {count} billable requests. Continue?',
+  replace: 'Replace manual edits', manual: 'Manually edited', edit: 'Edit card ? one cue per line',
+  summaryZh: 'Chinese summary', summaryEn: 'English summary', recommendedStrength: 'Recommended strength',
+  cameraAnglesZh: 'Camera angles (ZH)', cameraAnglesEn: 'Camera angles (EN)',
+  actionVocabZh: 'Action vocabulary (ZH)', actionVocabEn: 'Action vocabulary (EN)',
+  pacingBeatsZh: 'Pacing (ZH)', pacingBeatsEn: 'Pacing (EN)', soundCuesEn: 'Sound cues (EN)',
+  pitfallsZh: 'Pitfalls (ZH)', pitfallsEn: 'Pitfalls (EN)',
+};
+export const cardsZh: typeof cardsEn = {
+  batch: '?????? LoRA ???', title: 'LoRA ?????', extract: '?????',
+  quick: '??? LoRA ???', inject: '????? Ref2VA ??',
+  confirm: '??', cancel: '??', poses: '????', loras: '? LoRA',
+  empty: '?????? 0????? OpenRouter ({model})?',
+  warning: '???? OpenRouter ({model}) ?? {count} {unit}??? {count} ???????????????',
+  replace: '??????', manual: '?????', edit: '????? ? ????',
+  summaryZh: '????', summaryEn: '????', recommendedStrength: '????',
+  cameraAnglesZh: '???????', cameraAnglesEn: '???????',
+  actionVocabZh: '???????', actionVocabEn: '???????',
+  pacingBeatsZh: '?????', pacingBeatsEn: '?????', soundCuesEn: '???????',
+  pitfallsZh: '?????', pitfallsEn: '?????',
+};

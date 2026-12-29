@@ -1,3 +1,4 @@
+import { cardsEn } from './cards.ts';
 import { directorEn } from './director.ts';
 import { actionsEn } from './actions.ts';
 import { scriptShots } from './script-shots.ts';
@@ -18,6 +19,7 @@ import { BRAND } from '../../../shared/brand.ts';
 import { labEn } from './lab.ts';
 export const en = {
   v2: {
+    cards: cardsEn,
     rated: directorEn,
     actions: actionsEn,
     lab: labEn,

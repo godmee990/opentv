@@ -87,7 +87,8 @@ export function StudioSettings() {
         <Button data-kb="" variant={tab === 'actions' ? 'primary' : 'secondary'}
           onClick={() => setTab('actions')}>{t.actions.title}</Button>
       </div>
-      {tab === 'actions' && <ActionKB openTrace={setTrace} openLab={(assetId, lora) => {
+      {tab === 'actions' && savedSettings && <ActionKB
+        model={savedSettings.openrouter.sensitiveModel || savedSettings.openrouter.defaultModel} openTrace={setTrace} openLab={(assetId, lora) => {
         setReference({ assetId, lora });
         setVisitedLab(true);
         setTab('lab');
@@ -127,9 +128,9 @@ export function StudioSettings() {
           </div>}
           <h2 className="otv-sc-page-title">Civitai API Key</h2>
           <div className="v2-actions">
-            <label>{settings.civitai?.hasApiKey ? t.configured + ' ? ****' + settings.civitai.last4 : t.missingKey}
+            <div className="v2-fields"><label>{settings.civitai?.hasApiKey ? t.configured + ' ? ****' + settings.civitai.last4 : t.missingKey}
               <input type="password" autoComplete="new-password" aria-label="Civitai API Key"
-                value={civitaiKey} onChange={e => setCivitaiKey(e.target.value)} /></label>
+                value={civitaiKey} onChange={e => setCivitaiKey(e.target.value)} /></label></div>
             <Button disabled={!civitaiKey.trim()} onClick={() => saveCivitai(false)}>{t.saveKey}</Button>
             <Button variant="secondary" disabled={!settings.civitai?.hasApiKey} onClick={() => saveCivitai(true)}>{t.clearKey}</Button>
           </div>

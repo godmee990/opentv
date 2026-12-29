@@ -1,7 +1,8 @@
+import { BatchButton } from './BatchButton';
 import { qualityLabel, useJob } from './LoraQuality';
 import { useEffect, useState } from 'react';
 import { Button } from 'open-design-ui/button';
-import { ratings, type Lora, type Review, type Transfer } from '@shared/v2/lab';
+import { needsCard, ratings, type Lora, type Review, type Transfer } from '@shared/v2/lab';
 import { lab } from '../api/lab';
 import { useI18n } from '../store/useI18n';
 
@@ -20,8 +21,8 @@ export function readReview(form: FormData): Review {
   return { notes: String(form.get('notes')), rating: ratings.find(value => value === form.get('rating')) ?? null };
 }
 
-export function LabLibrary({ selected, choose, update, revision, fail, transfers, synced }: {
-  update: (item: Lora) => void; revision: number;
+export function LabLibrary({ model, selected, choose, update, revision, fail, transfers, synced }: {
+  model: string; update: (item: Lora) => void; revision: number;
   transfers: Record<string, Transfer>; synced: () => void;
   selected?: Lora; choose: (item: Lora) => void; fail: (error: Error) => void;
 }) {
@@ -30,12 +31,14 @@ export function LabLibrary({ selected, choose, update, revision, fail, transfers
   const [items, setItems] = useState<Lora[]>([]);
   const [tier, setTier] = useState('');
   const [fit, setFit] = useState('');
-  const job = useJob(lab.quality, async () => {
+  async function refresh() {
     const rows = await lab.loras();
     setItems(rows);
     const current = rows.find(row => row.id === selected?.id);
     if (current) update(current);
-  }, fail);
+  }
+  const job = useJob(lab.quality, refresh, fail);
+  const cards = useJob(lab.cardStatus, refresh, fail);
   const [query, setQuery] = useState('');
   const [rating, setRating] = useState('');
   const [status, setStatus] = useState('');
@@ -103,6 +106,9 @@ export function LabLibrary({ selected, choose, update, revision, fail, transfers
     <Button data-lab="sync" disabled={busy} onClick={() => sync().catch(fail)}>{busy ? t.loading : copy.sync}</Button>
     <Button variant="secondary" disabled={job.running} onClick={() => job.start(lab.refresh)}>{copy.refresh}</Button>
     {job.progress}
+    <BatchButton model={model} title={t.cards.batch} count={items.filter(item => needsCard(item)).length}
+      kind="cards" disabled={busy || cards.running || job.running} run={() => cards.start(lab.extractCards)} />
+    {cards.progress}
     {count !== undefined && <span role="status">{copy.synced} · {count}</span>}
     <div className="v2-fields lab-filters">
       <label>{copy.search}<input type="search" value={query} onChange={e => setQuery(e.target.value)} /></label>
