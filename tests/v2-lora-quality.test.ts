@@ -66,6 +66,9 @@ test('training declarations outrank prompt headings and manual choices survive r
   assert.equal(classifyPipelineFit(item), 'fl2v_i2v');
   const plain = { ...item, usageGuide: '[reference generation]' };
   assert.equal(classifyPipelineFit(plain), 'h3_general');
+  assert.equal(classifyPipelineFit({ ...plain, usageGuide: 'FL2VA LoRA [reference generation]' }), 'fl2v_i2v');
+  assert.equal(classifyPipelineFit({ ...plain, usageGuide: 'Created with I2V in mind. Ref2VA has not been tested.' }), 'fl2v_i2v');
+  assert.equal(classifyPipelineFit({ ...plain, usageGuide: 'Supports FL2VA and Ref2V.' }), 'both');
   for (const tag of ['Ref2VA', 'r2v', 'reference-to-video', 'reference to video']) {
     assert.equal(classifyPipelineFit({ ...plain, tags: [tag] }), 'ref2va');
   }

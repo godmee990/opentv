@@ -50,11 +50,14 @@ export function classifyPipelineFit(item: Lora, source?: LegacySource, stats?: S
   if (source?.compatible === false) return 'incompatible';
   const identity = [item.fileName, item.displayName, ...item.tags, stats?.baseModel, stats?.baseModelType,
     ...stats?.tags ?? []].join('\n');
-  const lines = [item.usageGuide, source?.original].join('\n').replaceAll('\\_', '_').split(/\r?\n/)
-    .filter(line => !/prompts?|templates?|\[reference generation\]|https?:\/\//i.test(line));
-  const training = lines.filter(line => /training mode|trained (?:for|on|with)|supports?\b/i.test(line));
+  const lines = [item.usageGuide, source?.original].join('\n').replaceAll('\\_', '_')
+    .replace(/https?:\/\/\S+/gi, '').split(/[\r\n]+|[.!?]\s+|[\u3002\uff0c]/)
+    .map(line => line.split(/\[reference generation\]|example prompt/i, 1)[0])
+    .filter(line => !/prompts?|templates?/i.test(line))
+    .filter(line => !/\b(?:not|never|untested|unsupported|doesn't)\b|\u6ca1\u6709|\u672a\u6d4b|\u4e0d\u652f\u6301/i.test(line));
+  const training = lines.filter(line => /training mode|trained (?:for|on|with)|created with|supports?\b/i.test(line));
   const card = item.performanceCard;
-  return mode([...training, identity].join('\n'))
+  return mode(training.join('\n')) ?? mode(identity)
     ?? mode(lines.filter(line => /base model|lora/i.test(line)).join('\n'))
     ?? mode([summary, card?.summaryEn, card?.summaryZh].join('\n'))
     ?? mode(lines.join('\n')) ?? 'h3_general';
