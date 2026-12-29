@@ -23,6 +23,16 @@
 }
 .rated :is(p, h3) { margin: 0; white-space: pre-wrap; }
 .rated summary { cursor: pointer; }
+.rated-bindings { overflow-wrap: anywhere; }
+.rated-bindings b {
+  display: inline-block;
+  margin: var(--od-space-4);
+  padding: var(--od-space-4) var(--od-space-6);
+  border: 1px solid var(--otv-border-subtle);
+  border-radius: var(--od-radius-sm);
+  font-size: var(--od-text-sm);
+  background: var(--otv-shell-bg);
+}
 .rated article { margin-bottom: var(--od-space-10); background: var(--otv-shell-bg); }
 .rated-transcript { min-height: 160px; max-height: 46vh; overflow: auto; }
 .rated-chat { position: sticky; top: var(--od-space-12); }

@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { createServer } from '../server/index.ts';
 import { saveCard } from '../server/v2/card-store.ts';
+import { directorStore } from '../server/v2/director-store.ts';
 import { actionStore } from '../server/v2/action-store.ts';
 import { labStore } from '../server/v2/lab-store.ts';
 import { browserTestConfig } from './helpers/browser.ts';
@@ -38,12 +39,18 @@ test('v2 shows presets, persists action titles and resumes download progress in 
     db.prepare(`INSERT INTO v2_action_lora_bindings(pose_id,lora_id,match_source,match_score,matched_terms_json,
       fit_reason_zh,fit_reason_en,angle_note_zh,angle_note_en,rerank_trace_id)
       VALUES('p',?,'semantic_auto',91,'[]','Turn ZH','Turn EN','Profile ZH','Profile EN','sample')`).run(item.id);
+    db.prepare(`INSERT INTO v2_action_lora_bindings(pose_id,lora_id,match_source,match_score,matched_terms_json)
+      VALUES('p',?,'semantic_auto',80,'[]')`).run(pending.id);
     db.prepare('INSERT INTO calls VALUES(?,?)').run('sample', JSON.stringify({
       traceId: 'sample', entryPoint: 'action_kb.lora_rerank', status: 'ok', model: 'fixture',
     }));
   });
   const browser = await fixture.launchBrowser({ executablePath, headless: true, args: ['--disable-gpu'] });
   for (const [locale, width, label] of [['en-US', 1440, 'Fast Test'], ['zh-CN', 900, '\u6781\u901f\u6d4b\u8bd5']] as const) {
+    const session = directorStore(dir).create({ title: 'Demo', model: null, params: {} }, []);
+    actionStore(dir).run(db => db.prepare(`INSERT INTO v2_director_messages
+      (message_id,session_id,role,content,recommendations_json,created_at) VALUES(?,?,'assistant','Demo',?,?)`)
+      .run(locale, session, JSON.stringify([{ poseId: 'p', reason: 'Turn', suggestedLoras: [item.id] }]), new Date().toISOString()));
     await server.providers.updateUserSettings({ locale });
     const page = await browser.newPage();
     page.setDefaultTimeout(12000);
@@ -124,6 +131,15 @@ test('v2 shows presets, persists action titles and resumes download progress in 
       document.querySelector('[data-director=session][aria-pressed=true]')?.textContent?.includes(value), {}, name);
     await open();
     await page.waitForSelector('[data-director=new]');
+    const summary = '.rated-bindings summary';
+    await page.waitForSelector(summary, { visible: true });
+    assert.match(await page.$eval(summary, el => el.textContent), /\[S\].*S\/A · 1.*Ref2VA · 1.*1 /);
+    await click(summary);
+    const rows = await page.$eval('.rated-bindings', el => el.textContent);
+    assert.match(rows, /\[S\] Ref2VA.*91\/100/);
+    assert.match(rows, /\[C\] H3.*80\/100/);
+    await page.waitForSelector('.rated-bindings div .v2-pass', { visible: true });
+    await checkCopy();
     const count = await page.$$eval('[data-director=session]', rows => rows.length);
     await click('[data-director=new]');
     await page.waitForFunction(n => document.querySelectorAll('[data-director=session]').length > n, {}, count);

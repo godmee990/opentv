@@ -153,6 +153,14 @@ test('pilot, audited selection, manual and dismissed entries, gaps', async t => 
   assert.equal((await wait('/actions/rerank-status')).succeeded, 2);
   const [pose] = store.list();
   assert.equal(pose.bindings.length, 6);
+  lab.loras.save(items[0].id, { ...items[0], installStatus: 'installed' });
+  const context = await request('/actions/director-context?rating=adult');
+  const [bound] = context.poses[0].bindings;
+  assert.equal(bound.installStatus, 'installed');
+  assert.equal(bound.quality.qualityTier, 'B');
+  assert.equal(bound.quality.pipelineFit, 'ref2va');
+  assert.equal(bound.qualityTier, 'B');
+  assert.equal(bound.pipelineFit, 'ref2va');
   assert.equal(pose.bindings[0].matchSource, 'manual');
   assert.equal(pose.bindings[1].fitReasonEn, 'Fidelity');
   assert.equal(auditStore(dir).get(pose.bindings[1].rerankTraceId!)?.entryPoint, 'action_kb.lora_rerank');

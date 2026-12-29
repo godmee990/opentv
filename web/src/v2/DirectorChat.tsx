@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
+import { fitsRef2VA, tierRank } from '@shared/v2/lora-quality';
+import { qualityLabel } from './LoraQuality';
 import { matchesAction, type ActionPose } from '@shared/v2/actions';
 import type { DirectorMessage, Recommendation } from '@shared/v2/director-studio';
 import { DirectorImage } from './DirectorImage';
@@ -25,6 +27,27 @@ export function Angles({ pose, selected, pick }: {
       <DirectorImage key={i.imageId} src={actions.image(i.imageId)} thumb={actions.image(i.imageId, true)}
         alt={i.angleZh + ' · ' + i.angleEn} selected={selected === i.imageId} pick={() => pick(i.imageId)} />)}
   </div>;
+}
+
+function BoundLoras({ bindings }: Pick<ActionPose, 'bindings'>) {
+  const t = useI18n().v2;
+  const best = bindings.toSorted((a, b) => tierRank(a.quality) - tierRank(b.quality))[0]?.quality;
+  const curated = bindings.filter(b => tierRank(b.quality) < 2).length;
+  const compatible = bindings.filter(b => fitsRef2VA(b.quality?.pipelineFit)).length;
+  const installed = bindings.filter(b => b.installStatus === 'installed').length;
+  return <details className="rated-bindings">
+    <summary>{t.rated.bound} · {bindings.length}
+      {best && <b>[{best.qualityTier}]</b>}
+      {curated > 0 && <b>S/A · {curated}</b>}
+      {compatible > 0 && <b>Ref2VA · {compatible}</b>}
+      <b className={installed ? 'v2-pass' : ''}>{installed} {t.lab.badges.installed}</b>
+    </summary>
+    {bindings.map(b => <div key={b.loraId}>
+      <b>{qualityLabel(b.quality)}</b>
+      <b className={b.installStatus === 'installed' ? 'v2-pass' : ''}>{t.lab.badges[b.installStatus ?? 'not_installed']}</b>
+      <b>{t.actions[b.matchSource]} · {b.matchScore}/100</b> {b.displayName}
+    </div>)}
+  </details>;
 }
 
 export function DirectorChat({ poses, messages, openTrace, send, adopt, onPin, waiting }: {
@@ -66,11 +89,7 @@ export function DirectorChat({ poses, messages, openTrace, send, adopt, onPin, w
             </div>
             <small>{pose.categoryZh} · {pose.englishCategory}</small>
             <p>{rec.reason}</p>
-            <details><summary>{d.bound} · {pose.bindings.length}</summary>
-              {pose.bindings.map(b => <div key={b.loraId} className={b.installStatus === 'installed' ? 'v2-pass' : 'v2-fail'}>
-                {t.lab.badges[b.installStatus ?? 'not_installed']} · {b.displayName}
-              </div>)}
-            </details>
+            <BoundLoras bindings={pose.bindings} />
             <Button data-director="adopt" onClick={() => adopt(pose, { ...rec, imageId: image?.imageId })}>{d.adopt}</Button>
           </section>;
         })}
