@@ -66,7 +66,7 @@ export async function rerank(dir: string, store: ActionStore, send: typeof fetch
   const config = settingsStore(dir).read().openrouter;
   const promptSlotId = 'v2.action_kb.lora_rerank';
   const prompt = resolvePromptSlot(promptSlotId, {}, dir);
-  const catalog = graded(dir, labStore(dir).loras.list())
+  const catalog = graded(dir, labStore(dir).loras.active())
     .filter(l => l.quality.qualityTier !== 'C' && l.quality.pipelineFit !== 'incompatible').map(corpus);
   const queue = poses.map(pose => {
     const excluded = store.run(db => db.prepare("SELECT lora_id FROM v2_action_lora_bindings WHERE pose_id=? AND (dismissed=1 OR match_source='manual')")

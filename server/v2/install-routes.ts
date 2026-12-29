@@ -5,7 +5,7 @@ import { realpath } from 'node:fs/promises';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { Transfer } from '../../shared/v2/lab.ts';
+import { catalogRoles, type Transfer } from '../../shared/v2/lab.ts';
 import { settingsStore } from './settings.ts';
 import { LabError, labStore, loraInput } from './lab-store.ts';
 import { auditStore } from './llm-audit-store.ts';
@@ -27,7 +27,7 @@ async function fromUrl(value: string, send: typeof fetch) {
     const item = version ? data : data.modelVersions?.[0];
     const weight = item?.files?.find((f: { name: string }) => /\.safetensors$/i.test(f.name));
     if (!weight) throw new LabError('Missing safetensors file');
-    return { fileName: weight.name, displayName: data.model?.name || data.name, sourceUrl: url.href,
+    return { fileName: weight.name, baseModel: item.baseModel ?? undefined, displayName: data.model?.name || data.name, sourceUrl: url.href,
       downloadUrl: weight.downloadUrl, triggerWords: item.trainedWords?.join(', '), sha256: weight.hashes?.SHA256?.toLowerCase(),
       civitaiModelId: String(item.modelId ?? model), civitaiVersionId: String(item.id),
       examples: item.images?.map((image: { url: string; type: string; meta?: Record<string, unknown> }, i: number) => ({
@@ -44,9 +44,22 @@ export function installRoutes(dir: string, configDir: string, send: typeof fetch
   const settings = settingsStore(dir);
   const { loras, upsert } = labStore(dir);
   const progress = new Map<string, Transfer>();
+  api.get('/loras/excluded', c => {
+    const rows = auditStore(dir).run(db => db.prepare(
+      "SELECT fileName, catalog_role AS catalogRole FROM v2_loras WHERE catalog_role<>'lora' ORDER BY fileName"
+    ).all());
+    const systemTurbo = rows.filter(row => row.catalogRole === 'system_turbo');
+    const incompatible = rows.filter(row => row.catalogRole === 'incompatible');
+    return c.json({ systemTurbo, incompatible, counts: {
+      systemTurbo: systemTurbo.length, incompatible: incompatible.length, total: rows.length,
+    } });
+  });
   api.get('/loras', c => {
     const { q, tag, rating } = c.req.query();
-    const items = cardCatalog(dir, loras.list());
+    const role = z.enum(catalogRoles).optional().parse(c.req.query('role'));
+    const rows = role ? loras.list(' WHERE catalog_role=?', role)
+      : c.req.query('includeExcluded') === '1' ? loras.list() : loras.active();
+    const items = cardCatalog(dir, rows);
     for (const item of items) {
       if (progress.get(item.id)?.status === 'downloading') item.installStatus = 'downloading';
     }
@@ -67,7 +80,7 @@ export function installRoutes(dir: string, configDir: string, send: typeof fetch
   const removal = deleteRoutes(dir, defaults, id => progress.get(id)?.status === 'downloading', execute);
   api.route('/loras', removal.api);
   api.get('/loras/:id/examples/:example', async (c, next) => {
-    const item = loras.get(c.req.param('id'));
+    const item = loras.requireActive(c.req.param('id'));
     const path = item.examples?.find(entry => entry.id === c.req.param('example'))?.localPath;
     if (!path || !/^lora-test-[\w-]+\/assets\/videos\/[\w.-]+\.mp4$/i.test(path)) throw new LabError('Unknown example', 404);
     const root = await realpath(legacyBinding(configDir).projectsRoot ?? configDir);
@@ -96,7 +109,7 @@ export function installRoutes(dir: string, configDir: string, send: typeof fetch
     return c.json(cardCatalog(dir, [saved])[0]);
   });
   api.post('/loras/:id/generate-profile', async c => {
-    const item = loras.get(c.req.param('id'));
+    const item = loras.requireActive(c.req.param('id'));
     const router = settings.read().openrouter;
     const result = await callOpenRouter(router, auditStore(dir), {
       entryPoint: 'lora.generate-profile', promptSlotId: 'v2.lora.profile', model: router.defaultModel,
@@ -109,7 +122,7 @@ export function installRoutes(dir: string, configDir: string, send: typeof fetch
     return c.json({ traceId: result.traceId, status: result.status, item: cardCatalog(dir, [saved])[0] });
   });
   function install(id: string) {
-    const item = loras.get(id);
+    const item = loras.requireActive(id);
     if (removal.deleting.has(item.id)) throw new LabError('LoRA busy', 409);
     const current = progress.get(item.id);
     if (current?.status === 'downloading') return current;
@@ -125,21 +138,21 @@ export function installRoutes(dir: string, configDir: string, send: typeof fetch
     }).then(async () => {
       state.verifying = true;
       if (!(await discover(config, send)).includes(state.fileName)) throw new LabError('Refresh ComfyUI models', 502);
-      const row = loras.get(item.id);
+      const row = loras.requireActive(item.id);
       loras.save(item.id, { ...row, installStatus: 'installed', installedVolumeId: target.networkVolumeId, installedFileName: state.fileName });
       state.status = 'installed';
       progress.delete(item.id);
     }).catch(error => {
       state.status = 'failed';
       state.error = error instanceof LabError ? error.message : 'RunPod download failed';
-      const row = loras.list().find(candidate => candidate.id === item.id);
+      const row = loras.active().find(candidate => candidate.id === item.id);
       if (row) loras.save(row.id, { ...row, installStatus: 'failed' });
     });
     return state;
   }
   api.post('/loras/:id/install', c => c.json(install(c.req.param('id')), 202));
   api.get('/loras/:id/install-status', c => {
-    const item = loras.get(c.req.param('id'));
+    const item = loras.requireActive(c.req.param('id'));
     const current = progress.get(item.id);
     if (current?.status === 'failed' && item.installStatus === 'installed') progress.delete(item.id);
     return c.json(progress.get(item.id) ?? transfer(item));

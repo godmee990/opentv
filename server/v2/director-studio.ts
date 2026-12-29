@@ -146,7 +146,7 @@ export function directorRoutes(dir: string, send: typeof fetch, engine: Engine) 
     if (s.ref2vaPromptZh !== old.ref2vaPromptZh) s.ref2vaZhDirty = !!s.ref2vaPromptZh.trim();
     if (s.loraId !== old.loraId && !s.loraId) s.customTriggerWords = null;
     if (s.loraId) {
-      const lora = loras.get(s.loraId);
+      const lora = loras.requireActive(s.loraId);
       if (old.loraId !== s.loraId && patch.customTriggerWords === undefined) s.customTriggerWords = lora.triggerWords;
       if (old.loraId !== s.loraId && patch.loraStrength === undefined) s.loraStrength = lora.defaultStrength ?? 0.8;
     }
@@ -181,7 +181,7 @@ export function directorRoutes(dir: string, send: typeof fetch, engine: Engine) 
       s.durationSec = output.durationSec ?? s.durationSec;
     }
     return locked(s.sessionId, async () => {
-      const lora = s.loraId ? loras.get(s.loraId) : undefined;
+      const lora = s.loraId ? loras.requireActive(s.loraId) : undefined;
       const files = shotReferences(dir, s);
       const input: Shot = { contentMode: 'sensitive', jobType: s.jobType, userDraft: s.shotScript,
         loraId: s.loraId ?? '', assetIds: files.map(a => a.id) };

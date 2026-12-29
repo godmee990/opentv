@@ -37,7 +37,7 @@ export function actionStore(dir: string) {
   });
 
   function list(director = false): ActionPose[] {
-    const quality = new Map(graded(dir, labStore(dir).loras.list()).map(l => [l.id, l.quality]));
+    const quality = new Map(graded(dir, labStore(dir).loras.active()).map(l => [l.id, l.quality]));
     return run(db => {
       const poses = db.prepare(`SELECT pose_id poseId, pose_code poseCode, category_zh categoryZh, name_zh nameZh,
         category_en englishCategory, name_en englishTitle, professional_terms_json professionalTerms,
@@ -52,7 +52,7 @@ export function actionStore(dir: string) {
         rerank_trace_id rerankTraceId, matched_terms_json matchedTerms, recommended_strength recommendedStrength, priority, notes,
         json_extract(record,'$.displayName') displayName, fileName, json_extract(record,'$.triggerWords') triggerWords,
         coalesce(installStatus,'not_installed') installStatus FROM v2_action_lora_bindings JOIN v2_loras ON id=lora_id
-        WHERE pose_id=? AND dismissed=0 ORDER BY priority DESC, match_score DESC, lora_id`);
+        WHERE pose_id=? AND catalog_role='lora' AND dismissed=0 ORDER BY priority DESC, match_score DESC, lora_id`);
       return poses.map(p => ({
         ...p, suggestedSearchTerms: JSON.parse(String(p.suggestedSearchTerms ?? '[]')),
         manualOverride: !!p.manualOverride, professionalTerms: JSON.parse(String(p.professionalTerms)),

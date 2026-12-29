@@ -101,7 +101,7 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch, ho
   api.get('/lora-test/expand/:id', c => c.json({ requesting: expanding.has(c.req.param('id')) }));
   api.post('/lora-test/expand', async c => {
     const input = shot.extend({ includeTriggerWords: z.boolean().default(true), userDraft: z.string().trim().min(1) }).parse(await c.req.json());
-    const lora = loras.get(input.loraId);
+    const lora = loras.requireActive(input.loraId);
     const files = selected(input.assetIds);
     return c.json(await expand(input, files, lora, c.req.header('X-Expansion-Id')));
   });
@@ -149,7 +149,7 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch, ho
   }
   api.post('/lora-test/render', async c => {
     const input = render.parse(await c.req.json());
-    const lora = loras.get(input.loraId);
+    const lora = loras.requireActive(input.loraId);
     const files = selected(input.assetIds);
     input.assetIds = files.map(file => file.id);
     if (input.reusedPromptFromRunId) {

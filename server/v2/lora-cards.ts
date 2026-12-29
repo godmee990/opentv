@@ -74,7 +74,7 @@ export function cardRoutes(dir: string, send: typeof fetch) {
   api.put('/:id/card', async c => {
     const patch = fields.partial().parse(await c.req.json());
     if (busy) throw new LabError('Extraction running', 409);
-    const { id } = loras.get(c.req.param('id'));
+    const { id } = loras.requireActive(c.req.param('id'));
     const old = readCard(dir, id);
     const data = fields.parse({ ...old, ...patch });
     saveCard(dir, id, data, old?.traceId ?? null, true);
@@ -83,7 +83,7 @@ export function cardRoutes(dir: string, send: typeof fetch) {
   api.post('/extract-cards', async c => {
     const { loraId, scope, force } = input.parse(JSON.parse((await c.req.text()) || '{}'));
     if (busy) return c.json(job, 409);
-    const items = cardCatalog(dir, loraId ? [loras.get(loraId)] : loras.list());
+    const items = cardCatalog(dir, loraId ? [loras.requireActive(loraId)] : loras.active());
     if (loraId && items[0].performanceCard?.manualOverride && !force) throw new LabError('Manual card protected', 409);
     const queue = loraId ? items : items.filter(item => needsCard(item, scope, force));
     job = { status: 'running', processed: 0, total: queue.length, succeeded: 0, failed: 0 };

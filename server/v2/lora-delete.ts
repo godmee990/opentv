@@ -13,7 +13,7 @@ export function deleteRoutes(dir: string, target: () => SshBinding, downloading:
   const { loras } = labStore(dir);
   const deleting = new Set<string>();
   function rejected() {
-    return loras.list().filter(item => item.rating === 'rejected' && !protectedWeight(item));
+    return loras.active().filter(item => item.rating === 'rejected' && !protectedWeight(item));
   }
   api.get('/rejected-preview', c => {
     const items = rejected().map(({ id, fileName, installStatus, fileSizeBytes }) => ({ id, fileName, installStatus, fileSizeBytes }));

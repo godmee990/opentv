@@ -31,7 +31,7 @@ export function corpus(lora: Lora) {
 }
 
 export function matchLoras(store: ActionStore, loras: Lora[]) {
-  const catalog = loras.map(corpus);
+  const catalog = loras.filter(item => item.catalogRole === 'lora').map(corpus);
   const poses = store.list();
   store.run(db => transaction(db, () => {
     db.exec("DELETE FROM v2_action_lora_bindings WHERE match_source='auto' AND dismissed=0");

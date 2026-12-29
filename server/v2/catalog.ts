@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { Lora, Example } from '../../shared/v2/lab.ts';
 import type { V2Settings } from '../../shared/v2/types.ts';
 import { auditStore } from './llm-audit-store.ts';
+import { refreshRoles } from './catalog-role.ts';
 import { labStore } from './lab-store.ts';
 
 type Source = {
@@ -36,7 +37,7 @@ export function legacy(configDir: string) {
       const results = byId('results', id);
       const names = [...installs, ...aliases].map(r => String(r.name));
       names.push('h3-' + source.sha256 + '.safetensors');
-      return { id, source, personal, names, results, raw: JSON.stringify({ row, installs, aliases, results }) };
+      return { id, source, sourceJson: row.source, personal, names, results, raw: JSON.stringify({ row, installs, aliases, results }) };
     });
   } finally {
     db.close();
@@ -91,7 +92,7 @@ export function syncCatalog(dir: string, configDir: string, config: V2Settings['
   const installed = new Set(live);
   const now = new Date().toISOString();
   function make(fileName: string): Lora {
-    return { id: randomUUID(), fileName, displayName: fileName, rating: null, notes: '', triggerWords: '', tags: [],
+    return { catalogRole: 'lora', id: randomUUID(), fileName, displayName: fileName, rating: null, notes: '', triggerWords: '', tags: [],
       category: '', defaultStrength: 1, createdAt: now, updatedAt: now, sourceStatus: 'synced' };
   }
   const represented = new Set<string>();
@@ -131,8 +132,9 @@ export function syncCatalog(dir: string, configDir: string, config: V2Settings['
         row.installedVolumeId = config.networkVolumeId;
       } else if (row.installStatus !== 'failed') row.installStatus = 'not_installed';
       row.installedFileName = name;
-      save.run(row.id, JSON.stringify(row));
+      save.run(row.id, JSON.stringify({ ...row, catalogRole: undefined }));
     }
+    refreshRoles(db);
     db.exec('COMMIT');
     return { count: files.size, installed: count, legacy: entries.length };
   });

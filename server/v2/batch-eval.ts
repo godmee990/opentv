@@ -61,7 +61,8 @@ export function batchRoutes(dir: string, send: typeof fetch, engine: QueueEngine
     new Uint8Array(await readFrame(dir, c.req.param('runId'), c.req.param('index'))), { headers: { 'Content-Type': 'image/jpeg' } }));
   api.post('/', async c => {
     const data = input.parse(await c.req.json());
-    const ids = data.preset ? benchmarkCandidates(cardCatalog(dir, loras.list()), data.preset).map(i => i.id) : data.loraIds;
+    const explicit = new Map(data.loraIds?.map(id => [id, loras.requireActive(id)]));
+    const ids = data.preset ? benchmarkCandidates(cardCatalog(dir, loras.active()), data.preset).map(i => i.id) : data.loraIds;
     if (!ids?.length) throw new LabError('Select LoRAs');
     const refs = orderAssets(assets.list()).filter(a => a.enabledByDefault && a.mediaKind === 'image');
     const selectedAssetIds = ['male', 'female'].map(role => {
@@ -73,7 +74,7 @@ export function batchRoutes(dir: string, send: typeof fetch, engine: QueueEngine
     const now = new Date().toISOString();
     const poses = data.mode === 'with_action' ? actionStore(dir).list() : [];
     const items = [...new Set(ids)].map((loraId, sortOrder): BatchItem => {
-      const lora = loras.get(loraId);
+      const lora = explicit.get(loraId) ?? loras.requireActive(loraId);
       const pose = poses.find(p => data.poseId ? p.poseId === data.poseId : p.bindings.some(b => b.loraId === loraId));
       const image = pose?.images.find(i => ['front', 'standard'].includes(i.angleEn)) ?? pose?.images[0];
       if (data.mode === 'with_action' && image?.downloadStatus !== 'downloaded') throw new LabError('Missing standard pose angle');
@@ -133,7 +134,7 @@ export function batchRoutes(dir: string, send: typeof fetch, engine: QueueEngine
   async function render(b: Batch, i: BatchItem, signal: AbortSignal) {
     i.error = null;
     try {
-      let lora = loras.get(i.loraId);
+      let lora = loras.requireActive(i.loraId);
       if (lora.installStatus !== 'installed') {
         if (!b.autoInstall) throw new LabError('LoRA not installed');
         i.status = 'installing';
@@ -142,7 +143,7 @@ export function batchRoutes(dir: string, send: typeof fetch, engine: QueueEngine
         while (transfer.status === 'downloading') await delay(1000, undefined, { signal });
         signal.throwIfAborted();
         if (transfer.status !== 'installed') throw new LabError(transfer.error || 'Install failed');
-        lora = loras.get(i.loraId);
+        lora = loras.requireActive(i.loraId);
       }
       i.status = 'rendering';
       store.save(i);
@@ -217,6 +218,7 @@ export function batchRoutes(dir: string, send: typeof fetch, engine: QueueEngine
   api.post('/:id/items/:item/retry', c => {
     const b = editable(c.req.param('id'));
     const i = find(b, c.req.param('item'));
+    loras.requireActive(i.loraId);
     if (!canRetryItem(i)) throw new LabError('Cannot retry item', 409);
     const phase = i.ref2vaPromptEn.trim() ? 'running' : 'preparing';
     if (jobs[phase]) throw new LabError('Queue busy', 409);

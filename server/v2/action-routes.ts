@@ -77,11 +77,11 @@ export function actionRoutes(dir: string, send: typeof fetch) {
     store.save(pose.poseId, { ...pose, ...patch });
     return c.json({ ok: true });
   });
-  api.post('/match-loras', c => c.json(matchLoras(store, graded(dir, loras.list()).filter(l => l.quality.qualityTier !== 'C' && l.quality.pipelineFit !== 'incompatible'))));
+  api.post('/match-loras', c => c.json(matchLoras(store, graded(dir, loras.active()).filter(l => l.quality.qualityTier !== 'C' && l.quality.pipelineFit !== 'incompatible'))));
   api.post('/poses/:poseId/bindings', async c => {
     const data = z.object({ loraId: z.string(), recommendedStrength: strength.optional(),
       priority: z.int().default(1), notes: z.string().default('') }).parse(await c.req.json());
-    const lora = loras.get(data.loraId);
+    const lora = loras.requireActive(data.loraId);
     const id = c.req.param('poseId');
     if (!store.list().some(p => p.poseId === id)) throw new LabError('Unknown pose', 404);
     store.run(db => db.prepare(`INSERT INTO v2_action_lora_bindings

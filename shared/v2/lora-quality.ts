@@ -1,4 +1,5 @@
-import type { Lora } from './lab.ts';
+import { protectedWeight, weightNames } from './lora-delete.ts';
+import type { Lora, LoraCatalogRole } from './lab.ts';
 
 export const pipelineModes = ['ref2va', 'fl2v_i2v', 'both', 'h3_general'] as const;
 export type PipelineMode = typeof pipelineModes[number];
@@ -21,7 +22,7 @@ export type Stats = {
 };
 export type LoraQualityMetrics = Stats & {
   pipelineFit: PipelineFit;
-  pipelineFitOverride: PipelineMode | null;
+  pipelineFitOverride: PipelineFit | null;
   qualityScore: number;
   qualityTier: QualityTier;
   breakdown: {
@@ -46,8 +47,18 @@ function mode(text: string) {
   if (frame) return 'fl2v_i2v';
 }
 
+export function classifyCatalogRole(item: Lora, fit: PipelineFit): LoraCatalogRole {
+  if (protectedWeight(item)) return 'system_turbo';
+  return fit === 'incompatible' ? 'incompatible' : 'lora';
+}
+
 export function classifyPipelineFit(item: Lora, source?: LegacySource, stats?: Stats, summary = ''): PipelineFit {
-  if (source?.compatible === false) return 'incompatible';
+  const names = weightNames(item).join('\n');
+  if (source?.compatible === false || /^NF-22-/im.test(names)) return 'incompatible';
+  const base = stats?.baseModel ?? item.baseModel;
+  const model = [item.fileName, item.originalFileName, item.displayName, base].join('\n');
+  const other = /(?:^|[^a-z])wan[ ._-]*2(?!\d)/i.test(model) || /^(?:sdxl|sd [123]|flux|krea|hunyuan|ltx)/i.test(base ?? '');
+  if (other && !/h[ _-]*3|minimax/i.test(model)) return 'incompatible';
   const identity = [item.fileName, item.displayName, ...item.tags, stats?.baseModel, stats?.baseModelType,
     ...stats?.tags ?? []].join('\n');
   const lines = [item.usageGuide, source?.original].join('\n').replaceAll('\\_', '_')
@@ -64,8 +75,8 @@ export function classifyPipelineFit(item: Lora, source?: LegacySource, stats?: S
 }
 
 export function grade(item: Lora, stats: Stats, fit: PipelineFit, prefs: AuthorPrefs, source?: LegacySource,
-  pipelineFitOverride: PipelineMode | null = null): LoraQualityMetrics {
-  if (fit !== 'incompatible' && pipelineFitOverride) fit = pipelineFitOverride;
+  pipelineFitOverride: PipelineFit | null = null): LoraQualityMetrics {
+  if (pipelineFitOverride) fit = pipelineFitOverride;
   const fitScore = { ref2va: 35, both: 35, h3_general: 22, fl2v_i2v: 8, incompatible: 0 }[fit];
   const prompt = item.recommendedParams?.samplePrompt?.trim();
   const examples = item.examples ?? [];

@@ -37,7 +37,7 @@ export async function prepareBatch(dir: string, send: typeof fetch, store: Retur
     item.expandTraceId = null;
     store.save(item);
     try {
-      const lora = loras.get(item.loraId);
+      const lora = loras.requireActive(item.loraId);
       const card = readCard(dir, item.loraId);
       const triggers = item.includeTriggerWords ? lora.triggerWords : '';
       const pose = item.poseId && audit.run(db => db.prepare('SELECT name_zh,staging_guidance_en FROM v2_action_poses WHERE pose_id=?').get(item.poseId));

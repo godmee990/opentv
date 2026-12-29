@@ -1,3 +1,4 @@
+import { refreshRoles } from './catalog-role.ts';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -42,6 +43,11 @@ export function auditStore(dir: string) {
           " GENERATED ALWAYS AS (json_extract(record,'$." + field + "'))");
       }
       db.exec('CREATE TABLE IF NOT EXISTS v2_legacy_loras (id TEXT PRIMARY KEY, record TEXT NOT NULL)');
+      if (!columns.has('catalog_role')) {
+        db.exec("BEGIN IMMEDIATE; ALTER TABLE v2_loras ADD COLUMN catalog_role TEXT NOT NULL DEFAULT 'lora'");
+        refreshRoles(db);
+        db.exec('COMMIT');
+      }
       return work(db);
     } finally {
       db.close();

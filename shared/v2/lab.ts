@@ -25,7 +25,11 @@ export type PerformanceCard = CardFields & {
   status: 'pending' | 'ready' | 'failed'; traceId: string | null; error: string | null;
   manualOverride: boolean; updatedAt: string;
 };
+export const catalogRoles = ['lora', 'system_turbo', 'incompatible'] as const;
+export type LoraCatalogRole = typeof catalogRoles[number];
 export type Lora = Review & {
+  catalogRole: LoraCatalogRole;
+  baseModel?: string;
   performanceCard?: PerformanceCard;
   boundToPose?: boolean;
   installedVolumeId?: string; installedFileName?: string; legacyId?: string; originalFileName?: string; legacyFileNames?: string[]; installStatus?: Transfer['status'];
@@ -37,6 +41,7 @@ export type Lora = Review & {
   category: string; tags: string[]; sourceStatus: 'manual' | 'synced'; createdAt: string; updatedAt: string;
 };
 export function needsCard(item: Lora, scope = 'curated', force = false) {
+  if (item.catalogRole !== 'lora') return false;
   if (!force && (item.performanceCard?.manualOverride || item.performanceCard?.status === 'ready')) return false;
   return item.installStatus === 'installed' || (scope === 'curated' &&
     (item.boundToPose || item.quality?.qualityTier === 'S' || item.quality?.qualityTier === 'A'));

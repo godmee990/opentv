@@ -49,8 +49,8 @@ export interface Batch extends Omit<BatchInput, 'loraIds' | 'poseId'> {
 }
 
 export function benchmarkCandidates(items: Lora[], preset: 'installed' | 'curated') {
-  return items.filter(item => preset === 'installed' ? item.installStatus === 'installed' && !item.rating :
-    item.quality && ['S', 'A'].includes(item.quality.qualityTier) && ['ref2va', 'both'].includes(item.quality.pipelineFit));
+  return items.filter(item => item.catalogRole === 'lora' && (preset === 'installed' ? item.installStatus === 'installed' && !item.rating :
+    item.quality && ['S', 'A'].includes(item.quality.qualityTier) && ['ref2va', 'both'].includes(item.quality.pipelineFit)));
 }
 
 export function canRetryItem(item: BatchItem) {

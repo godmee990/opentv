@@ -38,7 +38,7 @@ export function groupDirectorLoras(loras: Lora[], pose?: Pick<ActionPose, 'bindi
   const others: Lora[] = [];
   const installed = (a: Lora) => Number((transfers[a.id]?.status ?? a.installStatus) === 'installed');
   for (const item of loras) {
-    if (item.rating === 'rejected' || item.quality?.qualityScore === 0 || item.quality?.pipelineFit === 'incompatible') continue;
+    if (item.catalogRole !== 'lora' || item.rating === 'rejected' || item.quality?.qualityScore === 0 || item.quality?.pipelineFit === 'incompatible') continue;
     (bound.has(item.id) ? linked : others).push(item);
   }
   for (const group of [linked, others]) group.sort((a, b) => installed(b) - installed(a)

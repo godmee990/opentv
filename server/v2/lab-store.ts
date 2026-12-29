@@ -1,3 +1,4 @@
+import { refreshRoles } from './catalog-role.ts';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { ratings, roles, orderAssets, type Lora, type LoraRun, type ReferenceAsset } from '../../shared/v2/lab.ts';
@@ -11,7 +12,7 @@ const params = z.object({
 }).partial();
 export const loraInput = review.extend({
   fileName: z.string().min(1).refine(name => !!name.trim()), displayName: z.string().trim().min(1),
-  civitaiModelId: z.string(), civitaiVersionId: z.string(),
+  baseModel: z.string(), civitaiModelId: z.string(), civitaiVersionId: z.string(),
   usageGuide: z.string(), recommendedParams: params, downloadUrl: z.string(), sourceUrl: z.string(),
   sha256: z.string().regex(/^[a-f0-9]{64}$/), fileSizeBytes: z.int().positive(),
   examples: z.array(params.extend({
@@ -27,9 +28,9 @@ export const assetInput = z.object({
 
 export function labStore(dir: string) {
   const { run } = auditStore(dir);
-  function table<T>(name: string) {
+  function table<T>(name: string, record = 'record') {
     function get(id: string): T {
-      const row = run(db => db.prepare('SELECT record FROM ' + name + ' WHERE id=?').get(id));
+      const row = run(db => db.prepare('SELECT ' + record + ' AS record FROM ' + name + ' WHERE id=?').get(id));
       if (!row) throw new LabError('Record not found', 404);
       return JSON.parse(String(row.record));
     }
@@ -39,7 +40,7 @@ export function labStore(dir: string) {
       return item;
     }
     function list(where = '', ...args: string[]): T[] {
-      return run(db => db.prepare('SELECT record FROM ' + name + where + ' ORDER BY rowid DESC').all(...args)
+      return run(db => db.prepare('SELECT ' + record + ' AS record FROM ' + name + where + ' ORDER BY rowid DESC').all(...args)
         .map(row => JSON.parse(String(row.record))));
     }
     function remove(id: string) {
@@ -47,7 +48,26 @@ export function labStore(dir: string) {
     }
     return { get, save, list, remove };
   }
-  const loras = table<Lora>('v2_loras');
+  const catalog = table<Lora>('v2_loras', "json_set(record,'$.catalogRole',catalog_role)");
+  const loras = {
+    ...catalog,
+    active: () => catalog.list(" WHERE catalog_role='lora'"),
+    requireActive(id: string) {
+      const item = catalog.get(id);
+      if (item.catalogRole !== 'lora') throw new LabError('Excluded LoRA (' + item.catalogRole + '): ' + item.fileName);
+      return item;
+    },
+    save(id: string, item: Lora) {
+      run(db => {
+        db.exec('BEGIN IMMEDIATE');
+        db.prepare('INSERT INTO v2_loras(id,record) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET record=excluded.record')
+          .run(id, JSON.stringify({ ...item, catalogRole: undefined }));
+        refreshRoles(db, id);
+        db.exec('COMMIT');
+      });
+      return catalog.get(id);
+    },
+  };
   const assets = table<ReferenceAsset>('v2_reference_assets');
   const runs = table<LoraRun>('v2_lora_runs');
   function upsert(input: z.infer<typeof loraInput>, id?: string) {
@@ -59,7 +79,7 @@ export function labStore(dir: string) {
     const old = existing;
     const now = new Date().toISOString();
     const item: Lora = {
-      id: randomUUID(), displayName: fileName, triggerWords: '', defaultStrength: 1, category: '',
+      catalogRole: 'lora', id: randomUUID(), displayName: fileName, triggerWords: '', defaultStrength: 1, category: '',
       tags: [], rating: null, notes: '', createdAt: now, ...old, ...input, fileName, updatedAt: now,
       sourceStatus: old?.fileName === fileName ? old.sourceStatus : 'manual',
     };
