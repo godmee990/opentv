@@ -1,3 +1,4 @@
+import { fitsRef2VA } from '@shared/v2/lora-quality';
 import { BatchButton } from './BatchButton';
 import { qualityLabel, useJob } from './LoraQuality';
 import { useEffect, useState } from 'react';
@@ -94,7 +95,7 @@ export function LabLibrary({ model, selected, choose, update, revision, fail, tr
     </details>;
   }
   const matches = items.filter(item => (!rating || item.rating === rating) &&
-    (!tier || tier.includes(item.quality?.qualityTier ?? '-')) && (!fit || item.quality?.pipelineFit === fit) &&
+    (!tier || tier.includes(item.quality?.qualityTier ?? '-')) && (!fit || fitsRef2VA(item.quality?.pipelineFit)) &&
     [item.fileName, item.originalFileName ?? '', ...item.legacyFileNames ?? [], item.displayName, item.category,
       item.notes, item.triggerWords, ...item.tags]
       .some(value => value.toLowerCase().includes(query.toLowerCase())));

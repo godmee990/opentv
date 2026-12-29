@@ -1,10 +1,10 @@
 import { useEffect, useEffectEvent, useState } from 'react';
 import { Button } from 'open-design-ui/button';
-import type { JobStatus, LoraQualityMetrics } from '@shared/v2/lora-quality';
+import { pipelineModes, type JobStatus, type LoraQualityMetrics } from '@shared/v2/lora-quality';
 import { lab } from '../api/lab';
 import { useI18n } from '../store/useI18n';
 
-const tags = { ref2va: 'Ref2VA', h3_general: 'H3', fl2v_i2v: 'FL2V/I2V', incompatible: '×' };
+const tags = { ref2va: 'Ref2VA', h3_general: 'H3', fl2v_i2v: 'FL2VA/I2V', both: 'Ref2VA+FL2VA', incompatible: '×' };
 export function qualityLabel(q?: LoraQualityMetrics) {
   return q ? '[' + q.qualityTier + '] ' + tags[q.pipelineFit] : '';
 }
@@ -46,8 +46,8 @@ export function useJob(status: () => Promise<JobStatus>, done: () => Promise<voi
   return { start, progress, running: job?.status === 'running', traceId: job?.traceId };
 }
 
-export function QualityDetail({ q, reload, fail }: {
-  q: LoraQualityMetrics; reload: () => Promise<void>; fail: (e: Error) => void;
+export function QualityDetail({ id, q, reload, fail }: {
+  id: string; q: LoraQualityMetrics; reload: () => Promise<void>; fail: (e: Error) => void;
 }) {
   const t = useI18n().v2.lab;
   async function set(key?: 'trustedAuthors' | 'blockedAuthors') {
@@ -61,6 +61,17 @@ export function QualityDetail({ q, reload, fail }: {
   }
   return <section className="lab-quality">
     <strong>{qualityLabel(q)} · {t.breakdown} {q.qualityScore}/100</strong>
+    <label>{t.fit} <select name="pipelineFitOverride" disabled={q.pipelineFit === 'incompatible'}
+      value={q.pipelineFitOverride ?? ''} onChange={e => {
+        const fit = pipelineModes.find(mode => mode === e.target.value) ?? null;
+        lab.setFit(id, fit).then(reload).catch(fail);
+      }}>
+      <option value="">{t.automaticFit}</option>
+      <option value="ref2va">{tags.ref2va}</option>
+      <option value="fl2v_i2v">{tags.fl2v_i2v}</option>
+      <option value="both">{t.both} · {tags.both}</option>
+      <option value="h3_general">{t.general}</option>
+    </select></label>
     <div>{t.fit} {q.breakdown.fitScore}/35 · {t.completeness} {q.breakdown.completenessScore}/25</div>
     <div>Civitai {q.breakdown.communityScore}/25 · {t.downloads} {q.downloadCount ?? '—'} · {t.likes} {q.thumbsUpCount ?? '—'}</div>
     {q.author && <div className="v2-actions">{q.author} · {q.breakdown.authorScore}/15

@@ -1,4 +1,4 @@
-import type { AuthorPrefs, JobStatus } from '@shared/v2/lora-quality';
+import type { AuthorPrefs, JobStatus, PipelineMode, LoraQualityMetrics } from '@shared/v2/lora-quality';
 import type { SshBinding } from '@shared/v2/types';
 import type { PerformanceCard, CardFields, Transfer, Expansion, Lora, LoraRun, ReferenceAsset, Render, Review, Shot } from '@shared/v2/lab';
 import { apiRequest as request } from './client';
@@ -14,6 +14,8 @@ export const lab = {
     request<JobStatus & { performanceCard?: PerformanceCard }>('/v2/loras/extract-cards', post({ loraId, force })),
   saveCard: (id: string, fields: Partial<CardFields>) =>
     request<PerformanceCard>('/v2/loras/' + id + '/card', put(fields)),
+  setFit: (id: string, pipelineFitOverride: PipelineMode | null) =>
+    request<LoraQualityMetrics>('/v2/loras/' + id + '/pipeline-fit', put({ pipelineFitOverride })),
   quality: () => request<JobStatus>('/v2/loras/quality-status'),
   refresh: () => request<JobStatus>('/v2/loras/refresh-quality', post({ fetchCivitai: true })),
   authors: () => request<AuthorPrefs>('/v2/loras/author-prefs'),

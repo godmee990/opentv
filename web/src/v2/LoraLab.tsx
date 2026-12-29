@@ -180,7 +180,7 @@ export function LoraLab({ settings, openTrace, configure, reference }: {
       {!lora ? <p>{copy.select}</p> : <>
         <section className="lab-panel">
           <LabInstall key={lora.id} item={lora} transfer={transfers[lora.id]} install={install} fail={fail} />
-          {lora.quality && <QualityDetail q={lora.quality} reload={reload} fail={fail} />}
+          {lora.quality && <QualityDetail id={lora.id} q={lora.quality} reload={reload} fail={fail} />}
           <CardEditor key={lora.id} item={lora} fail={fail} openTrace={openTrace} refresh={() => reload().catch(fail)} />
           <LabCard key={'card-' + lora.id} item={lora} shot={shot} patch={patch} update={setLora} fail={fail} openTrace={openTrace}
             saveTriggers={triggerWords => perform(async () => setLora(await lab.save({ id: lora.id, triggerWords })))} />

@@ -1,9 +1,14 @@
 import type { Lora } from './lab.ts';
 
-export type PipelineFit = 'ref2va' | 'h3_general' | 'fl2v_i2v' | 'incompatible';
+export const pipelineModes = ['ref2va', 'fl2v_i2v', 'both', 'h3_general'] as const;
+export type PipelineMode = typeof pipelineModes[number];
+export type PipelineFit = PipelineMode | 'incompatible';
 export type QualityTier = 'S' | 'A' | 'B' | 'C';
 export type AuthorPrefs = { trustedAuthors: string[]; blockedAuthors: string[] };
 export type Stats = {
+  baseModel?: string | null;
+  baseModelType?: string | null;
+  tags?: string[];
   author: string;
   civitaiModelId: string | null;
   civitaiVersionId: string | null;
@@ -16,6 +21,7 @@ export type Stats = {
 };
 export type LoraQualityMetrics = Stats & {
   pipelineFit: PipelineFit;
+  pipelineFitOverride: PipelineMode | null;
   qualityScore: number;
   qualityTier: QualityTier;
   breakdown: {
@@ -28,16 +34,36 @@ export type JobStatus = {
   processed: number; total: number; succeeded: number; failed: number; error?: string; traceId?: string;
 };
 export type LegacySource = { original?: string; compatible?: boolean; model?: string; version?: string };
-export function pipelineFit(item: Lora, source?: LegacySource): PipelineFit {
-  if (source?.compatible === false) return 'incompatible';
-  const text = [item.fileName, item.displayName, ...item.tags, item.usageGuide, source?.original].join(' ');
-  if (/(?:ref(?:erence)?|r)[ _-]*(?:2|to)[ _-]*v/i.test(text)) return 'ref2va';
-  if (/fl[ _-]*2[ _-]*v|i2v|first[\W_]*(?:and[\W_]*)?last[\W_]*frame/i.test(text)) return 'fl2v_i2v';
-  return 'h3_general';
+export function fitsRef2VA(fit?: PipelineFit) {
+  return fit === 'ref2va' || fit === 'both';
 }
 
-export function grade(item: Lora, stats: Stats, fit: PipelineFit, prefs: AuthorPrefs, source?: LegacySource): LoraQualityMetrics {
-  const fitScore = { ref2va: 35, h3_general: 22, fl2v_i2v: 8, incompatible: 0 }[fit];
+function mode(text: string) {
+  const ref = /(?:^|[^a-z0-9])(?:ref(?:erence)?|r)[ _-]*(?:2|to)[ _-]*v(?:ideo|a)?(?![a-z])/i.test(text);
+  const frame = /(?:^|[^a-z0-9])(?:fl[ _-]*2[ _-]*va?|i2va?|first[\W_]*(?:and[\W_]*)?last)(?![a-z])/i.test(text);
+  if (ref && frame) return 'both';
+  if (ref) return 'ref2va';
+  if (frame) return 'fl2v_i2v';
+}
+
+export function classifyPipelineFit(item: Lora, source?: LegacySource, stats?: Stats, summary = ''): PipelineFit {
+  if (source?.compatible === false) return 'incompatible';
+  const identity = [item.fileName, item.displayName, ...item.tags, stats?.baseModel, stats?.baseModelType,
+    ...stats?.tags ?? []].join('\n');
+  const lines = [item.usageGuide, source?.original].join('\n').replaceAll('\\_', '_').split(/\r?\n/)
+    .filter(line => !/prompts?|templates?|\[reference generation\]|https?:\/\//i.test(line));
+  const training = lines.filter(line => /training mode|trained (?:for|on|with)|supports?\b/i.test(line));
+  const card = item.performanceCard;
+  return mode([...training, identity].join('\n'))
+    ?? mode(lines.filter(line => /base model|lora/i.test(line)).join('\n'))
+    ?? mode([summary, card?.summaryEn, card?.summaryZh].join('\n'))
+    ?? mode(lines.join('\n')) ?? 'h3_general';
+}
+
+export function grade(item: Lora, stats: Stats, fit: PipelineFit, prefs: AuthorPrefs, source?: LegacySource,
+  pipelineFitOverride: PipelineMode | null = null): LoraQualityMetrics {
+  if (fit !== 'incompatible' && pipelineFitOverride) fit = pipelineFitOverride;
+  const fitScore = { ref2va: 35, both: 35, h3_general: 22, fl2v_i2v: 8, incompatible: 0 }[fit];
   const prompt = item.recommendedParams?.samplePrompt?.trim();
   const examples = item.examples ?? [];
   const script = examples.some(e => e.prompt?.trim()) || (prompt && prompt !== item.triggerWords.trim())
@@ -55,7 +81,7 @@ export function grade(item: Lora, stats: Stats, fit: PipelineFit, prefs: AuthorP
   const total = fitScore + completenessScore + communityScore + authorScore;
   const qualityScore = blocked || manualOverride === 'rejected' ? 0 : manualOverride === 'excellent' ? Math.max(95, total) : total;
   const qualityTier = qualityScore >= 78 ? 'S' : qualityScore >= 62 ? 'A' : qualityScore >= 45 ? 'B' : 'C';
-  return { ...stats, pipelineFit: fit, qualityScore, qualityTier,
+  return { ...stats, pipelineFitOverride, pipelineFit: fit, qualityScore, qualityTier,
     breakdown: { fitScore, completenessScore, communityScore, authorScore, manualOverride } };
 }
 

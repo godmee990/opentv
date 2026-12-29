@@ -11,7 +11,7 @@ import { settingsStore } from '../server/v2/settings.ts';
 import { promptStore } from '../server/v2/prompt-registry.ts';
 import { auditStore } from '../server/v2/llm-audit-store.ts';
 import { graded } from '../server/v2/quality-store.ts';
-import { grade, pipelineFit } from '../shared/v2/lora-quality.ts';
+import { grade, classifyPipelineFit } from '../shared/v2/lora-quality.ts';
 
 function fixture(t: TestContext, send: typeof fetch) {
   const dir = mkdtempSync(join(tmpdir(), 'quality-'));
@@ -38,9 +38,9 @@ test('fit, completeness, community and manual grade precedence', t => {
   const item = lab.upsert({ fileName: 'Ref2VA_FL2V', triggerWords: 'pose', examples: [
     { id: '1', mediaKind: 'video', url: 'https://example.org', prompt: 'example' },
   ] });
-  assert.equal(pipelineFit(item), 'ref2va');
-  assert.equal(pipelineFit(item, { compatible: false }), 'incompatible');
-  assert.equal(pipelineFit({ ...item, fileName: 'first-last-frame', displayName: 'I2V' }), 'fl2v_i2v');
+  assert.equal(classifyPipelineFit(item), 'both');
+  assert.equal(classifyPipelineFit(item, { compatible: false }), 'incompatible');
+  assert.equal(classifyPipelineFit({ ...item, fileName: 'first-last-frame', displayName: 'I2V' }), 'fl2v_i2v');
   const q = graded(dir, [item])[0].quality;
   const [legacy] = graded(dir, [{ ...item, legacyId: 'record', examples: [], civitaiModelId: 'lora' }],
     new Map([['record', { original: 'https://civitai.com/models/42?modelVersionId=99\n**Example prompt:**\nTurn' }]]));
@@ -57,6 +57,28 @@ test('fit, completeness, community and manual grade precedence', t => {
   assert.equal(grade(item, stats, 'ref2va', { ...prefs, blockedAuthors: ['Sample'] }).qualityScore, 0);
   item.rating = 'rejected';
   assert.equal(grade(item, stats, 'ref2va', prefs).qualityTier, 'C');
+});
+
+test('training declarations outrank prompt headings and manual choices survive refresh', async t => {
+  const { lab, request } = fixture(t, async () => assert.fail('offline'));
+  const item = lab.upsert({ fileName: 'h3.safetensors',
+    usageGuide: 'Training Mode: FL2VA LoRA\n**Ref2VA Prompts**\n[reference generation]' });
+  assert.equal(classifyPipelineFit(item), 'fl2v_i2v');
+  const plain = { ...item, usageGuide: '[reference generation]' };
+  assert.equal(classifyPipelineFit(plain), 'h3_general');
+  for (const tag of ['Ref2VA', 'r2v', 'reference-to-video', 'reference to video']) {
+    assert.equal(classifyPipelineFit({ ...plain, tags: [tag] }), 'ref2va');
+  }
+  assert.equal(classifyPipelineFit(plain, undefined, undefined, 'Trained on FL2VA'), 'fl2v_i2v');
+  const set = (pipelineFitOverride: string | null) =>
+    request('/loras/' + item.id + '/pipeline-fit', 'PUT', { pipelineFitOverride });
+  await set('both');
+  await request('/loras/refresh-quality', 'POST', { fetchCivitai: false });
+  const [saved] = await request('/loras');
+  assert.equal(saved.quality.pipelineFitOverride, 'both');
+  assert.equal(saved.quality.pipelineFit, 'both');
+  assert.equal(saved.quality.breakdown.fitScore, 35);
+  assert.equal((await set(null)).pipelineFit, 'fl2v_i2v');
 });
 
 for (const code of [403, 429]) test('exact version stats persist across a ' + code + ' stop', async t => {
@@ -146,7 +168,7 @@ test('Civitai key stays masked across patches and authenticates exact and fallba
     if (String(url).endsWith('models/2')) return new Response('', { status: 404 });
     if (String(url).endsWith('model-versions/33')) return Response.json({ id: 33, stats: { downloadCount: 8 } });
     return Response.json({ id: 1, nsfw: true, creator: { username: 'Maker' }, stats: { downloadCount: 100 },
-      modelVersions: [{ id: 11, stats: { downloadCount: 5, thumbsUpCount: 3 } }] });
+      modelVersions: [{ id: 11, baseModelType: 'FL2VA', stats: { downloadCount: 5, thumbsUpCount: 3 } }] });
   });
   for (const patch of [{ civitai: { apiKey: 'synthetic-1234' } }, { civitai: { apiKey: ' ' } }, { openrouter: { maxRetries: 0 } }, undefined]) {
     const settings = await request('/settings', patch ? 'PUT' : 'GET', patch);
@@ -159,6 +181,7 @@ test('Civitai key stays masked across patches and authenticates exact and fallba
   assert.equal(calls.length, 3);
   const items = await request('/loras');
   const quality = (id: string) => items.find((item: { fileName: string }) => item.fileName === id).quality;
+  assert.equal(quality('11').pipelineFit, 'fl2v_i2v');
   assert.equal(quality('11').author, 'Maker');
   assert.equal(quality('11').downloadCount, 5);
   assert.equal(quality('11').thumbsUpCount, 3);

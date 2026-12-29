@@ -5,9 +5,11 @@ import type { JobStatus, Stats } from '../../shared/v2/lora-quality.ts';
 const count = z.number().nonnegative().nullish();
 const counters = z.object({ downloadCount: count, thumbsUpCount: count, thumbsDownCount: count, commentCount: count });
 const id = z.union([z.number(), z.string()]).transform(String);
+const metadata = { baseModel: z.string().nullish(), baseModelType: z.string().nullish() };
 const modelSchema = z.object({
+  ...metadata, tags: z.array(z.string()).optional(),
   id, stats: counters.nullish(), creator: z.object({ username: z.string() }).nullish(),
-  modelVersions: z.array(z.object({ id, stats: counters.nullish() })).optional(),
+  modelVersions: z.array(z.object({ ...metadata, id, stats: counters.nullish() })).optional(),
 });
 const response = z.object({ items: z.array(modelSchema) });
 
@@ -61,7 +63,8 @@ export async function fetchStats(rows: Map<string, Stats>, send: typeof fetch, j
       job.failed++;
     } else {
       save(key, { ...old, author: model?.creator?.username || old.author, statsStatus: 'ok',
-        statsFetchedAt: new Date().toISOString(), downloadCount, thumbsUpCount,
+        baseModel: version?.baseModel ?? model?.baseModel, baseModelType: version?.baseModelType ?? model?.baseModelType,
+        tags: model?.tags, statsFetchedAt: new Date().toISOString(), downloadCount, thumbsUpCount,
         thumbsDownCount: value('thumbsDownCount'), commentCount: value('commentCount') });
       job.succeeded++;
     }

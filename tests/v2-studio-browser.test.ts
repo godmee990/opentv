@@ -167,6 +167,12 @@ test('v2 shows presets, persists action titles and resumes download progress in 
     await click('.v2-studio > .v2-actions button:nth-child(4)');
     await confirmBatch('cards', 'loras/extract-cards', 1);
     await click('.lab-list button[title="fixture_ref2va.safetensors"]');
+    const override = 'select[name=pipelineFitOverride]';
+    await page.waitForSelector(override);
+    await page.select(override, 'fl2v_i2v');
+    await page.waitForFunction(() => document.querySelector('.lab-quality strong')?.textContent?.includes('FL2VA'));
+    await page.select(override, '');
+    await page.waitForFunction(() => document.querySelector('.lab-quality strong')?.textContent?.includes('Ref2VA'));
     await click('.lab-panel .v2-card summary');
     await page.waitForSelector('textarea[name=cameraAnglesEn]', { visible: true });
     await click('[data-card-trace]');

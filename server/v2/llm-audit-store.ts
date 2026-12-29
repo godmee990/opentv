@@ -28,6 +28,9 @@ export function auditStore(dir: string) {
         CREATE INDEX IF NOT EXISTS runs_by_lora ON v2_lora_runs(json_extract(record,'$.loraId'));
         CREATE TABLE IF NOT EXISTS v2_prompt_overrides (
           slot_id TEXT PRIMARY KEY, custom_text TEXT NOT NULL, note TEXT NOT NULL, updated_at TEXT NOT NULL)`);
+      if (!db.prepare('PRAGMA table_info(v2_lora_quality)').all().some(row => row.name === 'pipelineFitOverride')) {
+        db.exec('ALTER TABLE v2_lora_quality ADD COLUMN pipelineFitOverride TEXT');
+      }
       const columns = new Set(db.prepare('PRAGMA table_xinfo(v2_loras)').all().map(row => row.name));
       for (const key of ['installStatus', 'legacyFileNamesJson', 'downloadUrl', 'fileSizeBytes', 'sha256', 'usageGuide',
         'recommendedParamsJson', 'examplesJson', 'sourceUrl', 'civitaiModelId', 'civitaiVersionId']) {

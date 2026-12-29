@@ -1,7 +1,7 @@
 import copy from './prompt-copy.json' with { type: 'json' };
 import { z } from 'zod';
 import type { ActionPose } from '../../shared/v2/actions.ts';
-import type { JobStatus } from '../../shared/v2/lora-quality.ts';
+import { fitsRef2VA, type JobStatus } from '../../shared/v2/lora-quality.ts';
 import { transaction, type ActionStore } from './action-store.ts';
 import { corpus, termsFor } from './action-match.ts';
 import { graded } from './quality-store.ts';
@@ -32,7 +32,7 @@ function recall(pose: ActionPose, catalog: ReturnType<typeof corpus>[], excluded
     }
     if (!fidelity) return [];
     const q = lora.quality!;
-    const rank = fidelity + q.qualityScore / 5 + (q.pipelineFit === 'ref2va' ? 8 : 0)
+    const rank = fidelity + q.qualityScore / 5 + (fitsRef2VA(q.pipelineFit) ? 8 : 0)
       + (lora.installStatus === 'installed' ? 6 : 0);
     return [{ lora, rank }];
   }).sort((a, b) => b.rank - a.rank).slice(0, 10).map(({ lora }) => lora);
