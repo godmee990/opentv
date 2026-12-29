@@ -45,6 +45,7 @@ test('batch confirmation, contact strips, keyboard grading and purge in both lan
     }
     let calls = 0;
     const gate = Promise.withResolvers<void>();
+    const renderGate = Promise.withResolvers<void>();
     let deletes = 0;
     const mock: typeof fetch = async url => {
       const path = new URL(String(url)).pathname;
@@ -53,7 +54,10 @@ test('batch confirmation, contact strips, keyboard grading and purge in both lan
         await gate.promise;
         return Response.json({ choices: [{ message: { content: '{"draftZh":"Demo","draftEn":"Demo"}' } }] });
       }
-      if (path === '/api/ref2va') return Response.json({ origin: config.localH3.comfyUrl });
+      if (path === '/api/ref2va') {
+        await renderGate.promise;
+        return Response.json({ origin: config.localH3.comfyUrl });
+      }
       if (path.endsWith('/result.mp4')) return new Response(new Uint8Array(readFileSync(video)));
       return Response.json({ id: path.split('/').at(-1), prompt_id: 'mock', url: path + '/result.mp4' });
     };
@@ -92,6 +96,8 @@ test('batch confirmation, contact strips, keyboard grading and purge in both lan
     const boxes = '.eval-studio details[open] input[type=checkbox]';
     await click(clear + ':enabled');
     await page.waitForSelector(all + ':enabled');
+    assert.equal((await page.$$('.eval-progress[data-state=pending] progress[value="0"]')).length, 23);
+    assert.ok(await page.$('summary progress[value="0"]'));
     assert.equal((await page.$$(boxes)).length, 23);
     assert.equal((await page.$$(boxes + ':checked')).length, 0);
     await click(all + ':enabled');
@@ -111,6 +117,12 @@ test('batch confirmation, contact strips, keyboard grading and purge in both lan
     assert.match(await page.$eval(modal, el => el.textContent), /3 .{0,2}LoRA/);
     await click(modal + ' [data-confirm]');
     await page.waitForSelector('.eval-studio > .v2-actions [data-eval-cancel]');
+    const generating = '.lab-panel > .eval-progress[data-state=preparing]';
+    assert.equal((await page.$$(generating + ' progress[value="25"]')).length, 2);
+    const initial = await page.$eval(generating, el => el.textContent);
+    assert.ok(initial.includes(config.openrouter.sensitiveModel));
+    await page.waitForFunction((s, text) => document.querySelector(s)?.textContent !== text, {}, generating, initial);
+    assert.ok(await page.$('summary progress[value="33"]'));
     await click('summary [data-eval-cancel]');
     await page.waitForSelector('.eval-studio details[open] .eval-controls:not(:has([data-eval-cancel]))');
     gate.resolve();
@@ -131,8 +143,14 @@ test('batch confirmation, contact strips, keyboard grading and purge in both lan
     assert.equal(calls, 2);
     await click('[data-batch=eval]');
     await click(modal + ' [data-confirm]');
+    await page.waitForSelector('[data-eval-start]:enabled');
+    assert.equal((await page.$$('.eval-progress[data-state=prepared] progress[value="50"]')).length, 2);
     await click('[data-eval-start]:enabled');
+    await page.waitForSelector('.eval-progress[data-state=rendering] progress[value="65"]');
+    renderGate.resolve();
     await page.waitForFunction(() => document.querySelectorAll('.eval-strip img').length === 8);
+    assert.equal((await page.$$('.eval-progress[data-state=succeeded] progress[value="100"]')).length, 2);
+    assert.ok(await page.$('summary progress[value="100"]'));
     assert.equal(calls, 4);
     await click('.eval-strip button');
     await click('.eval-lightbox[open] button');

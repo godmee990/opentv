@@ -7,10 +7,21 @@ import test from 'node:test';
 import { runCommand } from '../server/child-processes.ts';
 import { resolveMediaBinaries } from '../server/media/ffmpeg.ts';
 import { actionStore } from '../server/v2/action-store.ts';
+import { batchStore } from '../server/v2/batch-store.ts';
 import { labStore } from '../server/v2/lab-store.ts';
 import { v2Routes } from '../server/v2/routes.ts';
 import { settingsStore } from '../server/v2/settings.ts';
-import type { Batch } from '../shared/v2/batch-eval.ts';
+import { batchProgress, itemProgress, type Batch } from '../shared/v2/batch-eval.ts';
+
+test('batch rows map preparation, installation, rendering and terminal states to progress', () => {
+  for (const [status, value] of Object.entries({
+    pending: 0, preparing: 25, prepared: 50, installing: 55, rendering: 65, succeeded: 100, failed: 100, skipped: 0,
+  })) assert.equal(itemProgress({ status: status as Batch['items'][number]['status'] }), value);
+  for (const percent of [0, 50, 100]) {
+    assert.equal(itemProgress({ status: 'installing', downloadPercent: percent }), 55 + percent / 10);
+    assert.equal(itemProgress({ status: 'rendering', run: { createdAt: '', progressPercent: percent } }), 65 + percent * 0.3);
+  }
+});
 
 test('both passes use fixed references, audited drafts and serial renders with recoverable failures', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'eval-test-'));
@@ -109,11 +120,23 @@ test('both passes use fixed references, audited drafts and serial renders with r
   await request(path + '/start', {});
   await request(path + '/pause', {});
   await request(path + '/items/' + b.items[2].itemId + '/skip', {});
-  await wait(b.batchId, b => b.items[0].status === 'failed');
+  const oldRun = (await wait(b.batchId, b => b.items[0].status === 'failed')).items[0].runId;
+  assert.ok(oldRun);
   assert.equal(forms.length, 1);
-  await request(path + '/items/' + b.items[0].itemId + '/retry', {});
+  const retrying = await request(path + '/items/' + b.items[0].itemId + '/retry', {});
+  assert.equal(retrying.status, 'running');
+  assert.equal(retrying.items[0].status, 'rendering');
+  assert.equal(retrying.items[0].runId, null);
+  assert.equal(retrying.items[0].error, null);
+  const retried = await wait(b.batchId, b => b.items[0].status === 'succeeded');
+  assert.ok(retried.items[0].runId);
+  assert.notEqual(retried.items[0].runId, oldRun);
+  assert.equal(forms.length, 2);
+  assert.equal(retried.items[1].status, 'prepared');
   await request(path + '/start', {});
   const completed = await wait(b.batchId, b => b.status === 'completed');
+  assert.equal(batchProgress(completed).percent, 100);
+  assert.equal(batchProgress(completed).included.length, 2);
   assert.equal(peak, 1);
   assert.equal(forms.length, 3);
   for (const form of forms) {
@@ -170,4 +193,34 @@ test('both passes use fixed references, audited drafts and serial renders with r
   assert.match(item.error ?? '', /finishReason: length/);
   const fallback = await (await api.request('/llm-logs/' + item.draftTraceId)).json();
   assert.equal(fallback.model, settings.openrouter.defaultModel);
+  truncated = false;
+  const beforeRetry = prompts.length;
+  const retryDraft = await request('/' + short.batchId + '/items/' + item.itemId + '/retry', {});
+  assert.equal(retryDraft.status, 'preparing');
+  assert.equal(retryDraft.items[0].status, 'preparing');
+  assert.equal(retryDraft.items[0].error, null);
+  assert.equal(retryDraft.items[0].draftTraceId, null);
+  assert.equal(retryDraft.items[0].expandTraceId, null);
+  assert.equal(batchProgress(retryDraft).percent, 50);
+  const fresh = (await wait(short.batchId, b => b.status === 'ready')).items[0];
+  assert.equal(prompts.length, beforeRetry + 1);
+  assert.equal(fresh.status, 'prepared');
+  assert.ok(fresh.ref2vaPromptEn);
+  assert.ok(fresh.draftTraceId);
+  assert.notEqual(fresh.draftTraceId, item.draftTraceId);
+  const trace = await (await api.request('/llm-logs/' + fresh.draftTraceId)).json();
+  assert.equal(trace.model, settings.openrouter.defaultModel);
+  assert.equal(trace.status, 'ok');
+
+  const stale = await request('', { loraIds: [ids[0], ids[1]] });
+  const store = batchStore(dir);
+  for (const row of stale.items) store.save({ ...row, draftTraceId: 'old', expandTraceId: 'old', error: 'old' });
+  const retryOne = await request('/' + stale.batchId + '/items/' + stale.items[0].itemId + '/retry', {});
+  assert.equal(retryOne.items[0].status, 'preparing');
+  assert.equal(retryOne.items[0].draftTraceId, null);
+  const afterOne = await wait(stale.batchId, b => b.status === 'ready');
+  assert.equal(afterOne.items[1].status, 'pending');
+  const reset = (await request('/' + stale.batchId + '/prepare', {})).items[1];
+  assert.deepEqual([reset.status, reset.draftTraceId, reset.expandTraceId, reset.error], ['preparing', null, null, null]);
+  await wait(stale.batchId, b => b.status === 'ready');
 });

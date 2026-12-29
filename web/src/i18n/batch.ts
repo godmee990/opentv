@@ -1,4 +1,6 @@
 export const batchEn = {
+  draftProgress: 'Draft and six-section preparation', renderProgress: 'Render queue progress',
+  generating: 'Generating draft and six sections', frames: 'Extracting frames',
   single: 'Single test', title: 'Batch Review', create: 'New batch', history: 'Batch history',
   solo: 'Mode A · LoRA only (first pass)', action: 'Mode B · With pose (second pass)',
   pose: 'Pose', bound: 'Use each LoRA’s bound pose', installed: 'Installed and unrated', curated: 'Ref2VA / dual S+A picks',
@@ -10,10 +12,12 @@ export const batchEn = {
   purge: 'Purge rejected LoRAs', remove: 'Delete LoRA and RunPod file', remote: 'Delete files on RunPod via SSH',
   local: 'Delete local records and prevent re-sync', warning: 'This cannot be undone.', removed: 'Deleted', unavailable: 'LoRA deleted',
   states: { cancelling: 'Cancelling', cancelled: 'Cancelled', draft: 'Draft', preparing: 'Preparing', ready: 'Ready', running: 'Running', paused: 'Paused',
-    completed: 'Completed', failed: 'Failed', pending: 'Pending', prepared: 'Prepared', installing: 'Installing',
-    rendering: 'Rendering', succeeded: 'Rendered', skipped: 'Skipped' },
+    completed: 'Completed', failed: 'Failed', pending: 'Pending', prepared: 'Six sections ready', installing: 'Installing on RunPod',
+    rendering: 'H3 rendering', succeeded: 'Completed', skipped: 'Skipped' },
 };
 export const batchZh: typeof batchEn = {
+  draftProgress: '草稿与六段准备进度', renderProgress: '队列渲染进度',
+  generating: '正在生成草稿与六段', frames: '提取关键帧',
   single: '单条试片', title: '批量审片台', create: '新建批次', history: '历史批次',
   solo: '模式 A：纯 LoRA 裸测（推荐第 1 轮）', action: '模式 B：带动作图联测（第 2 轮）',
   pose: '动作', bound: '按各 LoRA 绑定的动作', installed: '已安装未评级 LoRA', curated: 'Ref2VA / 双适配 S+A 精选',
@@ -25,5 +29,5 @@ export const batchZh: typeof batchEn = {
   purge: '一键清理已淘汰 LoRA', remove: '删除 LoRA（同步删 RunPod）', remote: '同步删除 RunPod 网盘文件（SSH）',
   local: '删除本地记录并防止同步复活', warning: '此操作无法撤销。', removed: '已删除', unavailable: 'LoRA 已删除',
   states: { cancelling: '取消中', cancelled: '已取消', draft: '草稿', preparing: '生成中', ready: '就绪', running: '运行中', paused: '已暂停', completed: '已完成',
-    failed: '失败', pending: '待生成', prepared: '已生成', installing: '安装中', rendering: '渲染中', succeeded: '已出片', skipped: '已跳过' },
+    failed: '失败', pending: '待生成', prepared: '六段已就绪', installing: '下载安装中 · RunPod', rendering: 'H3 渲染中', succeeded: '已完成', skipped: '已跳过' },
 };

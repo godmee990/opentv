@@ -1,5 +1,21 @@
 .eval-studio { margin-top: var(--od-space-16); overflow-wrap: anywhere; }
 .eval-studio [role=alert] { color: var(--otv-danger); }
+.eval-progress { display: flex; align-items: center; flex-wrap: wrap; gap: var(--od-space-8); font-variant-numeric: tabular-nums; }
+summary .eval-progress { margin-top: var(--od-space-12); }
+.eval-progress small:last-of-type { margin-inline-start: auto; }
+.eval-progress progress { width: 100%; height: 8px; appearance: none; border: none; border-radius: var(--od-radius-md); overflow: hidden; }
+.eval-progress progress::-webkit-progress-bar { background: color-mix(in srgb, var(--otv-text-1) 20%, transparent); }
+.eval-progress progress::-webkit-progress-value { background-color: var(--fill, var(--otv-accent)); transition: width 400ms ease; }
+.eval-progress[data-state=skipped] { opacity: 0.65; }
+.eval-progress:is([data-state=succeeded], [data-state=completed]) { --fill: var(--otv-success); }
+.eval-progress[data-state=failed] { --fill: var(--otv-danger); }
+@media (prefers-reduced-motion: no-preference) {
+  .eval-progress[data-active=true] progress::-webkit-progress-value {
+    background-image: repeating-linear-gradient(120deg, transparent 0 8px, color-mix(in srgb, var(--otv-shell-bg) 20%, transparent) 8px 16px);
+    animation: eval-flow 1s linear infinite;
+  }
+}
+@keyframes eval-flow { to { background-position: 37px 0; } }
 .eval-grid, .eval-picks { display: grid; gap: var(--od-space-12); grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); }
 .eval-picks { overflow: auto; max-height: 220px; padding: var(--od-space-8); }
 .eval-grid article { align-content: start; background: var(--otv-shell-bg); }

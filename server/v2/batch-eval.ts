@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { benchmarkCandidates, type Batch, type BatchItem } from '../../shared/v2/batch-eval.ts';
+import { benchmarkCandidates, canRetryItem, type Batch, type BatchItem } from '../../shared/v2/batch-eval.ts';
 import { orderAssets, type LoraRun, type Transfer } from '../../shared/v2/lab.ts';
 import { qualityKeys, outputSize } from '../../shared/v2/quality.ts';
 import { batchStore } from './batch-store.ts';
@@ -25,6 +25,7 @@ const patch = z.object({ included: z.boolean(), draftZh: z.string(), ref2vaPromp
 interface QueueEngine extends Pick<Engine, 'submit'> {
   advance: (run: LoraRun) => Promise<LoraRun>;
   install: (id: string) => Transfer;
+  downloadPercent: (id: string) => number | undefined;
 }
 
 export function batchRoutes(dir: string, send: typeof fetch, engine: QueueEngine) {
@@ -45,7 +46,17 @@ export function batchRoutes(dir: string, send: typeof fetch, engine: QueueEngine
   function job(id: string) {
     return Object.values(jobs).find(j => j.id === id);
   }
-  api.get('/', c => c.json(store.list()));
+  function withProgress(batch: Batch) {
+    for (const item of batch.items) {
+      if (item.status === 'installing') item.downloadPercent = engine.downloadPercent(item.loraId);
+      if (item.status === 'rendering' && item.runId) {
+        const { stage, progressPercent, currentStep, totalSteps, createdAt } = runs.get(item.runId);
+        item.run = { stage, progressPercent, currentStep, totalSteps, createdAt };
+      }
+    }
+    return batch;
+  }
+  api.get('/', c => c.json(store.list().map(withProgress)));
   api.get('/frames/:runId/:index', async c => new Response(
     new Uint8Array(await readFrame(dir, c.req.param('runId'), c.req.param('index'))), { headers: { 'Content-Type': 'image/jpeg' } }));
   api.post('/', async c => {
@@ -80,7 +91,7 @@ export function batchRoutes(dir: string, send: typeof fetch, engine: QueueEngine
       ...outputSize(data.qualityPreset), seed: data.seed, autoInstall: data.autoInstall, durationSec: data.durationSec,
       createdAt: now, updatedAt: now, items, status: 'draft' }));
   });
-  api.get('/:id', c => c.json(store.get(c.req.param('id'))));
+  api.get('/:id', c => c.json(withProgress(store.get(c.req.param('id')))));
   function editable(id: string) {
     if (job(id)) throw new LabError('Batch busy', 409);
     return store.get(id);
@@ -120,6 +131,7 @@ export function batchRoutes(dir: string, send: typeof fetch, engine: QueueEngine
     return c.json(store.get(b.batchId), 202);
   });
   async function render(b: Batch, i: BatchItem, signal: AbortSignal) {
+    i.error = null;
     try {
       let lora = loras.get(i.loraId);
       if (lora.installStatus !== 'installed') {
@@ -161,11 +173,15 @@ export function batchRoutes(dir: string, send: typeof fetch, engine: QueueEngine
     }
     store.save(i);
   }
-  async function queue(id: string, signal: AbortSignal) {
+  async function queue(id: string, signal: AbortSignal, retryId?: string) {
     while (!signal.aborted) {
       const b = store.get(id);
-      const next = b.items.find(i => i.included && i.status === 'prepared');
+      const next = b.items.find(i => i.included && i.status === 'prepared' && (!retryId || i.itemId === retryId));
       if (!next) {
+        if (retryId && b.items.some(i => i.included && i.status === 'prepared')) {
+          store.status(id, 'ready');
+          return;
+        }
         store.status(id, b.items.some(i => i.included && i.status === 'failed') ? 'failed' : 'completed');
         return;
       }
@@ -199,11 +215,21 @@ export function batchRoutes(dir: string, send: typeof fetch, engine: QueueEngine
     return c.json(store.get(i.batchId));
   });
   api.post('/:id/items/:item/retry', c => {
-    const i = find(editable(c.req.param('id')), c.req.param('item'));
-    if (!['failed', 'skipped'].includes(i.status)) throw new LabError('Cannot retry item', 409);
-    store.save({ ...i, error: null, runId: null, status: i.ref2vaPromptEn ? 'prepared' : 'pending' });
-    store.status(i.batchId, i.ref2vaPromptEn ? 'ready' : 'draft');
-    return c.json(store.get(i.batchId));
+    const b = editable(c.req.param('id'));
+    const i = find(b, c.req.param('item'));
+    if (!canRetryItem(i)) throw new LabError('Cannot retry item', 409);
+    const phase = i.ref2vaPromptEn.trim() ? 'running' : 'preparing';
+    if (jobs[phase]) throw new LabError('Queue busy', 409);
+    i.included = true;
+    i.runId = null;
+    i.error = null;
+    if (phase === 'running') {
+      store.save({ ...i, status: 'prepared' });
+      launch(i.batchId, phase, signal => queue(i.batchId, signal, i.itemId));
+    } else {
+      launch(i.batchId, phase, signal => prepareBatch(dir, send, store, b, signal, i));
+    }
+    return c.json(store.get(i.batchId), 202);
   });
   return api;
 }

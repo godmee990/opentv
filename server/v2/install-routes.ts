@@ -144,5 +144,5 @@ export function installRoutes(dir: string, configDir: string, send: typeof fetch
     if (current?.status === 'failed' && item.installStatus === 'installed') progress.delete(item.id);
     return c.json(progress.get(item.id) ?? transfer(item));
   });
-  return Object.assign(api, { install });
+  return Object.assign(api, { install, downloadPercent: (id: string) => progress.get(id)?.percent });
 }

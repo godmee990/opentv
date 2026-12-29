@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import type { Lora } from '@shared/v2/lab';
 import type { ActionPose } from '@shared/v2/actions';
-import { benchmarkCandidates, type Batch, type BatchInput } from '@shared/v2/batch-eval';
+import { batchProgress, benchmarkCandidates, canRetryItem, type Batch, type BatchInput } from '@shared/v2/batch-eval';
 import { actions } from '../api/actions';
 import { batches } from '../api/batch';
 import { lab } from '../api/lab';
 import { useI18n } from '../store/useI18n';
 import { BatchButton } from './BatchButton';
 import { BatchGrid } from './BatchGrid';
+import { ItemProgress, Progress } from './BatchProgress';
 import { OutputQuality } from './OutputQuality';
 import { qualityLabel } from './LoraQuality';
 import css from './batch.css?inline';
@@ -53,7 +54,7 @@ export function BatchStudio({ model, openTrace }: { model: string; openTrace: (i
     function poll(id: string) {
       timer = setTimeout(() => batches.get(id).then(b => {
         if (live) { setBatch(b); setError(''); }
-      }).catch(e => { if (live) { fail(e); poll(id); } }), 800);
+      }).catch(e => { if (live) { fail(e); poll(id); } }), 1200);
     }
     poll(batch.batchId);
     return () => { live = false; clearTimeout(timer); };
@@ -75,7 +76,8 @@ export function BatchStudio({ model, openTrace }: { model: string; openTrace: (i
     }
   }
   const selected = new Set(input.loraIds);
-  const included = batch?.items.filter(i => i.included && i.status !== 'skipped') ?? [];
+  const progress = batch && batchProgress(batch);
+  const included = progress?.included ?? [];
   const count = (b: Batch) => b.items.filter(i => i.included).length;
   const selection = (b: Batch) => `${copy.included} ${count(b)} / ${b.items.length}`;
   const cancel = batch && (running || preparing) && <Button size="sm" variant="secondary" data-eval-cancel="" disabled={busy}
@@ -97,7 +99,7 @@ export function BatchStudio({ model, openTrace }: { model: string; openTrace: (i
       {cancel}
     </div>
     {error && <p role="alert">{error}</p>}
-    {!batch ? <section className="lab-panel">
+    {!batch || !progress ? <section className="lab-panel">
       <div className="v2-actions">
         {(['lora_only', 'with_action'] as const).map(mode => <Button key={mode} data-mode={mode}
           variant={input.mode === mode ? 'primary' : 'secondary'} onClick={() => patch({ mode })}>
@@ -132,7 +134,7 @@ export function BatchStudio({ model, openTrace }: { model: string; openTrace: (i
       </div>
     </section> : <section className="lab-panel">
       <div className="v2-actions">
-        <strong>{copy.states[batch.status]} · {included.filter(i => i.status === 'succeeded').length} / {included.length}</strong>
+        <strong>{copy.states[batch.status]} · {progress.succeeded} / {included.length}</strong>
         <span>{batch.mode === 'lora_only' ? copy.solo : copy.action} · {batch.width}×{batch.height} · {batch.durationSec}s · {t.seed} {batch.seed}</span>
         <BatchButton title={copy.prepare} kind="eval" count={pending} disabled={!!locked || !pending} model={model}
           run={() => void perform(batches.action(batch.batchId, 'prepare'))} />
@@ -141,7 +143,7 @@ export function BatchStudio({ model, openTrace }: { model: string; openTrace: (i
             onClick={() => void perform(batches.action(batch.batchId, 'start'))}>{batch.status === 'paused' ? copy.resume : copy.start}</Button>}
       </div>
       <details open={batch.status !== 'completed'}><summary>
-        {copy.prepare} · {included.filter(i => i.draftZh).length} / {included.length}
+        {copy.prepare} · {progress.prepared} / {included.length}
         <span className="eval-controls">
           {[false, true].map(value => <Button key={String(value)} size="sm" variant="secondary" data-include-all={String(value)}
             disabled={locked || count(batch) === (value ? batch.items.length : 0)}
@@ -153,18 +155,22 @@ export function BatchStudio({ model, openTrace }: { model: string; openTrace: (i
           {cancel}
           <strong>{selection(batch)}</strong>
         </span>
+        <Progress label={progress.rendering ? copy.renderProgress : copy.draftProgress} percent={progress.percent}
+          status={batch.status} start={running || preparing ? batch.updatedAt : undefined}
+          detail={progress.completed + ' / ' + included.length} />
       </summary>
         {batch.items.map(i => <div key={i.itemId} className="lab-panel">
           <div className="v2-actions">
             <label><input type="checkbox" checked={i.included} disabled={locked || i.status === 'succeeded'}
               onChange={e => void perform(batches.edit(i, { included: e.target.checked }))} />{copy.include}</label>
-            <strong>{i.loraFileName}</strong> {copy.states[i.status]}
-            {i.draftTraceId && <Button size="sm" variant="ghost" onClick={() => openTrace(i.draftTraceId!)}>{i.draftTraceId}</Button>}
+            <strong>{i.loraFileName}</strong>
+            {i.draftTraceId && i.status !== 'pending' && <Button size="sm" variant="ghost" onClick={() => openTrace(i.draftTraceId!)}>{i.draftTraceId}</Button>}
             {['pending', 'prepared'].includes(i.status) && <Button variant="secondary" disabled={busy || preparing}
               onClick={() => void perform(batches.item(i, 'skip'))}>{copy.skip}</Button>}
-            {['failed', 'skipped'].includes(i.status) && <Button disabled={locked} onClick={() => void perform(batches.item(i, 'retry'))}>{copy.retry}</Button>}
+            {canRetryItem(i) && <Button data-eval-retry="" disabled={locked} onClick={() => void perform(batches.item(i, 'retry'))}>{copy.retry}</Button>}
           </div>
-          {i.error && <p role="alert">{i.error}</p>}
+          <ItemProgress item={i} model={model} />
+          {i.status === 'failed' && i.error && <p role="alert" title={i.error}>{i.error.length > 160 ? i.error.slice(0, 157) + '…' : i.error}</p>}
           {i.status === 'prepared' && <div className="eval-row">
             <label>{t.lab.draft}<textarea rows={4} disabled={locked} defaultValue={i.draftZh}
               onBlur={e => { if (e.target.value !== i.draftZh) void perform(batches.edit(i, { draftZh: e.target.value })); }} /></label>

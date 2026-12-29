@@ -21,7 +21,8 @@ function sections(item: BatchItem, draft: string, triggers: string, sound: strin
   ].join('\n\n');
 }
 
-export async function prepareBatch(dir: string, send: typeof fetch, store: ReturnType<typeof batchStore>, batch: Batch, signal: AbortSignal) {
+export async function prepareBatch(dir: string, send: typeof fetch, store: ReturnType<typeof batchStore>, batch: Batch,
+  signal: AbortSignal, retry?: BatchItem) {
   const router = settingsStore(dir).read().openrouter;
   const audit = auditStore(dir);
   const { loras } = labStore(dir);
@@ -31,6 +32,9 @@ export async function prepareBatch(dir: string, send: typeof fetch, store: Retur
   const { modelUsed } = expansionModel(router, 'sensitive');
   async function prepare(item: BatchItem) {
     item.status = 'preparing';
+    item.error = null;
+    item.draftTraceId = null;
+    item.expandTraceId = null;
     store.save(item);
     try {
       const lora = loras.get(item.loraId);
@@ -65,6 +69,11 @@ export async function prepareBatch(dir: string, send: typeof fetch, store: Retur
     }
     if (signal.aborted) item.status = 'skipped';
     store.save(item);
+  }
+  if (retry) {
+    await prepare(retry);
+    if (!signal.aborted) store.status(batch.batchId, retry.status === 'prepared' ? 'ready' : 'failed');
+    return;
   }
   let failures = 0;
   while (!signal.aborted) {

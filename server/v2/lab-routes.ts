@@ -177,7 +177,7 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch, ho
       return body;
     });
   }
-  api.route('/batch-evals', batchRoutes(dir, send, { submit, advance, install: installs.install }));
+  api.route('/batch-evals', batchRoutes(dir, send, { submit, advance, install: installs.install, downloadPercent: installs.downloadPercent }));
   api.route('/director-studio', directorRoutes(dir, send, { expand, submit }));
   const path = '/lora-test/runs';
   api.get(path, c => {
