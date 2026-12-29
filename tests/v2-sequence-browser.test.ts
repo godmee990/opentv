@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import test from 'node:test';
+import { createServer } from '../server/index.ts';
+import { runCommand } from '../server/child-processes.ts';
+import { resolveMediaBinaries } from '../server/media/ffmpeg.ts';
+import { labStore } from '../server/v2/lab-store.ts';
+import { settingsStore } from '../server/v2/settings.ts';
+import { v2Routes } from '../server/v2/routes.ts';
+import { browserTestConfig } from './helpers/browser.ts';
+import { manageOpenDesignFixture } from './opendesign-fixture.ts';
+
+test('screenwriter confirmation, serial rendering, playback, persistence and mode switching in both languages', async t => {
+  const { executablePath } = browserTestConfig;
+  const { ffmpeg } = await resolveMediaBinaries();
+  if (!ffmpeg || !executablePath || !existsSync('web/dist/index.html')) return t.skip('Requires Edge or Chrome, web/dist and FFmpeg');
+  const home = mkdtempSync(join(tmpdir(), 'sequence-browser-'));
+  const fixture = manageOpenDesignFixture(t, home);
+  fixture.setEnvironment({ HOME: home, USERPROFILE: home, TEMP: home, TMP: home, OPENTV_HOME: home,
+    OPENTV_V2_DATA_DIR: join(home, 'empty'), PATH: browserTestConfig.path, OPENTV_TELEMETRY: '0', FFMPEG_PATH: ffmpeg });
+  const server = await createServer({ projectsDir: join(home, 'projects'), configPath: join(home, 'config.json'),
+    templatesPath: join(home, 'templates.json'), webDistDir: resolve('web/dist'), enableWatcher: false, tracking: { spmA: null } });
+  fixture.trackStudio(server);
+  const { url } = await server.listen(0, '127.0.0.1');
+  const browser = await fixture.launchBrowser({ executablePath, headless: true, args: ['--disable-gpu'] });
+  const video = join(home, 'demo.mp4');
+  await runCommand(ffmpeg, ['-f', 'lavfi', '-i', 'color=blue:s=64x64:d=1', '-pix_fmt', 'yuv420p', video]);
+  for (const [locale, label] of [['en-US','Multi-Shot Screenwriter'], ['zh-CN','多镜编剧']] as const) {
+    const dir = join(home, locale);
+    await server.providers.updateUserSettings({ locale });
+    const config = settingsStore(dir).update({ openrouter: { apiKey: 'mock', sensitiveModel: 'fixture-director' } });
+    const { loras, upsert, assets } = labStore(dir);
+    const row = upsert({ fileName: 'sample.safetensors', rating: 'excellent' });
+    loras.save(row.id, { ...row, installStatus: 'installed' });
+    writeFileSync(join(dir, 'sample.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'));
+    for (const slotRole of ['male', 'female'] as const) {
+      assets.save(slotRole, { id: slotRole, slotRole, label: slotRole, fileName: 'sample.png', storagePath: 'sample.png',
+        enabledByDefault: true, sortOrder: 0, mediaKind: 'image', mimeType: 'image/png', byteSize: 68, createdAt: '' });
+    }
+    let calls = 0, renders = 0, writes = 0;
+    const api = v2Routes(dir, async (input, init) => {
+      const path = new URL(String(input)).pathname;
+      if (path.endsWith('/chat/completions')) {
+        const plan = { storyBible: { castNotes: 'Two travelers' }, shots: ['setup','warmup','buildup'].map(phase => ({
+          phase, title: phase, durationSec: 10, shotScript: 'Walk', loraId: row.id,
+        })) };
+        const prompt = (text: string) => ['subject_definitions','summary','retention_analysis','detailed_description',
+          'overall_soundscape','non_diegetic_music'].map(k => k + ':\n' + text).join('\n');
+        const content = JSON.stringify(calls++ ? { ref2vaPromptZh: prompt('散步'), ref2vaPromptEn: prompt('Walk') } : plan);
+        return Response.json({ choices: [{ message: { content } }] });
+      }
+      if (path === '/api/ref2va') return Response.json({ origin: config.localH3.comfyUrl });
+      if (path.endsWith('/result.mp4')) return new Response(new Uint8Array(readFileSync(video)));
+      if (init?.body instanceof FormData) renders++;
+      return Response.json({ id: path.split('/').at(-1), prompt_id: 'mock', url: path + '/result.mp4' });
+    });
+    const page = await browser.newPage();
+    page.setDefaultTimeout(15000);
+    await page.setViewport({ width: locale === 'zh-CN' ? 960 : 1440, height: 900 });
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+    await page.setRequestInterception(true);
+    page.on('request', async req => {
+      const path = new URL(req.url()).pathname;
+      if (!path.startsWith('/api/v2/')) return req.continue();
+      if (req.method() !== 'GET') writes++;
+      const response = await api.request(path.slice('/api/v2'.length), {
+        method: req.method(), body: req.postData(), headers: req.headers(),
+      });
+      return req.respond({ status: response.status, headers: Object.fromEntries(response.headers),
+        body: Buffer.from(await response.arrayBuffer()) });
+    });
+    const click = async (selector: string) => {
+      await page.waitForSelector(selector, { visible: true });
+      await page.click(selector);
+    };
+    const open = async () => {
+      await page.goto(url + '/settings/v2');
+      await click('.v2-studio > .v2-actions button:nth-child(3)');
+      await page.waitForSelector('[data-director=new]');
+    };
+    await open();
+    await click('[data-director=new]');
+    await click('[data-mode=sequence]:enabled');
+    assert.equal(await page.$eval('[data-mode=sequence]', el => el.textContent), label);
+    await page.waitForSelector('textarea[name=premise]:enabled');
+    await page.type('textarea[name=premise]', 'A walk');
+    const confirm = async (name: string) => {
+      const selector = '[data-sequence=' + name + ']:enabled';
+      const before = writes;
+      await click(selector);
+      await click('dialog.v2-batch[open] button:first-child');
+      assert.equal(writes, before);
+      await click(selector);
+      await click('dialog.v2-batch[open] [data-confirm]');
+    };
+    await confirm('plan');
+    await page.waitForSelector('[data-shot="3"]');
+    await confirm('expand');
+    await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('[data-shot="3"] [data-director=prompt-zh]')?.value.includes('散步'));
+    await confirm('render');
+    await page.waitForSelector('[data-shot="3"] video');
+    await click('[data-sequence=stitch]:enabled');
+    await page.waitForSelector('[data-sequence=final]');
+    const duration = await page.$eval('[data-sequence=final]', async node => {
+      const video = node as HTMLVideoElement;
+      await video.play();
+      video.pause();
+      return video.duration;
+    });
+    assert.ok(duration >= 2.9);
+    await open();
+    await page.waitForSelector('[data-sequence=final]');
+    await page.$eval('img[src*="continuity-frames"]', node => node.scrollIntoView());
+    await page.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>('img[src*="continuity-frames"]')]
+      .filter(a => a.naturalWidth).length >= 1);
+    assert.equal(await page.$$eval('[data-shot]', rows => rows.length), 3);
+    assert.equal(calls, 4);
+    assert.equal(renders, 3);
+    assert.doesNotMatch(await page.$eval('.rated', el => el.textContent), /\?{2}|\uFFFD/);
+    await click('[data-mode=single]:enabled');
+    await page.waitForSelector('.rated-chat');
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});

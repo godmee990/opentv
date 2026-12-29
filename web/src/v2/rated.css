@@ -72,3 +72,10 @@
   .rated .rated-layout { grid-template-columns: minmax(0, 1fr); }
   .rated-sessions { position: static; max-height: 200px; }
 }
+
+.rated-sequence { display: grid; gap: var(--od-space-12); min-width: 0; }
+.rated-sequence .rated-pipeline { grid-template-columns: repeat(auto-fit, minmax(min(100%, 370px), 1fr)); align-items: start; }
+.rated-sequence .v2-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+.rated-sequence label { min-width: 0; overflow-wrap: anywhere; }
+.rated-sequence .v2-actions { flex-wrap: wrap; }
+.rated-sequence :is(select, input:not([type=checkbox])) { max-width: 100%; }

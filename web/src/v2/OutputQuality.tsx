@@ -3,8 +3,8 @@ import { useI18n } from '../store/useI18n';
 
 type Output = { qualityPreset: QualityPreset; durationSec: number };
 
-export function OutputQuality({ value, patch }: {
-  value: Output; patch: (data: Partial<Output>) => void;
+export function OutputQuality({ value, patch, hideDuration }: {
+  hideDuration?: boolean; value: Output; patch: (data: Partial<Output>) => void;
 }) {
   const t = useI18n().v2;
   return <>
@@ -16,9 +16,9 @@ export function OutputQuality({ value, patch }: {
         </option>)}
       </select>
     </label>
-    <label>{t.durationSec}<input type="number" name="durationSec" required min="1" max="15" step="1"
+    {!hideDuration && <label>{t.durationSec}<input type="number" name="durationSec" required min="1" max="15" step="1"
       value={value.durationSec} onChange={event => {
         if (event.target.validity.valid) patch({ durationSec: event.target.valueAsNumber });
-      }} /></label>
+      }} /></label>}
   </>;
 }

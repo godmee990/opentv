@@ -4,7 +4,7 @@ import { OutputQuality } from './OutputQuality';
 import { useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import type { ActionPose } from '@shared/v2/actions';
-import { groupDirectorLoras, type DirectorShot } from '@shared/v2/director-studio';
+import { groupDirectorLoras, sequenceImages, type DirectorShot } from '@shared/v2/director-studio';
 import { buildRef2vaManifest, type Lora, type LoraRun, type ReferenceAsset } from '@shared/v2/lab';
 import { useI18n } from '../store/useI18n';
 import { lab } from '../api/lab';
@@ -14,8 +14,9 @@ import { Angles, Waiting } from './DirectorChat';
 import { DownloadProgress, useTransfers } from './LabInstall';
 import { LabHistory } from './LabHistory';
 
-export function DirectorPipeline({ shot: s, patch, assets, pose, poses, loras, refresh, openTrace, expand, render,
+export function DirectorPipeline({ sequence, shot: s, patch, assets, pose, poses, loras, refresh, openTrace, expand, render,
   run, setRun, fail, waiting, translating, translate }: {
+  sequence?: { scene: string | null; frameTag: string };
   translating: boolean; translate: () => void;
   shot: DirectorShot; patch: (data: Partial<DirectorShot>) => void; assets: ReferenceAsset[];
   refresh: () => void; poses: ActionPose[]; pose?: ActionPose; loras: Lora[]; openTrace: (id: string) => void; expand: () => void; render: () => void;
@@ -31,13 +32,17 @@ export function DirectorPipeline({ shot: s, patch, assets, pose, poses, loras, r
   const { linked, others } = groupDirectorLoras(loras, pose, transfers);
   const [review, setReview] = useState(true);
   const options = (items: Lora[]) => items.map(a => <option key={a.id} value={a.id}>
-    {l.badges[transfers[a.id]?.status ?? a.installStatus ?? 'not_installed']} · {qualityLabel(a.quality)} {a.displayName}
+    {l.badges[transfers[a.id]?.status ?? a.installStatus ?? 'not_installed']} · {qualityLabel(a.quality)} {a.rating && l[a.rating]} {a.displayName}
   </option>);
-  const refs = buildRef2vaManifest(assets.filter(a => s.selectedAssetIds.includes(a.id)));
+  const chosen = s.selectedAssetIds.flatMap(id => assets.filter(a => a.id === id));
+  const scene = assets.find(a => a.id === sequence?.scene);
   const angle = s.poseImageId;
-  const poseTag = '<Picture ' + (refs.filter(a => a.kind === 'image').length + 1) + '>';
-  const missing = refs.length !== s.selectedAssetIds.length;
+  const refs = buildRef2vaManifest(sequence
+    ? sequenceImages(chosen, scene, Number(!!angle) + Number(!!sequence.frameTag)) : chosen);
+  const poseTag = '<Picture ' + (refs.filter(a => a.kind === 'image').length + (sequence?.frameTag ? 2 : 1)) + '>';
+  const missing = chosen.length !== s.selectedAssetIds.length;
   const manifest = refs.map(a => a.refTag + ' ' + a.label);
+  if (sequence?.frameTag) manifest.push(sequence.frameTag + " " + d.inherit);
   if (angle) manifest.push(poseTag + ' ' + angle);
   return <div className="rated-pipeline">
     <section>
@@ -131,7 +136,7 @@ export function DirectorPipeline({ shot: s, patch, assets, pose, poses, loras, r
       <div className="v2-fields v2-numbers">
         <label>{t.seed}<input type="number" min="0" placeholder={l.random} value={s.seed ?? ''}
           onChange={e => patch({ seed: e.target.value ? Number(e.target.value) : null })} /></label>
-        <OutputQuality value={s} patch={patch} />
+        <OutputQuality hideDuration={!!sequence} value={s} patch={patch} />
       </div>
       <label><input type="checkbox" checked={s.seed !== null} onChange={e =>
         patch({ seed: e.target.checked ? run?.seed ?? Math.floor(Math.random() * 2147483647) : null })} /> {l.lock}</label>
@@ -142,7 +147,7 @@ export function DirectorPipeline({ shot: s, patch, assets, pose, poses, loras, r
         : s.ref2vaZhDirty && <small>{d.dirty}</small>}
       {(blocked || missing || (!s.ref2vaPrompt.trim() && !s.ref2vaPromptZh.trim())) &&
         <small className="v2-fail">{missing ? l.missing : blocked ? l.not_installed : d.missing}</small>}
-      <Button data-director="render" disabled={blocked || missing || !s.ref2vaPrompt.trim()} onClick={render}>{d.render}</Button>
+      <Button data-director="render" disabled={blocked || missing || !s.ref2vaPrompt.trim()} onClick={render}>{sequence ? d.standalone : d.render}</Button>
       {run && <LabHistory runs={[run]} openTrace={openTrace} fail={fail} update={setRun}
         reuse={(r, draft) => patch(draft ? { shotScript: r.userDraft } : { ref2vaPrompt: r.finalPrompt, seed: r.seed })}
         deleteRun={id => lab.deleteRun(id).then(() => setRun(null)).catch(fail)} />}

@@ -8,6 +8,7 @@ import { actions } from '../api/actions';
 import { director } from '../api/director';
 import { lab } from '../api/lab';
 import { v2 } from '../api/v2';
+import { SequenceStudio } from './SequenceStudio';
 import { DirectorImage } from './DirectorImage';
 import { DirectorChat } from './DirectorChat';
 import { DirectorPipeline } from './DirectorPipeline';
@@ -33,6 +34,9 @@ export function RatedStudio({ openTrace }: { openTrace: (id: string) => void }) 
   const shot = detail?.shots[0];
   const session = detail?.session;
   const run = detail?.run;
+  const multi = session?.mode === 'sequence';
+  const running = !!session && ['expanding','planning','rendering','stitching'].includes(session.sequenceStatus);
+  const interrupted = multi && !running && detail?.shots.find(s => s.status === 'rendering')?.runId;
   const active = run?.status === 'running' || run?.status === 'queued';
   useEffect(() => {
     let mounted = true;
@@ -49,13 +53,25 @@ export function RatedStudio({ openTrace }: { openTrace: (id: string) => void }) 
     setDetail(prev => prev && { ...prev, run: next });
   }
   useEffect(() => {
+    if (multi && (running || interrupted) && session) {
+      let mounted = true;
+      const timer = setTimeout(() => (interrupted ? lab.run(interrupted) : Promise.resolve())
+        .then(() => director.get(session.sessionId)).then(next => {
+          if (!mounted) return;
+          setDetail(next);
+          if (session.sequenceStatus === 'rendering' && next.session.sequenceStatus !== 'rendering') {
+            void lab.loras().then(loras => setCatalog(prev => prev && { ...prev, loras })).catch(fail);
+          }
+        }).catch(fail), 900);
+      return () => { mounted = false; clearTimeout(timer); };
+    }
     if (!active || !run) return;
     let mounted = true;
     const timer = setTimeout(() => lab.run(run.runId).then(next => {
       if (mounted) setRun(next);
     }).catch(fail), 1500);
     return () => { mounted = false; clearTimeout(timer); };
-  }, [run, active, fail]);
+  }, [run, active, fail, multi, running, session, interrupted]);
 
   function queue(write: () => Promise<unknown>) {
     setSaving(true);
@@ -124,7 +140,7 @@ export function RatedStudio({ openTrace }: { openTrace: (id: string) => void }) 
             perform('select', async () => setDetail(await director.get(row.sessionId)))}>
           <span>{row.title}<small>{new Date(row.updatedAt).toLocaleString()}</small></span>
         </Button>)}
-        {session && <Button disabled={active} variant="ghost" onClick={() => {
+        {session && <Button disabled={active || running} variant="ghost" onClick={() => {
           if (window.confirm(d.delete)) void perform('delete', async () => {
             await director.remove(session.sessionId);
             const rows = await director.list();
@@ -134,6 +150,25 @@ export function RatedStudio({ openTrace }: { openTrace: (id: string) => void }) 
         }}>{t.lab.remove}</Button>}
       </nav>
       <fieldset>
+        {session && <div className="v2-actions">
+          {(['single','sequence'] as const).map(mode => <Button key={mode} data-mode={mode} variant="ghost"
+            aria-pressed={session.mode === mode} disabled={active || running}
+            onClick={() => perform('mode', async () => setDetail(await director.mode(session.sessionId, mode, session.storyBible)))}>
+            {d[mode]}</Button>)}
+        </div>}
+        {multi && detail ? <SequenceStudio key={detail.session.sessionId} model={model} detail={detail} assets={assets} poses={poses}
+          loras={loras} openTrace={openTrace} fail={fail} running={running} saving={saving}
+          refresh={() => lab.loras().then(rows => setCatalog(prev => prev && { ...prev, loras: rows })).catch(fail)}
+          edit={next => {
+            setDetail({ ...detail, shots: detail.shots.map(s => s.shotId === next.shotId ? next : s) });
+            queue(() => director.save(next));
+          }}
+          execute={fn => perform('sequence', async () => {
+            const next = await fn();
+            setDetail(next);
+            setCatalog(prev => prev && { ...prev, sessions: prev.sessions.map(row =>
+              row.sessionId === next.session.sessionId ? next.session : row) });
+          })} /> : <>
         <div className="v2-actions">
           {session && <>
             <label>{d.model} <input value={session.model ?? ''} placeholder={model}
@@ -206,6 +241,7 @@ export function RatedStudio({ openTrace }: { openTrace: (id: string) => void }) 
                 setDetail({ ...detail, shots: [result.shot], run: result.run });
               })} />
           </fieldset>}
+        </>}
       </fieldset>
     </fieldset>
   </div>;
