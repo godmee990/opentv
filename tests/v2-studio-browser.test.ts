@@ -25,6 +25,8 @@ test('v2 shows presets, persists action titles and resumes download progress in 
   const { url } = await server.listen(0, '127.0.0.1');
   const lab = labStore(dir);
   const item = lab.upsert({ fileName: 'fixture_ref2va.safetensors', rating: 'excellent' });
+  lab.upsert({ fileName: 'NF-22-L-e8.safetensors' });
+  lab.upsert({ fileName: 'minimax_h3_open_regenerate.safetensors' });
   const pending = lab.upsert({ fileName: 'pending.safetensors' });
   lab.loras.save(pending.id, { ...pending, installStatus: 'installed' });
   saveCard(dir, item.id, { summaryZh: 'A', summaryEn: 'Pivot', cameraAnglesZh: [], cameraAnglesEn: ['high angle'],
@@ -181,6 +183,13 @@ test('v2 shows presets, persists action titles and resumes download progress in 
     await page.waitForSelector('.v2-graph');
     await checkCopy();
     await click('.v2-studio > .v2-actions button:nth-child(4)');
+    await page.waitForSelector('.lab-excluded:not([open])');
+    const excludedSummary = await page.$eval('.lab-excluded summary', el => el.textContent);
+    assert.match(excludedSummary, label === 'Fast Test' ? /System Turbo 1 · Incompatible 1/ : /系统加速 1 · 不兼容 1/);
+    await click('.lab-excluded summary');
+    assert.equal((await page.$$('.lab-excluded div')).length, 2);
+    assert.equal((await page.$$('.lab-list button')).length, 2);
+    await click('.lab-excluded summary');
     await confirmBatch('cards', 'loras/extract-cards', 1);
     await page.waitForSelector('dialog.v2-batch', { hidden: true });
     await page.locator('.lab-list button[title="fixture_ref2va.safetensors"]').click();

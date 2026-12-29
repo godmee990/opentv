@@ -29,6 +29,10 @@ export const lab = {
   importUrl: (url: string) => request<Lora>('/v2/loras/import', post({ url })),
   profile: (id: string) => request<{ item: Lora; status: string; traceId: string }>('/v2/loras/' + id + '/generate-profile', post({})),
   expansion: (id: string) => request<{ requesting: boolean }>('/v2/lora-test/expand/' + id),
+  excluded: () => request<{
+    systemTurbo: { fileName: string }[]; incompatible: { fileName: string }[];
+    counts: { systemTurbo: number; incompatible: number; total: number };
+  }>('/v2/loras/excluded'),
   loras: () => request<Lora[]>('/v2/loras'),
   sync: () => request<{ count: number }>('/v2/loras/sync', post({})),
   save: (item: Partial<Lora>) => item.id ? request<Lora>('/v2/loras/' + item.id, put(item))

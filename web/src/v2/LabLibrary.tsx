@@ -24,20 +24,26 @@ export function readReview(form: FormData): Review {
 }
 
 export function LabLibrary({ cleanup, model, selected, choose, update, revision, fail, transfers, synced }: {
-  cleanup: () => Promise<void>; model: string; update: (item: Lora) => void; revision: number;
+  cleanup: () => Promise<void>; model: string; update: (item?: Lora) => void; revision: number;
   transfers: Record<string, Transfer>; synced: () => void;
   selected?: Lora; choose: (item: Lora) => void; fail: (error: Error) => void;
 }) {
   const t = useI18n().v2;
   const copy = t.lab;
   const [items, setItems] = useState<Lora[]>([]);
+  const [excluded, setExcluded] = useState<Awaited<ReturnType<typeof lab.excluded>>>();
+  async function load() {
+    const [rows, summary] = await Promise.all([lab.loras(), lab.excluded()]);
+    setItems(rows);
+    setExcluded(summary);
+    return rows;
+  }
   const [tier, setTier] = useState('');
   const [fit, setFit] = useState('');
   async function refresh() {
-    const rows = await lab.loras();
-    setItems(rows);
+    const rows = await load();
     const current = rows.find(row => row.id === selected?.id);
-    if (current) update(current);
+    update(current);
   }
   const job = useJob(lab.quality, refresh, fail);
   const cards = useJob(lab.cardStatus, refresh, fail);
@@ -46,19 +52,20 @@ export function LabLibrary({ cleanup, model, selected, choose, update, revision,
   const [status, setStatus] = useState('');
   const [count, setCount] = useState<number>();
   const [busy, setBusy] = useState(false);
-  useEffect(() => { lab.loras().then(setItems).catch(fail); }, [fail, revision]);
+  useEffect(() => { load().catch(fail); }, [fail, revision]);
   useEffect(() => {
     if (selected) setItems(list => list.map(row => row.id === selected.id ? selected : row));
   }, [selected]);
   async function sync() {
     setBusy(true);
     try {
-      setCount((await lab.sync()).count);
-      const rows = await lab.loras();
-      setItems(rows);
+      await lab.sync();
+      const rows = await load();
+      setCount(rows.length);
       synced();
       const refreshed = rows.find(row => row.id === selected?.id);
       if (refreshed) choose(refreshed);
+      else update(undefined);
     } finally {
       setBusy(false);
     }
@@ -79,6 +86,7 @@ export function LabLibrary({ cleanup, model, selected, choose, update, revision,
           defaultStrength: Number(form.get('defaultStrength')), ...readReview(form),
         }).then(saved => {
           if (details) details.open = false;
+          if (saved.catalogRole !== 'lora') return refresh();
           setItems(list => [saved, ...list.filter(row => row.id !== saved.id)]);
           choose(saved);
         }).catch(fail);
@@ -131,6 +139,11 @@ export function LabLibrary({ cleanup, model, selected, choose, update, revision,
           <option key={key} value={key}>{label} ({counts[key as Transfer['status']]})</option>)}
       </select></label>
     </div>
+    {excluded && excluded.counts.total > 0 && <details className="lab-excluded">
+      <summary>{copy.excluded} · {copy.systemTurbo} {excluded.counts.systemTurbo} · {copy.incompatible} {excluded.counts.incompatible}</summary>
+      {(['systemTurbo', 'incompatible'] as const).map(role => excluded[role].map(({ fileName }) =>
+        <div key={fileName}><strong>{copy[role]}</strong> {fileName}</div>))}
+    </details>}
     <div className="lab-list">
       {matches.filter(item => !status || statusOf(item) === status).map(item =>
         <Button key={item.id} variant={selected?.id === item.id ? 'primary' : 'ghost'}
@@ -142,6 +155,7 @@ export function LabLibrary({ cleanup, model, selected, choose, update, revision,
     <form className="v2-fields" onSubmit={event => {
       event.preventDefault();
       lab.importUrl(String(new FormData(event.currentTarget).get('url'))).then(item => {
+        if (item.catalogRole !== 'lora') return refresh();
         setItems(list => [item, ...list]);
         choose(item);
       }).catch(fail);

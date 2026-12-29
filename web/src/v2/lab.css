@@ -37,6 +37,10 @@
 @container (max-width: 295px) {
   .lab-library .lab-filters { grid-template-columns: minmax(0, 1fr); }
 }
+.lab-excluded { font-size: var(--od-text-sm); overflow-wrap: anywhere; }
+.lab-excluded summary { cursor: pointer; }
+.lab-excluded div { margin-top: var(--od-space-4); }
+.lab-excluded strong { background: var(--otv-warning-soft); padding: 0 var(--od-space-4); }
 .lab-list { overflow-y: auto; max-height: 42vh; gap: var(--od-space-4); grid-template-columns: minmax(0, 1fr); }
 .lab-list button { min-width: 0; text-align: start; }
 .lab-list span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
