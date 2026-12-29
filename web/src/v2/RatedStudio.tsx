@@ -230,7 +230,7 @@ export function RatedStudio({ openTrace }: { openTrace: (id: string) => void }) 
               loras={loras} openTrace={openTrace} run={detail.run} setRun={setRun} fail={fail}
               waiting={busy === 'expand'} translating={busy === 'translate'}
               translate={() => perform('translate', async () => {
-                const result = await director.translate(shot.shotId);
+                const result = await director.translate(shot.shotId, shot.ref2vaPromptZh);
                 touch(session.sessionId, result.shot.updatedAt);
                 setDetail({ ...detail, shots: [result.shot] });
                 if (result.status !== 'ok') setError(result.upstreamError?.message || t.fail);

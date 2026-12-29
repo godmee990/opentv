@@ -87,7 +87,8 @@ export function AuditDrawer({ trace, onClose }: { trace: string; onClose: () => 
       {detail && <>
         <p>traceId · {detail.traceId}</p>
         <p>{detail.model} · HTTP {detail.httpStatus ?? '—'} · {detail.latencyMs} ms</p>
-        {(['params', 'messages', 'rawResponse', 'upstreamError'] as const).map(name =>
+        {(['params', 'messages', 'rawResponse', 'upstreamError'] as const).filter(name =>
+          name !== 'upstreamError' || detail.upstreamError != null).map(name =>
           <section key={name}><h3>{t[name]}</h3><pre>{JSON.stringify(detail[name], null, 2)}</pre></section>)}
       </>}
     </div>

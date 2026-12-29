@@ -141,15 +141,19 @@ test('rated director keeps reference order and reuses the confirmed shot without
   const edited = zh + '\u6162';
   const patch = await request(target, 'PUT', { ref2vaPromptZh: edited });
   assert.equal(patch.ref2vaZhDirty, true);
-  translation = 'lost tags';
-  assert.equal((await request(target + '/translate-en', 'POST', {})).status, 'error');
-  translation = en + ' slowly';
-  const synced = await request(target + '/translate-en', 'POST', {});
+  for (translation of [en.replace('summary:', ''), en.replace('summary:', 'other:'),
+    en.replace('<Picture 1>', ''), en + '<Picture 9>', zh]) {
+    assert.equal((await request(target + '/translate-en', 'POST', {})).status, 'error');
+  }
+  const textZh = edited + '\u8f6c\u8eab';
+  translation = en.replace('<Picture 1> <Picture 2>', '<Picture 2> <Picture 1> <Picture 1>') + ' slowly';
+  const synced = await request(target + '/translate-en', 'POST', { textZh });
+  assert.equal(synced.shot.ref2vaPromptZh, textZh);
   assert.equal(synced.shot.ref2vaZhDirty, false);
   assert.equal(synced.shot.translateTraceId, synced.traceId);
   assert.equal(synced.ref2vaPrompt, translation);
   const trace = await request('/llm-logs/' + synced.traceId);
-  assert.equal(trace.messages[1].text.endsWith(edited), true);
+  assert.equal(trace.messages[1].text.endsWith(textZh), true);
   await request(target + '/render', 'POST', {}, 400);
   assert.match((await request(target + '/render', 'POST', { confirmed: true }, 400)).error, /RunPod/);
   lab.loras.save(lora.id, { ...lora, installStatus: 'installed' });

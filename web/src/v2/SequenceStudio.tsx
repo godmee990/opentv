@@ -55,6 +55,7 @@ export function SequenceStudio({ error, model, detail, assets, poses, loras, ope
   const [bible, setBible] = useState(session.storyBible);
   const [preset, setPreset] = useState<QualityPreset>(shots[0].qualityPreset);
   const [autoInstall, setAuto] = useState(false);
+  const [translating, setTranslating] = useState('');
   const [planTrace, setPlanTrace] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
   const [confirmation, setConfirmation] = useState<{ text: string; run: () => void }>();
@@ -216,14 +217,16 @@ export function SequenceStudio({ error, model, detail, assets, poses, loras, ope
           <DirectorPipeline shot={s} patch={patch} assets={assets} poses={poses} pose={poses.find(p => p.poseId === s.poseId)}
             loras={loras} refresh={refresh} openTrace={openTrace} fail={fail} run={runsByShotId[s.shotId] ?? null}
             setRun={() => execute(() => director.get(id))} sequence={{ scene: bible.sceneAssetId, frameTag }}
-            waiting={false} translating={false} expand={() => action('sequence/expand', { shotIds: [s.shotId], force: true }, d.confirmAI)}
-            translate={() => {
-              confirmAction(d.confirmAI, () => execute(async () => {
-                const result = await director.translate(s.shotId);
+            waiting={false} translating={translating === s.shotId} expand={() => action('sequence/expand', { shotIds: [s.shotId], force: true }, d.confirmAI)}
+            translate={() => confirmAction(d.confirmAI, () => {
+              setLocation(s.shotId);
+              setTranslating(s.shotId);
+              void execute(async () => {
+                const result = await director.translate(s.shotId, s.ref2vaPromptZh);
                 if (result.status !== 'ok') throw new Error(result.upstreamError?.message || t.fail);
                 return director.get(id);
-              }));
-            }}
+              }).finally(() => setTranslating(''));
+            })}
             render={() => {
               confirmAction(d.confirmGPU, () => execute(async () => {
                 await director.mode(id, 'sequence', bible);

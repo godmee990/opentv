@@ -1,7 +1,7 @@
 import { DirectorCard } from './PerformanceCard';
 import { qualityLabel } from './LoraQuality';
 import { OutputQuality } from './OutputQuality';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import type { ActionPose } from '@shared/v2/actions';
 import { groupDirectorLoras, sequenceImages, type DirectorShot } from '@shared/v2/director-studio';
@@ -31,6 +31,16 @@ export function DirectorPipeline({ sequence, shot: s, patch, assets, pose, poses
   const blocked = !!s.loraId && status !== 'installed';
   const { linked, others } = groupDirectorLoras(loras, pose, transfers);
   const [review, setReview] = useState(true);
+  const previousTrace = useRef(s.translateTraceId);
+  const [translated, setTranslated] = useState(false);
+  useEffect(() => {
+    const changed = previousTrace.current !== s.translateTraceId;
+    previousTrace.current = s.translateTraceId;
+    setTranslated(changed && !!s.translateTraceId && !s.ref2vaZhDirty);
+    if (!changed) return;
+    const timer = setTimeout(() => setTranslated(false), 3500);
+    return () => clearTimeout(timer);
+  }, [s.translateTraceId, s.ref2vaZhDirty]);
   const options = (items: Lora[]) => items.map(a => <option key={a.id} value={a.id}>
     {l.badges[transfers[a.id]?.status ?? a.installStatus ?? 'not_installed']} · {qualityLabel(a.quality)} {a.rating && l[a.rating]} {a.displayName}
   </option>);
@@ -122,7 +132,7 @@ export function DirectorPipeline({ sequence, shot: s, patch, assets, pose, poses
         {s.ref2vaZhDirty && <small role="status">{d.dirty}</small>}
         <div className="v2-actions">
           <Button data-director="translate" disabled={!s.ref2vaPromptZh.trim()} onClick={translate}>{d.translate}</Button>
-          {translating && <Waiting />}
+          {translating ? <Waiting /> : translated && <small role="status">{d.translated}</small>}
           {s.translateTraceId && <Button variant="ghost" data-director="translate-trace" title={s.translateTraceId}
             onClick={() => openTrace(s.translateTraceId!)}>{d.translation} · {s.translateTraceId.slice(0, 8)}</Button>}
         </div>

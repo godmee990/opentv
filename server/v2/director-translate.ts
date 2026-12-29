@@ -7,6 +7,20 @@ import { settingsStore } from './settings.ts';
 const promptSlotId = 'v2.ref2va.translate_bilingual';
 const structure = /^\w+:\s*$|\[reference generation[^\]]*\]|<(?:Picture|Subject|Video|Audio) \d+>/gm;
 
+function sameStructure(source: string, text: string) {
+  function parse(value: string) {
+    const tokens = (value.match(structure) ?? []).map(token => token.trim());
+    return {
+      headings: tokens.filter(token => token.endsWith(':')).join('|'),
+      references: new Set(tokens.filter(token => !token.endsWith(':'))),
+    };
+  }
+  const from = parse(source);
+  const to = parse(text);
+  return from.headings === to.headings && from.references.size === to.references.size
+    && [...from.references].every(tag => to.references.has(tag));
+}
+
 export function predominantlyChinese(text: string) {
   const prose = text.replace(structure, '');
   return (prose.match(/\p{Script=Han}/gu)?.length ?? 0) > (prose.match(/[a-z]+/gi)?.length ?? 0);
@@ -28,8 +42,7 @@ export async function translateScript(dir: string, send: typeof fetch, session: 
     return { traceId, status: 'error', upstreamError: { message: 'Translation truncated' }, text: '' };
   }
   const text = result.rawResponse?.text.trim() ?? '';
-  const tokens = (value: string) => value.match(structure)?.map(token => token.trim()).join('|');
-  if (status === 'ok' && (tokens(text) !== tokens(source) || predominantlyChinese(text) !== (target === 'Simplified Chinese'))) {
+  if (status === 'ok' && (!sameStructure(source, text) || predominantlyChinese(text) !== (target === 'Simplified Chinese'))) {
     return { traceId, status: 'error', upstreamError: { message: 'Invalid translation language or Ref2VA structure' }, text: '' };
   }
   return { traceId, status, upstreamError, text };

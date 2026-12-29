@@ -137,6 +137,7 @@ test('ordered storyboard, audited expansion, H3 handoff, JPEG polish and mixed a
   const expanded = await settled();
   assert.match(calls[2], /hand off 0/);
   assert.match(calls[2], /warm/);
+  assert.match(calls[1], /For Shot 1 or when either is absent, NEVER mention prev_last_frame or a previous shot/);
   assert.match(calls[2], /prev_last_frame/);
   for (const s of expanded.shots) {
     assert.equal(s.ref2vaPromptZh, prompt('转身'));

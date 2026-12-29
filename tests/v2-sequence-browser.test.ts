@@ -27,7 +27,10 @@ test('screenwriter confirmation, serial rendering, playback, persistence and mod
   const browser = await fixture.launchBrowser({ executablePath, headless: true, args: ['--disable-gpu'] });
   const video = join(home, 'demo.mp4');
   await runCommand(ffmpeg, ['-f', 'lavfi', '-i', 'color=blue:s=64x64:d=1', '-pix_fmt', 'yuv420p', video]);
-  for (const [locale, label, planning, elapsed] of [['en-US','Multi-Shot Screenwriter','Planning multi-shot storyboard...','Elapsed '], ['zh-CN','多镜编剧','正在调用 AI 编剧规划多镜剧本...','已耗时 ']] as const) {
+  for (const [locale, label, planning, elapsed, notice, upstream] of [
+    ['en-US','Multi-Shot Screenwriter','Planning multi-shot storyboard...','Elapsed ', 'English H3 submission updated', 'Upstream error'],
+    ['zh-CN','多镜编剧','正在调用 AI 编剧规划多镜剧本...','已耗时 ', '已同步更新英文 H3 提交版', '上游错误'],
+  ] as const) {
     const dir = join(home, locale);
     await server.providers.updateUserSettings({ locale });
     const config = settingsStore(dir).update({ openrouter: { apiKey: 'mock', sensitiveModel: 'fixture-director' } });
@@ -41,18 +44,24 @@ test('screenwriter confirmation, serial rendering, playback, persistence and mod
     }
     const planGate = Promise.withResolvers<void>();
     let invalidPlan = false;
+    const translateGate = Promise.withResolvers<void>();
+    let submitted: unknown;
     let hold: ReturnType<typeof Promise.withResolvers<void>> | undefined;
     let calls = 0, renders = 0, writes = 0;
     const api = v2Routes(dir, async (input, init) => {
       const path = new URL(String(input)).pathname;
       if (path.endsWith('/chat/completions')) {
-        if (invalidPlan) return Response.json({ choices: [{ message: { content: 'invalid' } }] });
+        if (invalidPlan) return Response.json({ error: { message: 'Fixture failure' } }, { status: 400 });
         await planGate.promise;
         const plan = { storyBible: { castNotes: 'Two travelers' }, shots: ['setup','warmup','buildup'].map(phase => ({
           phase, title: phase, durationSec: 10, shotScript: 'Walk', loraId: row.id,
         })) };
         const prompt = (text: string) => ['subject_definitions','summary','retention_analysis','detailed_description',
           'overall_soundscape','non_diegetic_music'].map(k => k + ':\n' + text).join('\n');
+        if (String(init?.body).includes('Translate into English')) {
+          await translateGate.promise;
+          return Response.json({ choices: [{ message: { content: prompt('Walk slowly') } }] });
+        }
         const content = JSON.stringify(calls++ ? { ref2vaPromptZh: prompt('散步'), ref2vaPromptEn: prompt('Walk') } : plan);
         return Response.json({ choices: [{ message: { content: '```json\n' + content + '\n```' } }] });
       }
@@ -71,6 +80,7 @@ test('screenwriter confirmation, serial rendering, playback, persistence and mod
     page.on('request', async req => {
       const path = new URL(req.url()).pathname;
       if (!path.startsWith('/api/v2/')) return req.continue();
+      if (path.endsWith('/translate-en')) submitted = JSON.parse(req.postData()!);
       if (req.method() !== 'GET') {
         writes++;
         await hold?.promise;
@@ -152,6 +162,29 @@ test('screenwriter confirmation, serial rendering, playback, persistence and mod
     await checkProgress('polish', '2 / 3');
     await page.waitForSelector('.sequence-progress', { hidden: true });
     assert.equal(calls, 5);
+    const first = '[data-shot="1"] ';
+    const review = first + '[data-director=prompt-zh]';
+    await click(review);
+    await page.keyboard.down('Control');
+    await page.keyboard.press('End');
+    await page.keyboard.up('Control');
+    await page.keyboard.sendCharacter('慢');
+    const textZh = await page.$eval(review, node => (node as HTMLTextAreaElement).value);
+    await click(first + '[data-director=translate]:enabled');
+    await click('dialog.v2-batch[open] [data-confirm]');
+    await page.waitForFunction(() => /[1-9]\d*\.\d+s|0\.[1-9]s/.test(
+      document.querySelector('[data-shot="1"] [data-director=translate] + [role=status]')?.textContent ?? ''));
+    assert.ok(textZh.endsWith('慢'));
+    assert.deepEqual(submitted, { textZh });
+    translateGate.resolve();
+    await page.waitForSelector(first + '[data-director=translate]:enabled');
+    assert.ok((await page.$eval(first.trim(), el => el.textContent)).includes(notice));
+    await click(first + '[data-director=translate-trace]');
+    await page.waitForSelector('dialog.v2-detail[open] pre');
+    assert.ok(!(await page.$eval('dialog.v2-detail', el => el.textContent)).includes(upstream));
+    await page.keyboard.press('Escape');
+    await click(first + '[data-director=en]');
+    assert.ok(await page.$eval(first + '[data-director=prompt]', el => (el as HTMLTextAreaElement).value.includes('Walk slowly')));
     invalidPlan = true;
     const before = page.url();
     await confirm('plan');
@@ -159,6 +192,7 @@ test('screenwriter confirmation, serial rendering, playback, persistence and mod
     const trace = await page.$eval('.sequence-error', el => el.textContent.match(/[\da-f-]{36}/)?.[0]);
     assert.ok(trace);
     await page.waitForFunction(id => document.querySelector('dialog.v2-detail[open]')?.textContent?.includes(id), {}, trace);
+    assert.ok((await page.$eval('dialog.v2-detail', el => el.textContent)).includes(upstream));
     assert.equal(page.url(), before);
     await page.keyboard.press('Escape');
     await click('[data-mode=single]:enabled');
