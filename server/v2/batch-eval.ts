@@ -31,8 +31,20 @@ export function batchRoutes(dir: string, send: typeof fetch, engine: QueueEngine
   const api = new Hono();
   const store = batchStore(dir);
   const { assets, loras, runs } = labStore(dir);
-  let running = '';
-  let preparing = '';
+  type Phase = 'running' | 'preparing';
+  const jobs: Partial<Record<Phase, { id: string; controller: AbortController }>> = {};
+  function launch(id: string, phase: Phase, work: (signal: AbortSignal) => Promise<void>) {
+    const controller = new AbortController();
+    store.status(id, phase);
+    jobs[phase] = { id, controller };
+    void work(controller.signal).catch(() => store.status(id, 'failed')).finally(() => {
+      delete jobs[phase];
+      if (controller.signal.aborted) store.status(id, 'cancelled');
+    });
+  }
+  function job(id: string) {
+    return Object.values(jobs).find(j => j.id === id);
+  }
   api.get('/', c => c.json(store.list()));
   api.get('/frames/:runId/:index', async c => new Response(
     new Uint8Array(await readFrame(dir, c.req.param('runId'), c.req.param('index'))), { headers: { 'Content-Type': 'image/jpeg' } }));
@@ -70,9 +82,21 @@ export function batchRoutes(dir: string, send: typeof fetch, engine: QueueEngine
   });
   api.get('/:id', c => c.json(store.get(c.req.param('id'))));
   function editable(id: string) {
-    if (running === id || preparing === id) throw new LabError('Batch busy', 409);
+    if (job(id)) throw new LabError('Batch busy', 409);
     return store.get(id);
   }
+  api.post('/:id/include-all', async c => {
+    const { included } = z.object({ included: z.boolean() }).parse(await c.req.json());
+    return c.json(store.includeAll(c.req.param('id'), included));
+  });
+  api.post('/:id/cancel', c => {
+    const b = store.get(c.req.param('id'));
+    if (b.status === 'cancelled') return c.json(b);
+    if (!['preparing', 'running', 'cancelling'].includes(b.status)) throw new LabError('Batch inactive', 409);
+    const current = job(b.batchId);
+    current?.controller.abort();
+    return c.json(store.cancel(b.batchId, !!current));
+  });
   api.delete('/:id', c => {
     store.remove(editable(c.req.param('id')).batchId);
     return c.json({ ok: true });
@@ -91,13 +115,11 @@ export function batchRoutes(dir: string, send: typeof fetch, engine: QueueEngine
   });
   api.post('/:id/prepare', c => {
     const b = editable(c.req.param('id'));
-    if (preparing || !b.items.some(i => i.included && i.status === 'pending')) throw new LabError('No available draft slot', 409);
-    preparing = b.batchId;
-    store.status(b.batchId, 'preparing');
-    void prepareBatch(dir, send, store, b).catch(() => store.status(b.batchId, 'failed')).finally(() => { preparing = ''; });
+    if (jobs.preparing || !b.items.some(i => i.included && i.status === 'pending')) throw new LabError('No available draft slot', 409);
+    launch(b.batchId, 'preparing', signal => prepareBatch(dir, send, store, b, signal));
     return c.json(store.get(b.batchId), 202);
   });
-  async function render(b: Batch, i: BatchItem) {
+  async function render(b: Batch, i: BatchItem, signal: AbortSignal) {
     try {
       let lora = loras.get(i.loraId);
       if (lora.installStatus !== 'installed') {
@@ -105,7 +127,8 @@ export function batchRoutes(dir: string, send: typeof fetch, engine: QueueEngine
         i.status = 'installing';
         store.save(i);
         const transfer = engine.install(i.loraId);
-        while (transfer.status === 'downloading') await delay(1000);
+        while (transfer.status === 'downloading') await delay(1000, undefined, { signal });
+        signal.throwIfAborted();
         if (transfer.status !== 'installed') throw new LabError(transfer.error || 'Install failed');
         lora = loras.get(i.loraId);
       }
@@ -113,28 +136,33 @@ export function batchRoutes(dir: string, send: typeof fetch, engine: QueueEngine
       store.save(i);
       const files = shotReferences(dir, i);
       let run = await engine.submit({
-        loraId: i.loraId, assetIds: files.map(a => a.id), jobType: 'standard', contentMode: 'normal',
+        loraId: i.loraId, assetIds: files.map(a => a.id), jobType: 'standard', contentMode: 'sensitive',
         userDraft: i.draftZh, finalPrompt: i.ref2vaPromptEn, loraStrength: i.loraStrength, seed: b.seed,
         ...outputSize(b.qualityPreset), durationSec: b.durationSec, llmTraceId: i.draftTraceId, reusedPromptFromRunId: null,
-      }, files, lora);
+      }, files, lora, signal);
       i.runId = run.runId;
       store.save(i);
       while (run.status === 'queued' || run.status === 'running') {
-        await delay(1000);
+        await delay(1000, undefined, { signal });
         run = runs.get(run.runId);
         if (run.status === 'queued' || run.status === 'running') run = await engine.advance(run);
       }
+      signal.throwIfAborted();
       if (run.status !== 'succeeded') throw new LabError(run.error || 'H3 render failed');
       i.frames = await extractFrames(dir, run);
       i.status = 'succeeded';
     } catch (error) {
+      if (signal.aborted) {
+        store.save({ ...i, status: 'skipped' });
+        return;
+      }
       i.status = 'failed';
       i.error = error instanceof LabError ? error.message : 'Batch render failed';
     }
     store.save(i);
   }
-  async function queue(id: string) {
-    while (true) {
+  async function queue(id: string, signal: AbortSignal) {
+    while (!signal.aborted) {
       const b = store.get(id);
       const next = b.items.find(i => i.included && i.status === 'prepared');
       if (!next) {
@@ -142,33 +170,31 @@ export function batchRoutes(dir: string, send: typeof fetch, engine: QueueEngine
         return;
       }
       if (b.status !== 'running') return;
-      await render(b, next);
+      await render(b, next, signal);
     }
   }
   api.post('/:id/start', c => {
     const b = store.get(c.req.param('id'));
-    if (b.status === 'paused' && running === b.batchId) {
+    if (b.status === 'paused' && jobs.running?.id === b.batchId) {
       store.status(b.batchId, 'running');
     } else {
       const ready = b.items.filter(i => i.included && i.status === 'prepared');
-      if (running || preparing === b.batchId || !ready.length || ready.some(i => !i.ref2vaPromptEn.trim()))
+      if (jobs.running || jobs.preparing?.id === b.batchId || !ready.length || ready.some(i => !i.ref2vaPromptEn.trim()))
         throw new LabError('Queue busy or no prepared prompts', 409);
-      running = b.batchId;
-      store.status(b.batchId, 'running');
-      void queue(b.batchId).catch(() => store.status(b.batchId, 'failed')).finally(() => { running = ''; });
+      launch(b.batchId, 'running', signal => queue(b.batchId, signal));
     }
     return c.json(store.get(b.batchId), 202);
   });
   api.post('/:id/pause', c => {
     const id = c.req.param('id');
-    if (running !== id) throw new LabError('Queue not running', 409);
+    if (jobs.running?.id !== id || jobs.running.controller.signal.aborted) throw new LabError('Queue not running', 409);
     store.status(id, 'paused');
     return c.json(store.get(id));
   });
   api.post('/:id/items/:item/skip', c => {
     const b = store.get(c.req.param('id'));
     const i = find(b, c.req.param('item'));
-    if (preparing === b.batchId || !['prepared', 'pending'].includes(i.status)) throw new LabError('Cannot skip active item', 409);
+    if (jobs.preparing?.id === b.batchId || !['prepared', 'pending'].includes(i.status)) throw new LabError('Cannot skip active item', 409);
     store.save({ ...i, status: 'skipped' });
     return c.json(store.get(i.batchId));
   });

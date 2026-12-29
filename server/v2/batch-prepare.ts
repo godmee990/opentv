@@ -1,3 +1,4 @@
+import { expansionModel } from '../../shared/v2/lab.ts';
 import type { Batch, BatchItem } from '../../shared/v2/batch-eval.ts';
 import { cardContext, readCard } from './card-store.ts';
 import { labStore, LabError } from './lab-store.ts';
@@ -20,13 +21,14 @@ function sections(item: BatchItem, draft: string, triggers: string, sound: strin
   ].join('\n\n');
 }
 
-export async function prepareBatch(dir: string, send: typeof fetch, store: ReturnType<typeof batchStore>, batch: Batch) {
+export async function prepareBatch(dir: string, send: typeof fetch, store: ReturnType<typeof batchStore>, batch: Batch, signal: AbortSignal) {
   const router = settingsStore(dir).read().openrouter;
   const audit = auditStore(dir);
   const { loras } = labStore(dir);
   const promptSlotId = 'v2.batch_eval.draft_from_card';
-  const system = resolvePromptSlot(promptSlotId, {}, dir).effectivePrompt;
-  const pending = batch.items.filter(i => i.included && i.status === 'pending');
+  const activeSlotIds = [promptSlotId, 'v2.ref2va.sensitive_framing'];
+  const system = activeSlotIds.map(id => resolvePromptSlot(id, {}, dir).effectivePrompt).join('\n\n');
+  const { modelUsed } = expansionModel(router, 'sensitive');
   async function prepare(item: BatchItem) {
     item.status = 'preparing';
     store.save(item);
@@ -39,13 +41,17 @@ export async function prepareBatch(dir: string, send: typeof fetch, store: Retur
         pose && '<Picture 3> pose: ' + JSON.stringify(pose), lora.displayName, triggers, cardContext(card),
         lora.usageGuide, lora.notes, lora.recommendedParams?.samplePrompt, lora.examples?.[0]?.prompt].filter(Boolean).join('\n');
       const result = await callOpenRouter(router, audit, {
-        entryPoint: 'batch_eval.draft_from_card', model: router.defaultModel, promptSlotId,
-        params: { temperature: 0.3, maxTokens: 1500, responseFormat: { type: 'json_object' } },
+        entryPoint: 'batch_eval.draft_from_card', model: modelUsed, promptSlotId, activeSlotIds,
+        params: { temperature: 0.3, maxTokens: 4096, responseFormat: { type: 'json_object' } },
         messages: [{ role: 'system', text: system }, { role: 'user', text }],
-      }, send);
+      }, (url, init) => {
+        signal.throwIfAborted();
+        return send(url, init);
+      });
       item.draftTraceId = result.traceId;
       const raw = result.rawResponse?.text.trim();
       if (result.status !== 'ok' || !raw) throw new LabError([result.httpStatus, result.upstreamError?.message || 'Empty draft'].join(' '));
+      if (result.rawResponse?.finishReason === 'length') throw new LabError('Draft truncated (finishReason: length)');
       const draft = raw.startsWith('{') ? JSON.parse(raw) : { draftZh: raw };
       if (typeof draft.draftZh !== 'string' || !draft.draftZh.trim()) throw new LabError('Invalid shot draft');
       const sound = card?.soundCuesEn.join(', ') ?? '';
@@ -57,14 +63,17 @@ export async function prepareBatch(dir: string, send: typeof fetch, store: Retur
       item.error = error instanceof LabError ? error.message : 'Cannot prepare draft';
       item.status = 'failed';
     }
+    if (signal.aborted) item.status = 'skipped';
     store.save(item);
   }
   let failures = 0;
-  for (let n = 0; n < pending.length; n += 2) {
-    const pair = pending.slice(n, n + 2);
+  while (!signal.aborted) {
+    const pair = store.get(batch.batchId).items.filter(i => i.included && i.status === 'pending').slice(0, 2);
+    if (!pair.length) break;
     await Promise.all(pair.map(prepare));
     for (const item of pair) failures = item.status === 'failed' ? failures + 1 : 0;
     if (failures >= 2) break;
   }
-  store.status(batch.batchId, failures >= 2 || !batch.items.some(i => i.status === 'prepared') ? 'failed' : 'ready');
+  if (signal.aborted) return;
+  store.status(batch.batchId, failures >= 2 || !store.get(batch.batchId).items.some(i => i.status === 'prepared') ? 'failed' : 'ready');
 }

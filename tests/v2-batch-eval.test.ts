@@ -15,7 +15,7 @@ import type { Batch } from '../shared/v2/batch-eval.ts';
 test('both passes use fixed references, audited drafts and serial renders with recoverable failures', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'eval-test-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const settings = settingsStore(dir).update({ openrouter: { apiKey: 'fixture-only' } });
+  const settings = settingsStore(dir).update({ openrouter: { apiKey: 'fixture-only', sensitiveModel: 'fixture-director' } });
   const { assets, upsert, loras } = labStore(dir);
   const ids = ['a', 'b', 'c'].map(name => {
     const item = upsert({ fileName: name + '.safetensors', triggerWords: 'pivot' });
@@ -38,7 +38,10 @@ test('both passes use fixed references, audited drafts and serial renders with r
   const { ffmpeg } = await resolveMediaBinaries();
   const video = join(dir, 'test.mp4');
   if (ffmpeg) await runCommand(ffmpeg, ['-f', 'lavfi', '-i', 'color=blue:s=64x64:d=5', '-pix_fmt', 'yuv420p', video]);
+  let truncated = false;
   let denied = false;
+  let hold: Promise<void> | undefined;
+  const submitted = Promise.withResolvers<void>();
   let active = 0;
   let peak = 0;
   const prompts: string[] = [];
@@ -47,6 +50,8 @@ test('both passes use fixed references, audited drafts and serial renders with r
     const path = new URL(String(url)).pathname;
     if (path.endsWith('/chat/completions')) {
       prompts.push(JSON.parse(String(init?.body)).messages[1].content);
+      await hold;
+      if (truncated) return Response.json({ choices: [{ finish_reason: 'length', message: { content: '{"draftZh":"Turn","draftEn":"T' } }] });
       if (denied) return Response.json({ error: { message: 'Forbidden' } }, { status: 403 });
       return Response.json({ choices: [{ message: { content: '{"draftZh":"Turn","draftEn":"Turn"}' } }] });
     }
@@ -56,7 +61,8 @@ test('both passes use fixed references, audited drafts and serial renders with r
     if (init?.body instanceof FormData) {
       forms.push(init.body);
       peak = Math.max(peak, ++active);
-      await delay(100);
+      if (hold) submitted.resolve();
+      await (hold ?? delay(100));
       active--;
       if (forms.length === 1) return Response.json({ error: 'offline' }, { status: 502 });
     }
@@ -78,10 +84,22 @@ test('both passes use fixed references, audited drafts and serial renders with r
   }
   const a = await request('', { loraIds: ids });
   assert.deepEqual([a.mode, a.width, a.height, a.durationSec], ['lora_only', 640, 352, 5]);
+  for (const included of [false, true]) {
+    const path = '/' + a.batchId;
+    const changed = await request(path + '/include-all', { included });
+    assert.deepEqual(changed.items.map(i => i.included), [included, included, included]);
+    assert.deepEqual((await request(path)).items, changed.items);
+  }
   await request('/' + a.batchId + '/prepare', {});
   const draft = (await wait(a.batchId, b => b.status === 'ready')).items[0];
   assert.doesNotMatch(draft.ref2vaPromptEn, /<Picture 3>/);
-  assert.equal((await (await api.request('/llm-logs/' + draft.draftTraceId)).json()).promptSlotId, 'v2.batch_eval.draft_from_card');
+  const audit = await (await api.request('/llm-logs/' + draft.draftTraceId)).json();
+  assert.equal(audit.promptSlotId, 'v2.batch_eval.draft_from_card');
+  assert.equal(audit.model, 'fixture-director');
+  assert.ok(audit.params.maxTokens >= 4096);
+  assert.deepEqual(audit.activeSlotIds, [audit.promptSlotId, 'v2.ref2va.sensitive_framing']);
+  assert.match(audit.messages[0].text, /adult-rated cinematography and action director for consenting adults/);
+  assert.match(audit.messages[0].text, /Preserve the original narrative intent, consent/);
   const b = await request('', { mode: 'with_action', loraIds: ids, seed: 47 });
   const path = '/' + b.batchId;
   await request(path + '/prepare', {});
@@ -117,4 +135,39 @@ test('both passes use fixed references, audited drafts and serial renders with r
   const failed = await wait(blocked.batchId, b => b.status === 'failed');
   assert.equal(prompts.length, 8);
   assert.deepEqual(failed.items.map(i => i.status), ['failed', 'failed', 'pending']);
+
+  denied = false;
+  const drafts = await request('', { loraIds: ids });
+  const llm = Promise.withResolvers<void>();
+  hold = llm.promise;
+  await request('/' + drafts.batchId + '/prepare', {});
+  const partial = await request('/' + drafts.batchId + '/include-all', { included: false });
+  assert.deepEqual(partial.items.map(i => i.included), [true, true, false]);
+  await request('/' + drafts.batchId + '/include-all', { included: true });
+  const draining = await request('/' + drafts.batchId + '/cancel', {});
+  assert.equal(draining.status, 'cancelling');
+  assert.equal(draining.items[2].status, 'skipped');
+  llm.resolve();
+  const stopped = await wait(drafts.batchId, b => b.status === 'cancelled');
+  assert.deepEqual(stopped.items.map(i => i.status), ['skipped', 'skipped', 'skipped']);
+  assert.equal(prompts.length, 10);
+
+  const h3 = Promise.withResolvers<void>();
+  hold = h3.promise;
+  await request('/' + a.batchId + '/start', {});
+  await Promise.race([submitted.promise, delay(3000, undefined, { ref: false }).then(() => assert.fail('No H3 submission'))]);
+  const cancelling = await request('/' + a.batchId + '/cancel', {});
+  assert.deepEqual(cancelling.items.map(i => i.status), ['rendering', 'skipped', 'skipped']);
+  h3.resolve();
+  await wait(a.batchId, b => b.status === 'cancelled');
+  assert.equal(forms.length, 4);
+
+  truncated = true;
+  settingsStore(dir).update({ openrouter: { sensitiveModel: '' } });
+  const short = await request('', { loraIds: [ids[0]] });
+  await request('/' + short.batchId + '/prepare', {});
+  const [item] = (await wait(short.batchId, b => b.status === 'failed')).items;
+  assert.match(item.error ?? '', /finishReason: length/);
+  const fallback = await (await api.request('/llm-logs/' + item.draftTraceId)).json();
+  assert.equal(fallback.model, settings.openrouter.defaultModel);
 });

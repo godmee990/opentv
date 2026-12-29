@@ -64,6 +64,24 @@ export function batchStore(dir: string) {
     run(db => db.prepare('UPDATE v2_batch_evals SET status=?, updated_at=? WHERE batch_id=?')
       .run(value, new Date().toISOString(), id));
   }
-  return { list, get, create, status, save: (item: BatchItem) => run(db => write(db, item)),
+  function includeAll(id: string, included: boolean) {
+    run(db => db.prepare(`UPDATE v2_batch_eval_items SET included=?, updated_at=?
+      WHERE batch_id=? AND status NOT IN ('preparing','installing','rendering')`)
+      .run(+included, new Date().toISOString(), id));
+    return get(id);
+  }
+  function cancel(id: string, draining: boolean) {
+    const now = new Date().toISOString();
+    run(db => {
+      db.exec('BEGIN IMMEDIATE');
+      db.prepare("UPDATE v2_batch_eval_items SET status='skipped', updated_at=? WHERE batch_id=? AND status IN ('pending','prepared')")
+        .run(now, id);
+      db.prepare('UPDATE v2_batch_evals SET status=?, updated_at=? WHERE batch_id=?')
+        .run(draining ? 'cancelling' : 'cancelled', now, id);
+      db.exec('COMMIT');
+    });
+    return get(id);
+  }
+  return { list, get, create, status, includeAll, cancel, save: (item: BatchItem) => run(db => write(db, item)),
     remove: (id: string) => run(db => db.prepare('DELETE FROM v2_batch_evals WHERE batch_id=?').run(id)) };
 }

@@ -40,7 +40,7 @@ export interface Batch extends Omit<BatchInput, 'loraIds' | 'poseId'> {
   title: string;
   width: number;
   height: number;
-  status: 'draft' | 'preparing' | 'ready' | 'running' | 'paused' | 'completed' | 'failed';
+  status: 'draft' | 'preparing' | 'ready' | 'running' | 'paused' | 'cancelling' | 'cancelled' | 'completed' | 'failed';
   createdAt: string;
   updatedAt: string;
   items: BatchItem[];

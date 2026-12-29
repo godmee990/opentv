@@ -48,7 +48,7 @@ export function shotReferences(dir: string, s: Pick<DirectorShot, 'poseImageId' 
 }
 export interface Engine {
   expand(input: Shot & { includeTriggerWords: boolean }, files: ReferenceAsset[], lora?: Lora): Promise<Expansion>;
-  submit(input: Render, files: ReferenceAsset[], lora?: Lora): Promise<LoraRun>;
+  submit(input: Render, files: ReferenceAsset[], lora?: Lora, signal?: AbortSignal): Promise<LoraRun>;
 }
 
 function ready(s: DirectorShot) {

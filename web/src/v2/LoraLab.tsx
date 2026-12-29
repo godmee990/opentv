@@ -27,6 +27,7 @@ export function LoraLab({ settings, openTrace, configure, reference }: {
 }) {
   const t = useI18n().v2;
   const copy = t.lab;
+  const sensitiveModel = expansionModel(settings.openrouter, 'sensitive').modelUsed;
   const [batch, setBatch] = useState(false);
   const [lora, setLora] = useState<Lora>();
   const [assets, setAssets] = useState<ReferenceAsset[]>([]);
@@ -145,9 +146,9 @@ export function LoraLab({ settings, openTrace, configure, reference }: {
       <Button variant={batch ? 'secondary' : 'primary'} onClick={() => { setBatch(false); void reload().catch(fail); }}>{t.batch.single}</Button>
       <Button data-eval-tab="" variant={batch ? 'primary' : 'secondary'} onClick={() => setBatch(true)}>{t.batch.title}</Button>
     </div>
-    {batch ? <BatchStudio model={settings.openrouter.defaultModel} openTrace={openTrace} /> :
+    {batch ? <BatchStudio model={sensitiveModel} openTrace={openTrace} /> :
     <fieldset className="lab-layout" disabled={busy}>
-    <LabLibrary cleanup={reload} model={settings.openrouter.sensitiveModel || settings.openrouter.defaultModel}
+    <LabLibrary cleanup={reload} model={sensitiveModel}
       revision={revision} update={setLora} selected={lora} choose={choose} fail={fail} transfers={transfers} synced={synced} />
     <div className="lab-main">
       {error && <p role="alert">{error}</p>}

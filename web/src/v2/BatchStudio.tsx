@@ -37,7 +37,7 @@ export function BatchStudio({ model, openTrace }: { model: string; openTrace: (i
       if (!live) return;
       setItems(rows);
       setHistory(list);
-      setBatch(list.find(b => ['running', 'preparing', 'paused'].includes(b.status)) ?? list[0]);
+      setBatch(list.find(b => ['running', 'preparing', 'cancelling', 'paused'].includes(b.status)) ?? list[0]);
       setPoses(options);
     }).catch(fail);
     return () => { live = false; };
@@ -45,7 +45,7 @@ export function BatchStudio({ model, openTrace }: { model: string; openTrace: (i
   const running = batch?.status === 'running';
   const preparing = batch?.status === 'preparing';
   const pending = batch?.items.filter(i => i.included && i.status === 'pending').length ?? 0;
-  const active = batch?.items.some(i => ['rendering', 'installing'].includes(i.status));
+  const active = batch?.status === 'cancelling' || batch?.items.some(i => ['rendering', 'installing'].includes(i.status));
   useEffect(() => {
     if (!batch || busy || !(running || preparing || active)) return;
     let live = true;
@@ -76,6 +76,14 @@ export function BatchStudio({ model, openTrace }: { model: string; openTrace: (i
   }
   const selected = new Set(input.loraIds);
   const included = batch?.items.filter(i => i.included && i.status !== 'skipped') ?? [];
+  const count = (b: Batch) => b.items.filter(i => i.included).length;
+  const selection = (b: Batch) => `${copy.included} ${count(b)} / ${b.items.length}`;
+  const cancel = batch && (running || preparing) && <Button size="sm" variant="secondary" data-eval-cancel="" disabled={busy}
+    onClick={event => {
+      event.stopPropagation();
+      event.preventDefault();
+      void perform(batches.action(batch.batchId, 'cancel'));
+    }}>{copy.cancel}</Button>;
   const locked = busy || preparing || running || active;
   return <div className="lab-main eval-studio">
     <style>{css}</style>
@@ -84,8 +92,9 @@ export function BatchStudio({ model, openTrace }: { model: string; openTrace: (i
       <label>{copy.history} <select value={batch?.batchId ?? ''} disabled={busy}
         onChange={e => void perform(batches.get(e.target.value))}>
         <option disabled value="">{copy.create}</option>
-        {history.map(b => <option key={b.batchId} value={b.batchId}>{b.title} · {b.items.length}</option>)}
+        {history.map(b => <option key={b.batchId} value={b.batchId}>{b.title} · {selection(b)}</option>)}
       </select></label>
+      {cancel}
     </div>
     {error && <p role="alert">{error}</p>}
     {!batch ? <section className="lab-panel">
@@ -128,10 +137,23 @@ export function BatchStudio({ model, openTrace }: { model: string; openTrace: (i
         <BatchButton title={copy.prepare} kind="eval" count={pending} disabled={!!locked || !pending} model={model}
           run={() => void perform(batches.action(batch.batchId, 'prepare'))} />
         {running ? <Button disabled={busy} onClick={() => void perform(batches.action(batch.batchId, 'pause'))}>{copy.pause}</Button> :
-          <Button data-eval-start="" disabled={busy || preparing || !included.some(i => i.status === 'prepared')}
+          <Button data-eval-start="" disabled={busy || preparing || batch.status === 'cancelling' || !included.some(i => i.status === 'prepared')}
             onClick={() => void perform(batches.action(batch.batchId, 'start'))}>{batch.status === 'paused' ? copy.resume : copy.start}</Button>}
       </div>
-      <details open={batch.status !== 'completed'}><summary>{copy.prepare} · {included.filter(i => i.draftZh).length} / {included.length}</summary>
+      <details open={batch.status !== 'completed'}><summary>
+        {copy.prepare} · {included.filter(i => i.draftZh).length} / {included.length}
+        <span className="eval-controls">
+          {[false, true].map(value => <Button key={String(value)} size="sm" variant="secondary" data-include-all={String(value)}
+            disabled={locked || count(batch) === (value ? batch.items.length : 0)}
+            onClick={event => {
+              event.stopPropagation();
+              event.preventDefault();
+              void perform(batches.includeAll(batch.batchId, value));
+            }}>{value ? copy.includeAll : copy.uncheck}</Button>)}
+          {cancel}
+          <strong>{selection(batch)}</strong>
+        </span>
+      </summary>
         {batch.items.map(i => <div key={i.itemId} className="lab-panel">
           <div className="v2-actions">
             <label><input type="checkbox" checked={i.included} disabled={locked || i.status === 'succeeded'}

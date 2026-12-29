@@ -28,13 +28,13 @@ test('batch confirmation, contact strips, keyboard grading and purge in both lan
   const browser = await fixture.launchBrowser({ executablePath, headless: true, args: ['--disable-gpu'] });
   const video = join(home, 'demo.mp4');
   await runCommand(ffmpeg, ['-f', 'lavfi', '-i', 'color=blue:s=64x64:d=5', '-pix_fmt', 'yuv420p', video]);
-  for (const locale of ['en-US', 'zh-CN'] as const) {
+  for (const [locale, expected] of [['en-US', 'Included 3 / 23'], ['zh-CN', '已纳入 3 / 23']] as const) {
     const dir = join(home, locale);
     await server.providers.updateUserSettings({ locale });
-    const config = settingsStore(dir).update({ openrouter: { apiKey: 'mock' },
+    const config = settingsStore(dir).update({ openrouter: { apiKey: 'mock', sensitiveModel: 'fixture-director' },
       localH3: { sshUser: 'fixture', sshKeyPath: join(dir, 'mock') } });
     const { loras, upsert, assets } = labStore(dir);
-    for (const name of ['A', 'B']) {
+    for (const name of Array.from({ length: 23 }, (_, i) => String(i))) {
       const row = upsert({ fileName: name + '.safetensors' });
       loras.save(row.id, { ...row, installStatus: 'installed' });
     }
@@ -44,11 +44,13 @@ test('batch confirmation, contact strips, keyboard grading and purge in both lan
         enabledByDefault: true, sortOrder: 0, mediaKind: 'image', mimeType: 'image/png', byteSize: 68, createdAt: '' });
     }
     let calls = 0;
+    const gate = Promise.withResolvers<void>();
     let deletes = 0;
     const mock: typeof fetch = async url => {
       const path = new URL(String(url)).pathname;
       if (path.endsWith('/chat/completions')) {
         calls++;
+        await gate.promise;
         return Response.json({ choices: [{ message: { content: '{"draftZh":"Demo","draftEn":"Demo"}' } }] });
       }
       if (path === '/api/ref2va') return Response.json({ origin: config.localH3.comfyUrl });
@@ -85,17 +87,53 @@ test('batch confirmation, contact strips, keyboard grading and purge in both lan
     await page.waitForNetworkIdle();
     await click('[data-preset=installed]');
     await click('[data-eval-create]:enabled');
-    await click('[data-batch=eval]:enabled');
+    const clear = '.eval-studio summary [data-include-all=false]';
+    const all = '.eval-studio summary [data-include-all=true]';
+    const boxes = '.eval-studio details[open] input[type=checkbox]';
+    await click(clear + ':enabled');
+    await page.waitForSelector(all + ':enabled');
+    assert.equal((await page.$$(boxes)).length, 23);
+    assert.equal((await page.$$(boxes + ':checked')).length, 0);
+    await click(all + ':enabled');
+    await page.waitForSelector(clear + ':enabled');
+    assert.equal((await page.$$(boxes + ':checked')).length, 23);
+    await click(clear + ':enabled');
+    await page.waitForSelector(all + ':enabled');
+    for (let n = 1; n <= 3; n++) {
+      await click(boxes + ':enabled:not(:checked)');
+      await page.waitForFunction((s, count) => document.querySelectorAll(s).length === count, {}, boxes + ':checked', n);
+    }
+    const controls = await page.$eval('.eval-controls', el => el.textContent);
+    assert.ok(controls.includes(expected));
+    assert.match(await page.$eval('.eval-studio option:checked', el => el.textContent), /3 \/ 23/);
     const modal = 'dialog.v2-batch[open]';
+    await click('[data-batch=eval]:enabled');
+    assert.match(await page.$eval(modal, el => el.textContent), /3 .{0,2}LoRA/);
+    await click(modal + ' [data-confirm]');
+    await page.waitForSelector('.eval-studio > .v2-actions [data-eval-cancel]');
+    await click('summary [data-eval-cancel]');
+    await page.waitForSelector('.eval-studio details[open] .eval-controls:not(:has([data-eval-cancel]))');
+    gate.resolve();
+    await page.waitForSelector(clear + ':enabled');
+    assert.equal(calls, 2);
+    await click('.eval-studio > .v2-actions button:first-child');
+    await click('[data-preset=installed]');
+    await click('[data-eval-create]:enabled');
+    await click(clear + ':enabled');
+    await page.waitForSelector(all + ':enabled');
+    await click(boxes + ':enabled:not(:checked)');
+    await page.waitForSelector(clear + ':enabled');
+    await click(boxes + ':enabled:not(:checked)');
+    await click('[data-batch=eval]:enabled');
     const warning = await page.$eval(modal, el => el.textContent);
-    assert.ok(warning.includes('2') && warning.includes(config.openrouter.defaultModel));
+    assert.ok(warning.includes('2') && warning.includes(config.openrouter.sensitiveModel));
     await click(modal + ' button:first-child');
-    assert.equal(calls, 0);
+    assert.equal(calls, 2);
     await click('[data-batch=eval]');
     await click(modal + ' [data-confirm]');
     await click('[data-eval-start]:enabled');
     await page.waitForFunction(() => document.querySelectorAll('.eval-strip img').length === 8);
-    assert.equal(calls, 2);
+    assert.equal(calls, 4);
     await click('.eval-strip button');
     await click('.eval-lightbox[open] button');
     await page.keyboard.press('1');
@@ -109,7 +147,7 @@ test('batch confirmation, contact strips, keyboard grading and purge in both lan
     await page.waitForSelector('[data-cleanup=purge]:disabled');
     await page.waitForNetworkIdle();
     assert.equal(deletes, 1);
-    assert.deepEqual(loras.list().map(i => i.rating), ['excellent']);
+    assert.deepEqual(loras.list().map(i => i.rating).filter(Boolean), ['excellent']);
     assert.doesNotMatch(await page.$eval('.v2-studio', el => el.textContent), /\?{2}|\uFFFD|\s\?\s/);
     assert.deepEqual(errors, []);
     await page.close();
