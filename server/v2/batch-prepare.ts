@@ -1,4 +1,4 @@
-import { expansionModel } from '../../shared/v2/lab.ts';
+import { expansionModel, type Lora } from '../../shared/v2/lab.ts';
 import type { Batch, BatchItem } from '../../shared/v2/batch-eval.ts';
 import { cardContext, readCard } from './card-store.ts';
 import { labStore, LabError } from './lab-store.ts';
@@ -7,6 +7,14 @@ import { callOpenRouter } from './llm-gateway.ts';
 import { settingsStore } from './settings.ts';
 import { resolvePromptSlot } from './prompt-registry.ts';
 import type { batchStore } from './batch-store.ts';
+
+function fallbackContext(lora: Lora) {
+  return [lora.usageGuide, lora.notes, lora.recommendedParams?.samplePrompt, lora.examples?.[0]?.prompt]
+    .filter(Boolean).join('\n').split(/\r?\n/)
+    .filter(line => !/\b(?:riotmodels|patreon|ko-fi|subscribe|sponsor|paid promo|support me|buy me a coffee)\b/i.test(line))
+    .map(line => line.replace(/!?\[[^\]]*\]\([^)]*\)|https?:\/\/\S+/gi, '').trim())
+    .filter(Boolean).join('\n').slice(0, 800).trimEnd();
+}
 
 function sections(item: BatchItem, draft: string, triggers: string, sound: string) {
   const pose = item.poseId ? '\n<Picture 3>: pose and camera angle only.' : '';
@@ -27,8 +35,7 @@ export async function prepareBatch(dir: string, send: typeof fetch, store: Retur
   const audit = auditStore(dir);
   const { loras } = labStore(dir);
   const promptSlotId = 'v2.batch_eval.draft_from_card';
-  const activeSlotIds = [promptSlotId, 'v2.ref2va.sensitive_framing'];
-  const system = activeSlotIds.map(id => resolvePromptSlot(id, {}, dir).effectivePrompt).join('\n\n');
+  const system = resolvePromptSlot(promptSlotId, {}, dir).effectivePrompt;
   const { modelUsed } = expansionModel(router, 'sensitive');
   async function prepare(item: BatchItem) {
     item.status = 'preparing';
@@ -42,10 +49,10 @@ export async function prepareBatch(dir: string, send: typeof fetch, store: Retur
       const triggers = item.includeTriggerWords ? lora.triggerWords : '';
       const pose = item.poseId && audit.run(db => db.prepare('SELECT name_zh,staging_guidance_en FROM v2_action_poses WHERE pose_id=?').get(item.poseId));
       const text = [batch.mode, batch.durationSec + 's', '<Picture 1> male, <Picture 2> female',
-        pose && '<Picture 3> pose: ' + JSON.stringify(pose), lora.displayName, triggers, cardContext(card),
-        lora.usageGuide, lora.notes, lora.recommendedParams?.samplePrompt, lora.examples?.[0]?.prompt].filter(Boolean).join('\n');
+        pose && '<Picture 3> pose: ' + JSON.stringify(pose), lora.displayName, triggers,
+        cardContext(card) || fallbackContext(lora)].filter(Boolean).join('\n');
       const result = await callOpenRouter(router, audit, {
-        entryPoint: 'batch_eval.draft_from_card', model: modelUsed, promptSlotId, activeSlotIds,
+        entryPoint: 'batch_eval.draft_from_card', model: modelUsed, promptSlotId, activeSlotIds: [promptSlotId],
         params: { temperature: 0.3, maxTokens: 4096, responseFormat: { type: 'json_object' } },
         messages: [{ role: 'system', text: system }, { role: 'user', text }],
       }, (url, init) => {
@@ -53,11 +60,17 @@ export async function prepareBatch(dir: string, send: typeof fetch, store: Retur
         return send(url, init);
       });
       item.draftTraceId = result.traceId;
+      if (result.rawResponse?.finishReason === 'error') throw new LabError('Upstream stream interrupted (finishReason: error)');
+      if (result.rawResponse?.finishReason === 'length') throw new LabError('Draft truncated (finishReason: length)');
       const raw = result.rawResponse?.text.trim();
       if (result.status !== 'ok' || !raw) throw new LabError([result.httpStatus, result.upstreamError?.message || 'Empty draft'].join(' '));
-      if (result.rawResponse?.finishReason === 'length') throw new LabError('Draft truncated (finishReason: length)');
-      const draft = raw.startsWith('{') ? JSON.parse(raw) : { draftZh: raw };
-      if (typeof draft.draftZh !== 'string' || !draft.draftZh.trim()) throw new LabError('Invalid shot draft');
+      let draft;
+      try {
+        draft = JSON.parse(raw);
+      } catch {
+        throw new LabError('Invalid JSON draft from model');
+      }
+      if (typeof draft?.draftZh !== 'string' || !draft.draftZh.trim()) throw new LabError('Invalid shot draft');
       const sound = card?.soundCuesEn.join(', ') ?? '';
       item.draftZh = draft.draftZh;
       item.ref2vaPromptEn = sections(item, draft.draftEn || item.draftZh, triggers, sound);

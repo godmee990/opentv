@@ -7,6 +7,7 @@ import test from 'node:test';
 import { runCommand } from '../server/child-processes.ts';
 import { resolveMediaBinaries } from '../server/media/ffmpeg.ts';
 import { actionStore } from '../server/v2/action-store.ts';
+import { saveCard } from '../server/v2/card-store.ts';
 import { batchStore } from '../server/v2/batch-store.ts';
 import { labStore } from '../server/v2/lab-store.ts';
 import { v2Routes } from '../server/v2/routes.ts';
@@ -29,10 +30,14 @@ test('both passes use fixed references, audited drafts and serial renders with r
   const settings = settingsStore(dir).update({ openrouter: { apiKey: 'fixture-only', sensitiveModel: 'fixture-director' } });
   const { assets, upsert, loras } = labStore(dir);
   const ids = ['a', 'b', 'c'].map(name => {
-    const item = upsert({ fileName: name + '.safetensors', triggerWords: 'pivot' });
+    const item = upsert({ fileName: name + '.safetensors', triggerWords: 'pivot',
+      usageGuide: 'Pan left [advert](https://example.org)\nSubscribe to riotmodels\nhttps://example.org', notes: 'note'.repeat(300) });
     loras.save(item.id, { ...item, installStatus: 'installed' });
     return item.id;
   });
+  saveCard(dir, ids[0], { summaryZh: '', summaryEn: 'Track right', recommendedStrength: null,
+    cameraAnglesZh: [], cameraAnglesEn: [], actionVocabZh: [], actionVocabEn: [], pacingBeatsZh: [], pacingBeatsEn: [],
+    soundCuesEn: [], pitfallsZh: [], pitfallsEn: [] }, null, true);
   writeFileSync(join(dir, 'sample.png'), 'image');
   for (const slotRole of ['male', 'female'] as const) {
     assets.save(slotRole, { id: slotRole, slotRole, label: slotRole, fileName: 'sample.png', storagePath: 'sample.png',
@@ -49,7 +54,7 @@ test('both passes use fixed references, audited drafts and serial renders with r
   const { ffmpeg } = await resolveMediaBinaries();
   const video = join(dir, 'test.mp4');
   if (ffmpeg) await runCommand(ffmpeg, ['-f', 'lavfi', '-i', 'color=blue:s=64x64:d=5', '-pix_fmt', 'yuv420p', video]);
-  let truncated = false;
+  let incomplete = '';
   let denied = false;
   let hold: Promise<void> | undefined;
   const submitted = Promise.withResolvers<void>();
@@ -62,7 +67,7 @@ test('both passes use fixed references, audited drafts and serial renders with r
     if (path.endsWith('/chat/completions')) {
       prompts.push(JSON.parse(String(init?.body)).messages[1].content);
       await hold;
-      if (truncated) return Response.json({ choices: [{ finish_reason: 'length', message: { content: '{"draftZh":"Turn","draftEn":"T' } }] });
+      if (incomplete) return Response.json({ choices: [{ finish_reason: incomplete, message: { content: '{"draftZh":"Turn","draftEn":"T' } }] });
       if (denied) return Response.json({ error: { message: 'Forbidden' } }, { status: 403 });
       return Response.json({ choices: [{ message: { content: '{"draftZh":"Turn","draftEn":"Turn"}' } }] });
     }
@@ -108,9 +113,14 @@ test('both passes use fixed references, audited drafts and serial renders with r
   assert.equal(audit.promptSlotId, 'v2.batch_eval.draft_from_card');
   assert.equal(audit.model, 'fixture-director');
   assert.ok(audit.params.maxTokens >= 4096);
-  assert.deepEqual(audit.activeSlotIds, [audit.promptSlotId, 'v2.ref2va.sensitive_framing']);
+  assert.deepEqual(audit.activeSlotIds, [audit.promptSlotId]);
   assert.match(audit.messages[0].text, /adult-rated cinematography and action director for consenting adults/);
-  assert.match(audit.messages[0].text, /Preserve the original narrative intent, consent/);
+  assert.doesNotMatch(audit.messages[0].text, /Flag any conflict|Do not invent explicit details/);
+  assert.match(prompts[0], /Track right/);
+  assert.doesNotMatch(prompts[0], /Pan left|note|https|riotmodels/);
+  assert.match(prompts[1], /Pan left\nnote/);
+  assert.doesNotMatch(prompts[1], /advert|https|riotmodels/);
+  assert.ok(prompts[1].slice(prompts[1].indexOf('Pan left')).length <= 800);
   const b = await request('', { mode: 'with_action', loraIds: ids, seed: 47 });
   const path = '/' + b.batchId;
   await request(path + '/prepare', {});
@@ -185,7 +195,14 @@ test('both passes use fixed references, audited drafts and serial renders with r
   await wait(a.batchId, b => b.status === 'cancelled');
   assert.equal(forms.length, 4);
 
-  truncated = true;
+  for (const [reason, message] of [['error', 'Upstream stream interrupted (finishReason: error)'],
+    ['stop', 'Invalid JSON draft from model']]) {
+    incomplete = reason;
+    const broken = await request('', { loraIds: [ids[0]] });
+    await request('/' + broken.batchId + '/prepare', {});
+    assert.equal((await wait(broken.batchId, b => b.status === 'failed')).items[0].error, message);
+  }
+  incomplete = 'length';
   settingsStore(dir).update({ openrouter: { sensitiveModel: '' } });
   const short = await request('', { loraIds: [ids[0]] });
   await request('/' + short.batchId + '/prepare', {});
@@ -193,7 +210,7 @@ test('both passes use fixed references, audited drafts and serial renders with r
   assert.match(item.error ?? '', /finishReason: length/);
   const fallback = await (await api.request('/llm-logs/' + item.draftTraceId)).json();
   assert.equal(fallback.model, settings.openrouter.defaultModel);
-  truncated = false;
+  incomplete = '';
   const beforeRetry = prompts.length;
   const retryDraft = await request('/' + short.batchId + '/items/' + item.itemId + '/retry', {});
   assert.equal(retryDraft.status, 'preparing');
