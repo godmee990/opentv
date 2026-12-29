@@ -11,10 +11,40 @@ import { useI18n } from '../store/useI18n';
 import { DirectorImage } from './DirectorImage';
 import { DirectorPipeline } from './DirectorPipeline';
 
+const stages = new Map<string, 'planning' | 'expanding' | 'rendering' | 'stitching'>([
+  ['sequence/plan', 'planning'], ['sequence/expand', 'expanding'],
+  ['sequence/render', 'rendering'], ['sequence/stitch', 'stitching'],
+]);
+
 const notes = ['castNotes','wardrobeProgression','sceneDescription','lightingStyle','cameraStyle','soundscapeTone'] as const;
 
-export function SequenceStudio({ model, detail, assets, poses, loras, openTrace, fail, running, saving, refresh, edit, execute }: {
-  model: string; detail: DirectorDetail; assets: ReferenceAsset[]; poses: ActionPose[]; loras: Lora[];
+function SequenceProgress({ start, label, count, total, completed }: {
+  start: number; label: string; count?: number; total: number; completed?: number;
+}) {
+  const d = useI18n().v2.rated;
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return <div className="sequence-progress" role="status">
+    <strong>{label} {count != null && <span>{count} / {total}</span>}</strong>
+    <span role="timer">{d.elapsed}{Math.max(0, Math.floor((now - start) / 1000))}s</span>
+    <progress aria-label={label} max={total} value={completed || undefined} />
+  </div>;
+}
+
+function SequenceError({ message, openTrace }: { message: string; openTrace: (id: string) => void }) {
+  const d = useI18n().v2.rated;
+  const trace = message.match(/·\s*([\w-]+)\s*$/)?.[1];
+  return <div role="alert" className="v2-fail sequence-error">
+    {message}
+    {trace && <Button variant="secondary" onClick={() => openTrace(trace)}>{d.viewTrace}</Button>}
+  </div>;
+}
+
+export function SequenceStudio({ error, model, detail, assets, poses, loras, openTrace, fail, running, saving, refresh, edit, execute }: {
+  error: string; model: string; detail: DirectorDetail; assets: ReferenceAsset[]; poses: ActionPose[]; loras: Lora[];
   openTrace: (id: string) => void; fail: (error: Error) => void; running: boolean; saving: boolean;
   refresh: () => void; edit: (s: DirectorShot) => void; execute: (fn: () => Promise<DirectorDetail>) => Promise<boolean>;
 }) {
@@ -32,18 +62,29 @@ export function SequenceStudio({ model, detail, assets, poses, loras, openTrace,
     setConfirmation({ text, run });
     dialog.current?.showModal();
   }
-  const [seconds, setSeconds] = useState(0);
-  useEffect(() => {
-    if (!running || !progress.startedAt) return;
-    const start = Date.parse(progress.startedAt);
-    const timer = setInterval(() => setSeconds(Math.floor((Date.now() - start) / 1000)), 1000);
-    return () => clearInterval(timer);
-  }, [running, progress.startedAt]);
+  const [pending, setPending] = useState<{ label: string; start: number; count?: number }>();
+  const [location, setLocation] = useState('batch');
+  const busy = pending || running;
+  const failure = error || session.sequenceError;
+  const placement = shots.some(s => s.shotId === location) || location === 'plan' ? location : 'batch';
+  const current = Math.min(progress.totalCount, progress.completedCount + Number(!!progress.activeShotId));
+  const feedback = busy ? <SequenceProgress
+    start={pending?.start ?? Date.parse(progress.startedAt ?? session.updatedAt)}
+    label={pending?.label ?? d[progress.phase]}
+    count={pending ? pending.count : current} completed={running ? progress.completedCount : undefined}
+    total={running ? progress.totalCount || shots.length : shots.length} />
+    : failure && <SequenceError message={failure} openTrace={openTrace} />;
   function update(patch: Partial<StoryBible>) {
     setBible({ ...bible, ...patch });
   }
   function action(path: string, body = {}, confirmation?: string) {
     if (confirmation) return confirmAction(confirmation, () => action(path, body));
+    const shot = shots.find(s => path === 'shots/' + s.shotId + '/continuity-polish');
+    const stage = shot ? 'polishing' : stages.get(path);
+    if (stage) {
+      setLocation(shot?.shotId ?? (path === 'sequence/plan' ? 'plan' : 'batch'));
+      setPending({ label: d[stage], start: Date.now(), count: stage === 'planning' ? undefined : shot?.shotIndex ?? 0 });
+    }
     void execute(async () => {
       if (path === 'sequence/expand' || path === 'sequence/render' || path.endsWith('continuity-polish')) {
         await director.mode(id, 'sequence', bible);
@@ -54,7 +95,7 @@ export function SequenceStudio({ model, detail, assets, poses, loras, openTrace,
         setPlanTrace(next.traceId ?? '');
       }
       return next;
-    });
+    }).finally(() => setPending(undefined));
   }
   function move(index: number, by: number) {
     const shotIds = shots.map(s => s.shotId);
@@ -75,12 +116,9 @@ export function SequenceStudio({ model, detail, assets, poses, loras, openTrace,
     <div className="v2-actions" role="status">
       <strong>{shots.length} {d.total} {shots.reduce((n, s) => n + s.durationSec, 0)}s</strong>
       {running ? <>
-        {d[progress.phase]} · {progress.completedCount}/{progress.totalCount} · {seconds}s
-        <progress max={progress.totalCount} value={progress.completedCount} />
         <Button onClick={() => action('sequence/cancel')}>{d.cancel}</Button>
       </> : <small>{saving ? d.saving : d[session.sequenceStatus]}</small>}
     </div>
-    {session.sequenceError && <p role="alert" className="v2-fail">{session.sequenceError}</p>}
     <fieldset disabled={running}>
       <section>
         <label>{d.premise}<textarea name="premise" rows={3} value={bible.premise}
@@ -107,6 +145,7 @@ export function SequenceStudio({ model, detail, assets, poses, loras, openTrace,
             onClick={() => action('sequence/plan', { ...bible, qualityPreset: preset }, d.confirmPlan)}>{d.plan}</Button>
           {planTrace && <Button variant="ghost" onClick={() => openTrace(planTrace)}>{t.logs}</Button>}
         </div>
+        {placement === 'plan' && feedback}
       </section>
       <section>
         <h3>{d.bible}</h3>
@@ -121,6 +160,7 @@ export function SequenceStudio({ model, detail, assets, poses, loras, openTrace,
         <Button data-sequence="stitch" variant="secondary" disabled={!shots.some(s => s.status === 'done')}
           onClick={() => action('sequence/stitch')}>{d.stitch}</Button>
       </div>
+      {placement === 'batch' && feedback}
       {session.stitchedVideoPath && <section><video data-sequence="final" controls preload="metadata" src={video} />
         <a href={video} download="final.mp4">{d.download}</a></section>}
       {shots.map((s,i) => {
@@ -153,7 +193,7 @@ export function SequenceStudio({ model, detail, assets, poses, loras, openTrace,
               if (window.confirm(d.remove)) void execute(() => director.deleteShot(id, s.shotId));
             }}>{t.lab.remove}</Button>
           </div>
-          {s.error && <p role="alert" className="v2-fail">{s.error}</p>}
+          {s.error && s.error !== failure && <SequenceError message={s.error} openTrace={openTrace} />}
           {prev && <div className="v2-actions">
             <label><input type="checkbox" checked={linked} onChange={e =>
               patch({ continuityMode: e.target.checked ? 'prev_last_frame' : 'none' })} /> {d.inherit} {frameTag}</label>
@@ -165,11 +205,12 @@ export function SequenceStudio({ model, detail, assets, poses, loras, openTrace,
               <Button variant="secondary" disabled={prev.status !== 'done'} onClick={() =>
                 action('shots/' + prev.shotId + '/extract-last-frame', { offsetFromEndSec: s.continuityFrameOffsetSec })}>{d.extract}</Button>
               {s.continuityStale && <strong className="v2-fail">{d.stale}</strong>}
-              <Button disabled={!s.continuityFramePath || !s.ref2vaPrompt || !s.ref2vaPromptZh} onClick={() =>
+              <Button data-sequence="polish" disabled={!s.continuityFramePath || !s.ref2vaPrompt || !s.ref2vaPromptZh} onClick={() =>
                 action('shots/' + s.shotId + '/continuity-polish', {}, d.confirmPolish)}>{d.polish}</Button>
               {s.polishTraceId && <Button variant="ghost" onClick={() => openTrace(s.polishTraceId!)}>{t.logs}</Button>}
             </>}
           </div>}
+          {placement === s.shotId && feedback}
           <label>{d.transition}<textarea rows={2} value={s.transitionNote} onChange={e => patch({ transitionNote: e.target.value })} /></label>
           <DirectorPipeline shot={s} patch={patch} assets={assets} poses={poses} pose={poses.find(p => p.poseId === s.poseId)}
             loras={loras} refresh={refresh} openTrace={openTrace} fail={fail} run={runsByShotId[s.shotId] ?? null}

@@ -8,6 +8,7 @@ import { actions } from '../api/actions';
 import { director } from '../api/director';
 import { lab } from '../api/lab';
 import { v2 } from '../api/v2';
+import { ApiError } from '../api/client';
 import { SequenceStudio } from './SequenceStudio';
 import { DirectorImage } from './DirectorImage';
 import { DirectorChat } from './DirectorChat';
@@ -21,6 +22,12 @@ async function load() {
   return { sessions, poses, loras, assets, model: settings.openrouter.sensitiveModel || settings.openrouter.defaultModel };
 }
 
+function errorMessage(error: Error) {
+  const body = error instanceof ApiError ? error.body as { traceId?: string; error?: { traceId?: string } } | undefined : undefined;
+  const trace = body?.traceId ?? body?.error?.traceId;
+  return trace && !error.message.includes(trace) ? error.message + ' · ' + trace : error.message;
+}
+
 export function RatedStudio({ openTrace }: { openTrace: (id: string) => void }) {
   const t = useI18n().v2;
   const d = t.rated;
@@ -30,7 +37,7 @@ export function RatedStudio({ openTrace }: { openTrace: (id: string) => void }) 
   const [busy, setBusy] = useState('');
   const [saving, setSaving] = useState(false);
   const pending = useRef(Promise.resolve());
-  const fail = useCallback((e: Error) => setError(e.message), []);
+  const fail = useCallback((e: Error) => setError(errorMessage(e)), []);
   const shot = detail?.shots[0];
   const session = detail?.session;
   const run = detail?.run;
@@ -117,7 +124,7 @@ export function RatedStudio({ openTrace }: { openTrace: (id: string) => void }) 
       await work();
       return true;
     } catch (e) {
-      setError(e instanceof Error ? e.message : t.fail);
+      setError(e instanceof Error ? errorMessage(e) : t.fail);
       return false;
     } finally {
       setBusy('');
@@ -127,7 +134,7 @@ export function RatedStudio({ openTrace }: { openTrace: (id: string) => void }) 
   const { sessions, assets, poses, loras, model } = catalog;
   return <div className="rated">
     <style>{ratedStyles}</style>
-    {error && <p role="alert" className="v2-fail">{error}</p>}
+    {error && !multi && <p role="alert" className="v2-fail">{error}</p>}
     <fieldset className="rated-layout" disabled={!!busy}>
       <nav className="rated-sessions" aria-label={d.session}>
         <Button data-director="new" onClick={() => perform('new', async () => {
@@ -156,7 +163,7 @@ export function RatedStudio({ openTrace }: { openTrace: (id: string) => void }) 
             onClick={() => perform('mode', async () => setDetail(await director.mode(session.sessionId, mode, session.storyBible)))}>
             {d[mode]}</Button>)}
         </div>}
-        {multi && detail ? <SequenceStudio key={detail.session.sessionId} model={model} detail={detail} assets={assets} poses={poses}
+        {multi && detail ? <SequenceStudio error={error} key={detail.session.sessionId} model={model} detail={detail} assets={assets} poses={poses}
           loras={loras} openTrace={openTrace} fail={fail} running={running} saving={saving}
           refresh={() => lab.loras().then(rows => setCatalog(prev => prev && { ...prev, loras: rows })).catch(fail)}
           edit={next => {

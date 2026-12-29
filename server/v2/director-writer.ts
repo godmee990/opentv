@@ -19,13 +19,32 @@ const notes = z.object({ castNotes: z.string(), wardrobeProgression: z.string(),
 export const bibleSchema = notes.extend({ premise: z.string(), targetDurationSec: z.int().min(10).max(180),
   loraPoolPolicy: z.enum(['curated_first', 'installed_only', 'all_active']), sceneAssetId: z.string().min(1).nullable() });
 const planSchema = z.object({ storyBible: notes.partial(), shots: z.array(z.object({
-  title: z.string(), phase: z.enum(phases), durationSec: z.int().min(5).max(15), loraId: z.string(),
+  title: z.string(), phase: z.enum(phases), durationSec: z.number().transform(n => Math.min(15, Math.max(5, Math.round(n)))),
+  loraId: z.string().trim().nullish(),
   loraStrength: strength.optional(), poseId: z.string().nullish(), poseImageId: z.string().nullish(),
   shotScript: z.string().trim().min(1), transitionNote: z.string().default(''),
 })).min(2).max(36) });
-const section = z.string().refine(text => ['subject_definitions', 'summary', 'retention_analysis',
-  'detailed_description', 'overall_soundscape', 'non_diegetic_music'].every((key, index, keys) =>
-  text.indexOf(key + ':') > (index ? text.indexOf(keys[index - 1] + ':') : -1)));
+const headers = ['subject_definitions', 'summary', 'retention_analysis',
+  'detailed_description', 'overall_soundscape', 'non_diegetic_music'];
+const section = z.string().refine(text => {
+  const found = Array.from(text.matchAll(/^\s*([a-z_]+)\s*:/gim), m => m[1].toLowerCase())
+    .filter(key => headers.includes(key));
+  return found.length === headers.length && found.every((key, i) => key === headers[i]);
+});
+
+function parseJsonObject(text: string): unknown {
+  const trimmed = text.trim();
+  const fenced = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  for (const candidate of [trimmed, fenced?.[1]]) {
+    if (!candidate) continue;
+    try {
+      return JSON.parse(candidate);
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+    }
+  }
+  return JSON.parse(trimmed.slice(trimmed.indexOf('{'), trimmed.lastIndexOf('}') + 1));
+}
 
 export function newShot(base: DirectorShot, index: number, preset: QualityPreset): DirectorShot {
   const now = new Date().toISOString();
@@ -57,16 +76,16 @@ export function directorWriter(dir: string, send: typeof fetch) {
     const image = frame && await readFile(join(dir, frame.path));
     const result = await callOpenRouter(config, auditStore(dir), {
       entryPoint: 'director.' + name, promptSlotId, model: config.sensitiveModel || config.defaultModel,
-      params: { temperature: 0.3, maxTokens: 4096 },
+      params: { temperature: 0.3, maxTokens: 4096, responseFormat: { type: 'json_object' } },
       messages: [{ role: 'system', text: resolvePromptSlot(promptSlotId, {}, dir).effectivePrompt },
         { role: 'user', text: JSON.stringify(payload), attachments: frame && image ? [{ kind: 'image',
           name: 'prev_last_frame.jpg', mimeType: 'image/jpeg', refTag: frame.refTag, byteSize: image.length }] : undefined }],
     }, send, image ? ['data:image/jpeg;base64,' + image.toString('base64')] : []);
     const reason = result.rawResponse?.finishReason;
-    if (reason === 'length' || reason === 'error') throw new LabError('Incomplete response (finishReason: ' + reason + ')', 502);
-    if (result.status !== 'ok') throw new LabError(result.upstreamError?.message || 'Screenwriter failed', 502);
+    if (reason === 'length' || reason === 'error') throw new LabError('Incomplete response (finishReason: ' + reason + ') · ' + result.traceId, 502);
+    if (result.status !== 'ok') throw new LabError((result.upstreamError?.message || 'Screenwriter failed') + ' · ' + result.traceId, 502);
     try {
-      return { data: JSON.parse(result.rawResponse?.text ?? ''), traceId: result.traceId };
+      return { data: parseJsonObject(result.rawResponse?.text ?? ''), traceId: result.traceId };
     } catch {
       throw new LabError('Expected screenwriter JSON · ' + result.traceId, 502);
     }

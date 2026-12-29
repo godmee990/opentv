@@ -27,7 +27,7 @@ test('screenwriter confirmation, serial rendering, playback, persistence and mod
   const browser = await fixture.launchBrowser({ executablePath, headless: true, args: ['--disable-gpu'] });
   const video = join(home, 'demo.mp4');
   await runCommand(ffmpeg, ['-f', 'lavfi', '-i', 'color=blue:s=64x64:d=1', '-pix_fmt', 'yuv420p', video]);
-  for (const [locale, label] of [['en-US','Multi-Shot Screenwriter'], ['zh-CN','多镜编剧']] as const) {
+  for (const [locale, label, planning, elapsed] of [['en-US','Multi-Shot Screenwriter','Planning multi-shot storyboard...','Elapsed '], ['zh-CN','多镜编剧','正在调用 AI 编剧规划多镜剧本...','已耗时 ']] as const) {
     const dir = join(home, locale);
     await server.providers.updateUserSettings({ locale });
     const config = settingsStore(dir).update({ openrouter: { apiKey: 'mock', sensitiveModel: 'fixture-director' } });
@@ -39,17 +39,22 @@ test('screenwriter confirmation, serial rendering, playback, persistence and mod
       assets.save(slotRole, { id: slotRole, slotRole, label: slotRole, fileName: 'sample.png', storagePath: 'sample.png',
         enabledByDefault: true, sortOrder: 0, mediaKind: 'image', mimeType: 'image/png', byteSize: 68, createdAt: '' });
     }
+    const planGate = Promise.withResolvers<void>();
+    let invalidPlan = false;
+    let hold: ReturnType<typeof Promise.withResolvers<void>> | undefined;
     let calls = 0, renders = 0, writes = 0;
     const api = v2Routes(dir, async (input, init) => {
       const path = new URL(String(input)).pathname;
       if (path.endsWith('/chat/completions')) {
+        if (invalidPlan) return Response.json({ choices: [{ message: { content: 'invalid' } }] });
+        await planGate.promise;
         const plan = { storyBible: { castNotes: 'Two travelers' }, shots: ['setup','warmup','buildup'].map(phase => ({
           phase, title: phase, durationSec: 10, shotScript: 'Walk', loraId: row.id,
         })) };
         const prompt = (text: string) => ['subject_definitions','summary','retention_analysis','detailed_description',
           'overall_soundscape','non_diegetic_music'].map(k => k + ':\n' + text).join('\n');
         const content = JSON.stringify(calls++ ? { ref2vaPromptZh: prompt('散步'), ref2vaPromptEn: prompt('Walk') } : plan);
-        return Response.json({ choices: [{ message: { content } }] });
+        return Response.json({ choices: [{ message: { content: '```json\n' + content + '\n```' } }] });
       }
       if (path === '/api/ref2va') return Response.json({ origin: config.localH3.comfyUrl });
       if (path.endsWith('/result.mp4')) return new Response(new Uint8Array(readFileSync(video)));
@@ -66,7 +71,10 @@ test('screenwriter confirmation, serial rendering, playback, persistence and mod
     page.on('request', async req => {
       const path = new URL(req.url()).pathname;
       if (!path.startsWith('/api/v2/')) return req.continue();
-      if (req.method() !== 'GET') writes++;
+      if (req.method() !== 'GET') {
+        writes++;
+        await hold?.promise;
+      }
       const response = await api.request(path.slice('/api/v2'.length), {
         method: req.method(), body: req.postData(), headers: req.headers(),
       });
@@ -98,12 +106,31 @@ test('screenwriter confirmation, serial rendering, playback, persistence and mod
       await click('dialog.v2-batch[open] [data-confirm]');
     };
     await confirm('plan');
+    await page.waitForSelector('.sequence-progress progress', { visible: true, timeout: 1500 });
+    assert.ok(await page.$('[data-sequence=plan]:disabled'));
+    const status = await page.$eval('.sequence-progress', el => el.textContent);
+    assert.ok(status.includes(planning) && status.includes(elapsed));
+    await page.waitForFunction(() => /[1-9]\d*s/.test(document.querySelector('[role=timer]')?.textContent ?? ''));
+    planGate.resolve();
     await page.waitForSelector('[data-shot="3"]');
-    await confirm('expand');
+    const checkProgress = async (name: string, counter: string) => {
+      hold = Promise.withResolvers<void>();
+      try {
+        if (name === 'stitch') await click('[data-sequence=stitch]:enabled');
+        else await confirm(name);
+        await page.waitForSelector('.sequence-progress progress', { visible: true, timeout: 1500 });
+        assert.ok((await page.$eval('.sequence-progress', el => el.textContent)).includes(counter));
+        assert.ok(await page.$('.sequence-progress [role=timer]'));
+      } finally {
+        hold.resolve();
+        hold = undefined;
+      }
+    };
+    await checkProgress('expand', '0 / 3');
     await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('[data-shot="3"] [data-director=prompt-zh]')?.value.includes('散步'));
-    await confirm('render');
+    await checkProgress('render', '0 / 3');
     await page.waitForSelector('[data-shot="3"] video');
-    await click('[data-sequence=stitch]:enabled');
+    await checkProgress('stitch', '0 / 3');
     await page.waitForSelector('[data-sequence=final]');
     const duration = await page.$eval('[data-sequence=final]', async node => {
       const video = node as HTMLVideoElement;
@@ -121,9 +148,22 @@ test('screenwriter confirmation, serial rendering, playback, persistence and mod
     assert.equal(calls, 4);
     assert.equal(renders, 3);
     assert.doesNotMatch(await page.$eval('.rated', el => el.textContent), /\?{2}|\uFFFD/);
+    assert.deepEqual([...errors], []);
+    await checkProgress('polish', '2 / 3');
+    await page.waitForSelector('.sequence-progress', { hidden: true });
+    assert.equal(calls, 5);
+    invalidPlan = true;
+    const before = page.url();
+    await confirm('plan');
+    await click('.sequence-error button');
+    const trace = await page.$eval('.sequence-error', el => el.textContent.match(/[\da-f-]{36}/)?.[0]);
+    assert.ok(trace);
+    await page.waitForFunction(id => document.querySelector('dialog.v2-detail[open]')?.textContent?.includes(id), {}, trace);
+    assert.equal(page.url(), before);
+    await page.keyboard.press('Escape');
     await click('[data-mode=single]:enabled');
     await page.waitForSelector('.rated-chat');
-    assert.deepEqual(errors, []);
+    assert.deepEqual(errors.filter(message => !message.includes('502')), []);
     await page.close();
   }
 });

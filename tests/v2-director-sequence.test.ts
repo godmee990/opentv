@@ -28,6 +28,33 @@ test('legacy session survives repeat additive migration', t => {
   assert.deepEqual(directorStore(dir).shot(shot.shotId), shot);
 });
 
+test('screenwriter dd55c8da persists six fenced shots in JSON mode', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'director-plan-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  settingsStore(dir).update({ openrouter: { apiKey: 'mock', sensitiveModel: 'google/gemini-3-flash-preview' } });
+  const store = directorStore(dir);
+  const item = labStore(dir).upsert({ fileName: 'walk.safetensors', rating: 'good' });
+  const id = store.create({ title: 'Walk', model: null, params: {} }, []);
+  const shots = [4, 7.5, 20, 5, 5, 5].map((durationSec, i) => ({
+    title: String(i), phase: 'setup', durationSec, loraId: i ? null : '', continuityMode: 'none', shotScript: 'Walk',
+  }));
+  const json = JSON.stringify({ storyBible: {}, shots });
+  for (const content of ['```json\n' + json + '\n```', '```\n' + json + '\n```', 'Storyboard: ' + json + ' Done.']) {
+    const api = v2Routes(dir, async (_, init) => {
+      assert.deepEqual(JSON.parse(String(init?.body)).response_format, { type: 'json_object' });
+      return Response.json({ choices: [{ message: { content } }] });
+    });
+    const res = await api.request('/director/sessions/' + id + '/sequence/plan', {
+      method: 'POST', body: JSON.stringify({ premise: 'Walk', targetDurationSec: 43 }),
+    });
+    assert.equal(res.status, 200);
+    const saved = store.shots(id);
+    assert.deepEqual(saved.map(s => s.durationSec), [5, 8, 15, 5, 5, 5]);
+    assert.ok(saved.every(s => s.loraId === item.id));
+    assert.equal(saved[1].continuityMode, 'prev_last_frame');
+  }
+});
+
 test('ordered storyboard, audited expansion, H3 handoff, JPEG polish and mixed audio stitch', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'sequence-'));
   t.after(() => rmSync(dir, { recursive: true }));
@@ -47,7 +74,7 @@ test('ordered storyboard, audited expansion, H3 handoff, JPEG polish and mixed a
   const forms: FormData[] = [];
   const calls: string[] = [];
   const prompt = (value: string) => ['subject_definitions','summary','retention_analysis','detailed_description',
-    'overall_soundscape','non_diegetic_music'].map(k => k + ':\n' + value).join('\n');
+    'overall_soundscape','non_diegetic_music'].map(k => '  ' + k.toUpperCase() + ' :\n' + value).join('\n');
   const api = v2Routes(dir, async (url, init) => {
     const path = new URL(String(url)).pathname;
     if (path.endsWith('/chat/completions')) {
@@ -58,7 +85,8 @@ test('ordered storyboard, audited expansion, H3 handoff, JPEG polish and mixed a
         shotScript: 'Turn', transitionNote: 'hand off ' + i,
       })) };
       const content = JSON.stringify(calls.length === 1 ? plan : { ref2vaPromptZh: prompt('转身'), ref2vaPromptEn: prompt('Turn') });
-      return Response.json({ choices: [{ message: { content } }] });
+      assert.deepEqual(request.response_format, { type: 'json_object' });
+      return Response.json({ choices: [{ message: { content: '```json\n' + content + '\n```' } }] });
     }
     if (path === '/api/ref2va') return Response.json({ origin: config.localH3.comfyUrl });
     if (path.endsWith('/result.mp4')) return new Response(readFileSync(join(dir, forms.length === 1 ? 'audio.mp4' : 'silent.mp4')));
