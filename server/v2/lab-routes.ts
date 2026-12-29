@@ -1,3 +1,4 @@
+import { batchRoutes } from './batch-eval.ts';
 import { cardCatalog } from './card-store.ts';
 import { cardRoutes } from './lora-cards.ts';
 import { qualityRoutes } from './quality-store.ts';
@@ -50,7 +51,8 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch, ho
   });
   api.route('/loras', cardRoutes(dir, send));
   api.route('/loras', qualityRoutes(dir, configDir, send));
-  api.route('/', installRoutes(dir, configDir, send, home));
+  const installs = installRoutes(dir, configDir, send, home);
+  api.route('/', installs);
   api.post('/loras/sync', async c => {
     const names = await discover(settings.read().localH3, send);
     return c.json(syncCatalog(dir, configDir, settings.read().localH3, names));
@@ -159,7 +161,7 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch, ho
   });
   async function submit(input: Render, files: ReferenceAsset[], lora?: Lora) {
     const log = input.llmTraceId ? audit.get(input.llmTraceId) : null;
-    if (input.llmTraceId && (log?.entryPoint !== 'lora-test.expand' || log.status !== 'ok')) throw new LabError('Invalid expansion trace');
+    if (input.llmTraceId && (!log || !['lora-test.expand', 'batch_eval.draft_from_card'].includes(log.entryPoint) || log.status !== 'ok')) throw new LabError('Invalid expansion trace');
     const payload = h3Summary(input, files, lora?.installedFileName ?? lora?.fileName ?? '');
     const now = new Date().toISOString();
     const runId = randomUUID();
@@ -171,6 +173,7 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch, ho
     });
     return advance(run, () => submission(settings.read().localH3, configDir, dir, send, payload, files, lora));
   }
+  api.route('/batch-evals', batchRoutes(dir, send, { submit, advance, install: installs.install }));
   api.route('/director-studio', directorRoutes(dir, send, { expand, submit }));
   const path = '/lora-test/runs';
   api.get(path, c => {

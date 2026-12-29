@@ -1,3 +1,4 @@
+import { auditStore } from './llm-audit-store.ts';
 import { outputSize, qualityKeys } from '../../shared/v2/quality.ts';
 import { randomInt } from 'node:crypto';
 import { statSync } from 'node:fs';
@@ -30,7 +31,22 @@ const shotInput = z.object({
 const chat = z.object({ message: z.string().trim().min(1), pinnedPoseId: id.optional(),
   pinnedImageId: id.optional(), shotId: id.optional() });
 
-interface Engine {
+export function shotReferences(dir: string, s: Pick<DirectorShot, 'poseImageId' | 'poseId' | 'selectedAssetIds' | 'createdAt'>) {
+  const { selected } = labStore(dir);
+  if (!s.poseImageId) return selected(s.selectedAssetIds);
+  const row = auditStore(dir).run(db => db.prepare(`SELECT local_orig_path FROM v2_action_pose_images
+    WHERE image_id=? AND pose_id=? AND download_status='downloaded'`).get(s.poseImageId, s.poseId));
+  if (!row?.local_orig_path) throw new LabError('Choose a downloaded angle for this pose');
+  const storagePath = String(row.local_orig_path);
+  const file = statSync(join(dir, storagePath), { throwIfNoEntry: false });
+  if (!file?.isFile()) throw new LabError('Missing pose image');
+  return selected(s.selectedAssetIds, [{
+    id: s.poseImageId, fileName: s.poseImageId + '.png', storagePath, byteSize: file.size,
+    slotRole: 'other', mediaKind: 'image', label: s.poseImageId, mimeType: 'image/png',
+    enabledByDefault: false, sortOrder: Number.MAX_SAFE_INTEGER, createdAt: s.createdAt,
+  }]);
+}
+export interface Engine {
   expand(input: Shot & { includeTriggerWords: boolean }, files: ReferenceAsset[], lora?: Lora): Promise<Expansion>;
   submit(input: Render, files: ReferenceAsset[], lora?: Lora): Promise<LoraRun>;
 }
@@ -47,20 +63,6 @@ export function directorRoutes(dir: string, send: typeof fetch, engine: Engine) 
   const busy = new Set<string>();
   function poses() {
     return actions.list(true);
-  }
-  function references(s: DirectorShot) {
-    if (!s.poseImageId) return selected(s.selectedAssetIds);
-    const row = actions.run(db => db.prepare(`SELECT local_orig_path FROM v2_action_pose_images
-      WHERE image_id=? AND pose_id=? AND download_status='downloaded'`).get(s.poseImageId, s.poseId));
-    if (!row?.local_orig_path) throw new LabError('Choose a downloaded angle for this pose');
-    const storagePath = String(row.local_orig_path);
-    const file = statSync(join(dir, storagePath), { throwIfNoEntry: false });
-    if (!file?.isFile()) throw new LabError('Missing pose image');
-    return selected(s.selectedAssetIds, [{
-      id: s.poseImageId, fileName: s.poseImageId + '.png', storagePath, byteSize: file.size,
-      slotRole: 'other', mediaKind: 'image', label: s.poseImageId, mimeType: 'image/png',
-      enabledByDefault: false, sortOrder: Number.MAX_SAFE_INTEGER, createdAt: s.createdAt,
-    }]);
   }
   function current(s: DirectorShot) {
     const run = s.runId ? runs.list(' WHERE id=?', s.runId)[0] ?? null : null;
@@ -148,7 +150,7 @@ export function directorRoutes(dir: string, send: typeof fetch, engine: Engine) 
       if (old.loraId !== s.loraId && patch.customTriggerWords === undefined) s.customTriggerWords = lora.triggerWords;
       if (old.loraId !== s.loraId && patch.loraStrength === undefined) s.loraStrength = lora.defaultStrength ?? 0.8;
     }
-    references(s);
+    shotReferences(dir, s);
     s.status = ready(s);
     return c.json(store.save(s, selectedPose?.nameZh));
   });
@@ -180,7 +182,7 @@ export function directorRoutes(dir: string, send: typeof fetch, engine: Engine) 
     }
     return locked(s.sessionId, async () => {
       const lora = s.loraId ? loras.get(s.loraId) : undefined;
-      const files = references(s);
+      const files = shotReferences(dir, s);
       const input: Shot = { contentMode: 'sensitive', jobType: s.jobType, userDraft: s.shotScript,
         loraId: s.loraId ?? '', assetIds: files.map(a => a.id) };
       if (operation === 'expand') {

@@ -56,7 +56,7 @@ export function deleteRoutes(dir: string, target: () => SshBinding, downloading:
   }
   async function single(c: Context) {
     const body = await c.req.text();
-    return c.json(await remove(c.req.param('id'), options.parse(body ? JSON.parse(body) : {})));
+    return c.json(await remove(z.string().parse(c.req.param('id')), options.parse(body ? JSON.parse(body) : {})));
   }
   api.post('/:id/delete', single);
   api.delete('/:id', single);

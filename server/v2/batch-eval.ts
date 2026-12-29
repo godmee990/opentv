@@ -1,0 +1,183 @@
+import { randomInt, randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+import { Hono } from 'hono';
+import { z } from 'zod';
+import { benchmarkCandidates, type Batch, type BatchItem } from '../../shared/v2/batch-eval.ts';
+import { orderAssets, type LoraRun, type Transfer } from '../../shared/v2/lab.ts';
+import { qualityKeys, outputSize } from '../../shared/v2/quality.ts';
+import { batchStore } from './batch-store.ts';
+import { prepareBatch } from './batch-prepare.ts';
+import { extractFrames, readFrame } from './batch-frames.ts';
+import { shotReferences, type Engine } from './director-studio.ts';
+import { actionStore } from './action-store.ts';
+import { cardCatalog } from './card-store.ts';
+import { labStore, LabError, strength } from './lab-store.ts';
+
+const input = z.object({
+  title: z.string().trim().min(1).optional(), mode: z.enum(['lora_only', 'with_action']).default('lora_only'),
+  loraIds: z.array(z.string()).optional(), preset: z.enum(['installed', 'curated']).optional(), poseId: z.string().optional(),
+  qualityPreset: z.enum(qualityKeys).default('fast'), durationSec: z.int().min(1).max(15).default(5),
+  seed: z.int().nonnegative().default(() => randomInt(2 ** 32)), autoInstall: z.boolean().default(false),
+  includeTriggerWords: z.boolean().default(true),
+});
+const patch = z.object({ included: z.boolean(), draftZh: z.string(), ref2vaPromptEn: z.string(), loraStrength: strength }).partial();
+
+interface QueueEngine extends Pick<Engine, 'submit'> {
+  advance: (run: LoraRun) => Promise<LoraRun>;
+  install: (id: string) => Transfer;
+}
+
+export function batchRoutes(dir: string, send: typeof fetch, engine: QueueEngine) {
+  const api = new Hono();
+  const store = batchStore(dir);
+  const { assets, loras, runs } = labStore(dir);
+  let running = '';
+  let preparing = '';
+  api.get('/', c => c.json(store.list()));
+  api.get('/frames/:runId/:index', async c => new Response(
+    new Uint8Array(await readFrame(dir, c.req.param('runId'), c.req.param('index'))), { headers: { 'Content-Type': 'image/jpeg' } }));
+  api.post('/', async c => {
+    const data = input.parse(await c.req.json());
+    const ids = data.preset ? benchmarkCandidates(cardCatalog(dir, loras.list()), data.preset).map(i => i.id) : data.loraIds;
+    if (!ids?.length) throw new LabError('Select LoRAs');
+    const refs = orderAssets(assets.list()).filter(a => a.enabledByDefault && a.mediaKind === 'image');
+    const selectedAssetIds = ['male', 'female'].map(role => {
+      const asset = refs.find(a => a.slotRole === role);
+      if (!asset) throw new LabError('Enable male and female reference images in LoRA Lab');
+      return asset.id;
+    });
+    const batchId = randomUUID();
+    const now = new Date().toISOString();
+    const poses = data.mode === 'with_action' ? actionStore(dir).list() : [];
+    const items = [...new Set(ids)].map((loraId, sortOrder): BatchItem => {
+      const lora = loras.get(loraId);
+      const pose = poses.find(p => data.poseId ? p.poseId === data.poseId : p.bindings.some(b => b.loraId === loraId));
+      const image = pose?.images.find(i => ['front', 'standard'].includes(i.angleEn)) ?? pose?.images[0];
+      if (data.mode === 'with_action' && image?.downloadStatus !== 'downloaded') throw new LabError('Missing standard pose angle');
+      const item: BatchItem = {
+        itemId: randomUUID(), batchId, sortOrder, loraId, loraFileName: lora.fileName, loraStrength: lora.defaultStrength,
+        poseId: pose?.poseId ?? null, poseImageId: image?.imageId ?? null, selectedAssetIds,
+        includeTriggerWords: data.includeTriggerWords, included: true, draftZh: '', draftTraceId: null,
+        ref2vaPromptEn: '', ref2vaPromptZh: '', expandTraceId: null, runId: null, frames: [],
+        status: 'pending', error: null, createdAt: now, updatedAt: now,
+      };
+      if (pose) shotReferences(dir, item);
+      return item;
+    });
+    return c.json(store.create({ batchId, title: data.title ?? now.slice(0, 19).replace('T', ' '), mode: data.mode,
+      ...outputSize(data.qualityPreset), seed: data.seed, autoInstall: data.autoInstall, durationSec: data.durationSec,
+      createdAt: now, updatedAt: now, items, status: 'draft' }));
+  });
+  api.get('/:id', c => c.json(store.get(c.req.param('id'))));
+  function editable(id: string) {
+    if (running === id || preparing === id) throw new LabError('Batch busy', 409);
+    return store.get(id);
+  }
+  api.delete('/:id', c => {
+    store.remove(editable(c.req.param('id')).batchId);
+    return c.json({ ok: true });
+  });
+  function find(b: Batch, id: string) {
+    const item = b.items.find(i => i.itemId === id);
+    if (!item) throw new LabError('Unknown item', 404);
+    return item;
+  }
+  api.put('/:id/items/:item', async c => {
+    const change = patch.parse(await c.req.json());
+    const item = find(editable(c.req.param('id')), c.req.param('item'));
+    if (item.status === 'succeeded') throw new LabError('Already rendered', 409);
+    store.save({ ...item, ...change });
+    return c.json(store.get(item.batchId));
+  });
+  api.post('/:id/prepare', c => {
+    const b = editable(c.req.param('id'));
+    if (preparing || !b.items.some(i => i.included && i.status === 'pending')) throw new LabError('No available draft slot', 409);
+    preparing = b.batchId;
+    store.status(b.batchId, 'preparing');
+    void prepareBatch(dir, send, store, b).catch(() => store.status(b.batchId, 'failed')).finally(() => { preparing = ''; });
+    return c.json(store.get(b.batchId), 202);
+  });
+  async function render(b: Batch, i: BatchItem) {
+    try {
+      let lora = loras.get(i.loraId);
+      if (lora.installStatus !== 'installed') {
+        if (!b.autoInstall) throw new LabError('LoRA not installed');
+        i.status = 'installing';
+        store.save(i);
+        const transfer = engine.install(i.loraId);
+        while (transfer.status === 'downloading') await delay(1000);
+        if (transfer.status !== 'installed') throw new LabError(transfer.error || 'Install failed');
+        lora = loras.get(i.loraId);
+      }
+      i.status = 'rendering';
+      store.save(i);
+      const files = shotReferences(dir, i);
+      let run = await engine.submit({
+        loraId: i.loraId, assetIds: files.map(a => a.id), jobType: 'standard', contentMode: 'normal',
+        userDraft: i.draftZh, finalPrompt: i.ref2vaPromptEn, loraStrength: i.loraStrength, seed: b.seed,
+        ...outputSize(b.qualityPreset), durationSec: b.durationSec, llmTraceId: i.draftTraceId, reusedPromptFromRunId: null,
+      }, files, lora);
+      i.runId = run.runId;
+      store.save(i);
+      while (run.status === 'queued' || run.status === 'running') {
+        await delay(1000);
+        run = runs.get(run.runId);
+        if (run.status === 'queued' || run.status === 'running') run = await engine.advance(run);
+      }
+      if (run.status !== 'succeeded') throw new LabError(run.error || 'H3 render failed');
+      i.frames = await extractFrames(dir, run);
+      i.status = 'succeeded';
+    } catch (error) {
+      i.status = 'failed';
+      i.error = error instanceof LabError ? error.message : 'Batch render failed';
+    }
+    store.save(i);
+  }
+  async function queue(id: string) {
+    while (true) {
+      const b = store.get(id);
+      if (b.status !== 'running') return;
+      const next = b.items.find(i => i.included && i.status === 'prepared');
+      if (!next) {
+        store.status(id, b.items.some(i => i.included && i.status === 'failed') ? 'failed' : 'completed');
+        return;
+      }
+      await render(b, next);
+    }
+  }
+  api.post('/:id/start', c => {
+    const b = store.get(c.req.param('id'));
+    if (b.status === 'paused' && running === b.batchId) {
+      store.status(b.batchId, 'running');
+    } else {
+      const ready = b.items.filter(i => i.included && i.status === 'prepared');
+      if (running || preparing === b.batchId || !ready.length || ready.some(i => !i.ref2vaPromptEn.trim()))
+        throw new LabError('Queue busy or no prepared prompts', 409);
+      running = b.batchId;
+      store.status(b.batchId, 'running');
+      void queue(b.batchId).catch(() => store.status(b.batchId, 'failed')).finally(() => { running = ''; });
+    }
+    return c.json(store.get(b.batchId), 202);
+  });
+  api.post('/:id/pause', c => {
+    const id = c.req.param('id');
+    if (running !== id) throw new LabError('Queue not running', 409);
+    store.status(id, 'paused');
+    return c.json(store.get(id));
+  });
+  api.post('/:id/items/:item/skip', c => {
+    const b = store.get(c.req.param('id'));
+    const i = find(b, c.req.param('item'));
+    if (preparing === b.batchId || !['prepared', 'pending'].includes(i.status)) throw new LabError('Cannot skip active item', 409);
+    store.save({ ...i, status: 'skipped' });
+    return c.json(store.get(i.batchId));
+  });
+  api.post('/:id/items/:item/retry', c => {
+    const i = find(editable(c.req.param('id')), c.req.param('item'));
+    if (!['failed', 'skipped'].includes(i.status)) throw new LabError('Cannot retry item', 409);
+    store.save({ ...i, error: null, runId: null, status: i.ref2vaPromptEn ? 'prepared' : 'pending' });
+    store.status(i.batchId, i.ref2vaPromptEn ? 'ready' : 'draft');
+    return c.json(store.get(i.batchId));
+  });
+  return api;
+}

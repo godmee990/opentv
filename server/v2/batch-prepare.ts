@@ -1,0 +1,70 @@
+import type { Batch, BatchItem } from '../../shared/v2/batch-eval.ts';
+import { cardContext, readCard } from './card-store.ts';
+import { labStore, LabError } from './lab-store.ts';
+import { auditStore } from './llm-audit-store.ts';
+import { callOpenRouter } from './llm-gateway.ts';
+import { settingsStore } from './settings.ts';
+import { resolvePromptSlot } from './prompt-registry.ts';
+import type { batchStore } from './batch-store.ts';
+
+function sections(item: BatchItem, draft: string, triggers: string, sound: string) {
+  const pose = item.poseId ? '\n<Picture 3>: pose and camera angle only.' : '';
+  return [
+    'subject_definitions:\n<Subject 1>: man from <Picture 1>.\n<Subject 2>: woman from <Picture 2>.' + pose,
+    'summary:\n[reference generation] ' + draft,
+    'retention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - face and wardrobe.\n' +
+      '<Subject 2> (appears in [Shot 1]): fully_preserved - face and wardrobe.',
+    'detailed_description:\nNatural light, continuous motion.\n[Shot 1] ' + [draft, triggers].filter(Boolean).join(' '),
+    'overall_soundscape:\n' + (sound || 'Quiet room tone and movement in sync with the action.'),
+    'non_diegetic_music:\nN/A',
+  ].join('\n\n');
+}
+
+export async function prepareBatch(dir: string, send: typeof fetch, store: ReturnType<typeof batchStore>, batch: Batch) {
+  const router = settingsStore(dir).read().openrouter;
+  const audit = auditStore(dir);
+  const { loras } = labStore(dir);
+  const promptSlotId = 'v2.batch_eval.draft_from_card';
+  const system = resolvePromptSlot(promptSlotId, {}, dir).effectivePrompt;
+  const pending = batch.items.filter(i => i.included && i.status === 'pending');
+  async function prepare(item: BatchItem) {
+    item.status = 'preparing';
+    store.save(item);
+    try {
+      const lora = loras.get(item.loraId);
+      const card = readCard(dir, item.loraId);
+      const triggers = item.includeTriggerWords ? lora.triggerWords : '';
+      const pose = item.poseId && audit.run(db => db.prepare('SELECT name_zh,staging_guidance_en FROM v2_action_poses WHERE pose_id=?').get(item.poseId));
+      const text = [batch.mode, batch.durationSec + 's', '<Picture 1> male, <Picture 2> female',
+        pose && '<Picture 3> pose: ' + JSON.stringify(pose), lora.displayName, triggers, cardContext(card),
+        lora.usageGuide, lora.notes, lora.recommendedParams?.samplePrompt, lora.examples?.[0]?.prompt].filter(Boolean).join('\n');
+      const result = await callOpenRouter(router, audit, {
+        entryPoint: 'batch_eval.draft_from_card', model: router.defaultModel, promptSlotId,
+        params: { temperature: 0.3, maxTokens: 1500, responseFormat: { type: 'json_object' } },
+        messages: [{ role: 'system', text: system }, { role: 'user', text }],
+      }, send);
+      item.draftTraceId = result.traceId;
+      const raw = result.rawResponse?.text.trim();
+      if (result.status !== 'ok' || !raw) throw new LabError([result.httpStatus, result.upstreamError?.message || 'Empty draft'].join(' '));
+      const draft = raw.startsWith('{') ? JSON.parse(raw) : { draftZh: raw };
+      if (typeof draft.draftZh !== 'string' || !draft.draftZh.trim()) throw new LabError('Invalid shot draft');
+      const sound = card?.soundCuesEn.join(', ') ?? '';
+      item.draftZh = draft.draftZh;
+      item.ref2vaPromptEn = sections(item, draft.draftEn || item.draftZh, triggers, sound);
+      item.ref2vaPromptZh = sections(item, item.draftZh, triggers, sound);
+      item.status = 'prepared';
+    } catch (error) {
+      item.error = error instanceof LabError ? error.message : 'Cannot prepare draft';
+      item.status = 'failed';
+    }
+    store.save(item);
+  }
+  let failures = 0;
+  for (let n = 0; n < pending.length; n += 2) {
+    const pair = pending.slice(n, n + 2);
+    await Promise.all(pair.map(prepare));
+    for (const item of pair) failures = item.status === 'failed' ? failures + 1 : 0;
+    if (failures >= 2) break;
+  }
+  store.status(batch.batchId, failures >= 2 || !batch.items.some(i => i.status === 'prepared') ? 'failed' : 'ready');
+}

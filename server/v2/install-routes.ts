@@ -108,11 +108,11 @@ export function installRoutes(dir: string, configDir: string, send: typeof fetch
     const saved = result.status === 'ok' && result.rawResponse?.text ? upsert({ usageGuide: result.rawResponse.text }, item.id) : item;
     return c.json({ traceId: result.traceId, status: result.status, item: cardCatalog(dir, [saved])[0] });
   });
-  api.post('/loras/:id/install', c => {
-    const item = loras.get(c.req.param('id'));
+  function install(id: string) {
+    const item = loras.get(id);
     if (removal.deleting.has(item.id)) throw new LabError('LoRA busy', 409);
     const current = progress.get(item.id);
-    if (current?.status === 'downloading') return c.json(current);
+    if (current?.status === 'downloading') return current;
     if (!item.downloadUrl) throw new LabError('Missing download URL');
     const target = binding.parse(defaults());
     const config = settings.read().localH3;
@@ -127,6 +127,7 @@ export function installRoutes(dir: string, configDir: string, send: typeof fetch
       if (!(await discover(config, send)).includes(state.fileName)) throw new LabError('Refresh ComfyUI models', 502);
       const row = loras.get(item.id);
       loras.save(item.id, { ...row, installStatus: 'installed', installedVolumeId: target.networkVolumeId, installedFileName: state.fileName });
+      state.status = 'installed';
       progress.delete(item.id);
     }).catch(error => {
       state.status = 'failed';
@@ -134,13 +135,14 @@ export function installRoutes(dir: string, configDir: string, send: typeof fetch
       const row = loras.list().find(candidate => candidate.id === item.id);
       if (row) loras.save(row.id, { ...row, installStatus: 'failed' });
     });
-    return c.json(state, 202);
-  });
+    return state;
+  }
+  api.post('/loras/:id/install', c => c.json(install(c.req.param('id')), 202));
   api.get('/loras/:id/install-status', c => {
     const item = loras.get(c.req.param('id'));
     const current = progress.get(item.id);
     if (current?.status === 'failed' && item.installStatus === 'installed') progress.delete(item.id);
     return c.json(progress.get(item.id) ?? transfer(item));
   });
-  return api;
+  return Object.assign(api, { install });
 }
