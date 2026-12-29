@@ -135,7 +135,8 @@ export function installRoutes(dir: string, configDir: string, send: typeof fetch
     void execute(target, item, bytes => {
       state.bytesDownloaded = bytes;
       if (state.totalBytes) state.percent = Math.min(99, Math.floor(bytes * 100 / state.totalBytes));
-    }).then(async () => {
+    }).then(async installed => {
+      if (installed) state.fileName = installed;
       state.verifying = true;
       if (!(await discover(config, send)).includes(state.fileName)) throw new LabError('Refresh ComfyUI models', 502);
       const row = loras.requireActive(item.id);

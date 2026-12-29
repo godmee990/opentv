@@ -116,6 +116,9 @@ export function syncCatalog(dir: string, configDir: string, config: V2Settings['
     if (match) represented.add(match);
     files.set(key, row);
   }
+  for (const row of files.values()) {
+    if (row.installedFileName) represented.add(row.installedFileName);
+  }
   for (const name of live) if (!files.has(name) && !represented.has(name)) files.set(name, make(name));
   return auditStore(dir).run(db => {
     db.exec('BEGIN IMMEDIATE');
@@ -124,7 +127,7 @@ export function syncCatalog(dir: string, configDir: string, config: V2Settings['
     const save = db.prepare('INSERT INTO v2_loras(id,record) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET record=excluded.record');
     let count = 0;
     for (const row of files.values()) {
-      const name = [row.fileName, row.originalFileName, ...row.legacyFileNames ?? []].find(n => n && installed.has(n));
+      const name = [row.installedFileName, row.fileName, row.originalFileName, ...row.legacyFileNames ?? []].find(n => n && installed.has(n));
       if (name) {
         count++;
         row.sourceStatus = 'synced';
