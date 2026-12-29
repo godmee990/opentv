@@ -36,12 +36,12 @@ export function pipelineFit(item: Lora, source?: LegacySource): PipelineFit {
   return 'h3_general';
 }
 
-export function grade(item: Lora, stats: Stats, fit: PipelineFit, prefs: AuthorPrefs): LoraQualityMetrics {
+export function grade(item: Lora, stats: Stats, fit: PipelineFit, prefs: AuthorPrefs, source?: LegacySource): LoraQualityMetrics {
   const fitScore = { ref2va: 35, h3_general: 22, fl2v_i2v: 8, incompatible: 0 }[fit];
   const prompt = item.recommendedParams?.samplePrompt?.trim();
   const examples = item.examples ?? [];
   const script = examples.some(e => e.prompt?.trim()) || (prompt && prompt !== item.triggerWords.trim())
-    || /\[reference generation\]/i.test(item.usageGuide ?? '');
+    || /\[reference generation\]|example prompt[:*\s]+[^\s*]/i.test([item.usageGuide, source?.original].join('\n'));
   const completenessScore = (examples.some(e => e.mediaKind === 'video') ? 8 : 0)
     + (script ? 10 : 0) + (item.triggerWords.trim() ? 7 : 0);
   const up = stats.thumbsUpCount ?? 0;

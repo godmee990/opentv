@@ -42,6 +42,11 @@ test('fit, completeness, community and manual grade precedence', t => {
   assert.equal(pipelineFit(item, { compatible: false }), 'incompatible');
   assert.equal(pipelineFit({ ...item, fileName: 'first-last-frame', displayName: 'I2V' }), 'fl2v_i2v');
   const q = graded(dir, [item])[0].quality;
+  const [legacy] = graded(dir, [{ ...item, legacyId: 'record', examples: [], civitaiModelId: 'lora' }],
+    new Map([['record', { original: 'https://civitai.com/models/42?modelVersionId=99\n**Example prompt:**\nTurn' }]]));
+  assert.equal(legacy.quality.civitaiModelId, '42');
+  assert.equal(legacy.quality.civitaiVersionId, '99');
+  assert.equal(legacy.quality.breakdown.completenessScore, 17);
   assert.equal(q.qualityScore, 75);
   assert.equal(q.breakdown.communityScore, 10);
   const stats = { ...q, author: 'Sample', statsStatus: 'ok' as const, downloadCount: 99999, thumbsUpCount: 9999 };

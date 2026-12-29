@@ -22,13 +22,15 @@ export function graded(dir: string, items: Lora[], sources?: Map<string, LegacyS
       const source: LegacySource = sources?.get(legacyId) ?? (legacyId ? JSON.parse(String(raw.get(legacyId)?.source ?? '{}')) : {});
       const cached = cache.get(item.id);
       const previous: Stats | undefined = cached && JSON.parse(String(cached.stats));
-      const civitaiModelId = String(item.civitaiModelId || source.model || '') || null;
-      const civitaiVersionId = String(item.civitaiVersionId || source.version || '') || null;
+      const links = [item.sourceUrl, source.original].join('\n');
+      const numeric = (...values: unknown[]) => values.map(String).find(value => /^\d+$/.test(value)) ?? null;
+      const civitaiModelId = numeric(item.civitaiModelId, source.model, /civitai\.com\/models\/(\d+)/i.exec(links)?.[1]);
+      const civitaiVersionId = numeric(item.civitaiVersionId, source.version, /[?&]modelVersionId=(\d+)/i.exec(links)?.[1]);
       const stats: Stats = previous && previous.civitaiModelId === civitaiModelId && previous.civitaiVersionId === civitaiVersionId
         ? previous : { civitaiModelId, civitaiVersionId, author: '', downloadCount: null, thumbsUpCount: null,
           thumbsDownCount: null, commentCount: null, statsStatus: civitaiModelId ? 'pending' : 'unavailable', statsFetchedAt: null };
       stats.author ||= /Author:\s*\[([^\]]+)\]/i.exec(source.original || item.usageGuide || '')?.[1].trim() ?? '';
-      return { ...item, quality: grade(item, stats, pipelineFit(item, source), preferences) };
+      return { ...item, quality: grade(item, stats, pipelineFit(item, source), preferences, source) };
     });
   });
 }
