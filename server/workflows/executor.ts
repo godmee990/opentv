@@ -1,3 +1,4 @@
+import { preserveShotNodeBindings } from './shot-bindings.ts';
 import { resolvePromptSlot } from '../v2/prompt-registry.ts';
 import { rm } from '../projects/project-files.ts';
 import { expiredVideoSubmission } from '../../shared/video-order-inputs.ts';
@@ -143,34 +144,6 @@ export interface RunWorkflowOptions extends ExecutionOptions {
   concurrency?: number;
   stopOnError?: boolean;
   tracking?: ExecutionTrackingContext;
-}
-
-function preserveShotNodeBindings(
-  prevShots: ScriptShot[] | undefined,
-  nextShots: ScriptShot[],
-  canvasNodes: CanvasNode[],
-): ScriptShot[] {
-  if (!prevShots?.length) return nextShots;
-  const nodeIds = new Set(canvasNodes.map((n) => n.id));
-  const sameCount = prevShots.length === nextShots.length;
-  return nextShots.map((shot, idx) => {
-    const matched =
-      prevShots.find((p) => p.index === shot.index) ?? (sameCount ? prevShots[idx] : undefined);
-    if (!matched) return shot;
-    const next: ScriptShot = { ...shot };
-    if (matched.imageNodeId && nodeIds.has(matched.imageNodeId)) {
-      next.imageNodeId = matched.imageNodeId;
-    }
-    if (matched.videoNodeId && nodeIds.has(matched.videoNodeId)) {
-      next.videoNodeId = matched.videoNodeId;
-    }
-    const nextHasDialogue = Boolean(shot.dialogue?.trim());
-    const prevHadDialogue = Boolean(matched.dialogue?.trim());
-    if (matched.audioNodeId && nodeIds.has(matched.audioNodeId) && (nextHasDialogue || !prevHadDialogue)) {
-      next.audioNodeId = matched.audioNodeId;
-    }
-    return next;
-  });
 }
 
 // Empty slots advance subtitle timing through clips without a corresponding shot.
@@ -1928,6 +1901,7 @@ export class WorkflowExecutor {
     let { node: effectiveNode, requiredProviderId } = !guarded && isVideoEditOrder(accepted)
       ? { node: requestedNode, requiredProviderId: undefined } : bindExecutionProvider(requestedNode, options);
     const localH3 = effectiveNode.type === 'video' && effectiveNode.data.contentRating === 'adult';
+    const adultPlan = effectiveNode.data.contentRating === 'adult' && (effectiveNode.type === 'director' || effectiveNode.type === 'script');
     if (localH3 && outstanding) throw new MediaNodeBusyError();
     if (!localH3 && !accepted && !pending) requireUpscaleReview(effectiveNode, options);
     const requestedCount = !localH3 && !(replace && switched) && (effectiveNode.type === 'image' || effectiveNode.type === 'video')
@@ -1958,7 +1932,7 @@ export class WorkflowExecutor {
       throw terminalError;
     };
     let invalidInputs: unknown;
-    let inputs = localH3 || accepted || pending ? undefined : await this.prepareAndValidateNodeInputs(
+    let inputs = adultPlan || localH3 || accepted || pending ? undefined : await this.prepareAndValidateNodeInputs(
       project, canvas, effectiveNode, undefined, options.signal, options.canAccessProject, options.referenceReviews?.get(nodeId), { trace },
     ).catch(error => { // Changed settings still check the original order. Only a new order needs valid inputs.
       if (!switched) return preflightFailure(error);
@@ -2116,7 +2090,7 @@ export class WorkflowExecutor {
     let usedModel = effectiveNode.data.model;
     let usedProviderId = effectiveNode.data.providerId;
     const checkCurrent = async () => {
-      if (!localH3) await options.checkLogin?.();
+      if (!localH3 && !adultPlan && effectiveNode.type !== 'editor') await options.checkLogin?.();
       await revision.check(readCanvas);
       controller.signal.throwIfAborted();
     };
@@ -2225,7 +2199,7 @@ export class WorkflowExecutor {
         throw new MediaNodeBusyError();
       }
       if (!inputs && invalidInputs) throw invalidInputs;
-      if (!inputs && !pending && !localH3) throw new NodeValidationError('Video order unavailable / 视频订单不可用');
+      if (!inputs && !pending && !localH3 && !adultPlan) throw new NodeValidationError('Video order unavailable / 视频订单不可用');
       const videoMode = inputs?.videoMode;
       if (sameImageInputs(rejectedImage, imageInputs)) {
         throw new OpenDesignMediaError(effectiveNode.type === 'video' ? 'video' : 'image', 400, inputImageMessage);
@@ -2308,6 +2282,28 @@ export class WorkflowExecutor {
           costUsd = res.costUsd ?? computeEstimatedCostUsd(res.model);
         } else {
           updatePatch.outputText = combinedPrompt;
+        }
+      } else if (adultPlan) {
+        costUsd = 0;
+        combinedPrompt = effectiveNode.data.prompt ?? '';
+        if (effectiveNode.type === 'director') {
+          const { runCanvasAdultDirectorNode } = await import('../v2/canvas-adult-director.ts');
+          const result = await runCanvasAdultDirectorNode(this.canvasH3, canvas, effectiveNode, combinedPrompt,
+            options.autoCreateWorkflow ?? effectiveNode.data.autoCreateWorkflow ?? true);
+          await checkCurrent();
+          Object.assign(updatePatch, result.patch);
+          const graph = result.graph;
+          if (graph) {
+            const before = canvas.revision;
+            const saved = await this.withCanvasWriteQueue(projectId, canvas.id, () => revision.write(async expectedRevision => ({
+              canvas: await this.store.updateCanvas(projectId, canvas.id, graph, { expectedRevision }),
+            })));
+            canvas = saved.canvas;
+            this.recordCanvasTransition(projectId, canvas.id, before, canvas.revision, 'graph_mutation',
+              [nodeId, ...canvas.nodes.filter(n => n.data.adultDirectorId === nodeId).map(n => n.id)]);
+          }
+        } else {
+          updatePatch.outputText = effectiveNode.data.scriptShots?.map(s => s.visualPrompt).join('\n') || combinedPrompt;
         }
       } else if (effectiveNode.type === 'script') {
         if (manualScript) {
@@ -3761,6 +3757,7 @@ export class WorkflowExecutor {
         for (const batch of batches) {
           for (const original of batch) {
             const requested = applyNodeOverrides(original, { ...options.reviewedOverrides?.get(original.id) });
+            if (requested.type === 'video' && requested.data.contentRating === 'adult') continue;
             if (!stopOnError && requested.type !== 'video') {
               if (images && requested.type === 'image') {
                 // Only predict the route. Input validation still belongs to this node, not its siblings.

@@ -78,6 +78,7 @@ export function videoChoices(data: CanvasNode['data'], model?: ModelDescriptor):
 
 export function reviewRow(canvas: CanvasDocument, node: CanvasNode, models: readonly ModelDescriptor[], targets: Set<string>, projectRatio?: string): RunRow {
   const row: RunRow = { id: node.id, label: node.data.label || (typeof node.data.title === 'string' && node.data.title) || node.id, state: 'run', choices: [] };
+  if (node.type === 'video' && node.data.contentRating === 'adult') return row;
   if (node.type === 'video' && videoUpscaleProtocol(node.data.model)) return { ...row, state: 'confirm' };
   if (node.type === 'image' && usesRunway(node.data)) return { ...row, state: 'confirm' };
   const model = reviewModel(node, models);

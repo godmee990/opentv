@@ -1,3 +1,4 @@
+import type { compileCanvasAdultManifest } from '../../shared/v2/canvas-adult.ts';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -46,7 +47,10 @@ function parseJsonObject(text: string): unknown {
   return JSON.parse(trimmed.slice(trimmed.indexOf('{'), trimmed.lastIndexOf('}') + 1));
 }
 
-export function newShot(base: DirectorShot, index: number, preset: QualityPreset): DirectorShot {
+type Base = Pick<DirectorShot, 'sessionId' | 'selectedAssetIds'>;
+type Manifest = ReturnType<typeof compileCanvasAdultManifest>;
+
+export function newShot(base: Base, index: number, preset: QualityPreset): DirectorShot {
   const now = new Date().toISOString();
   return { ...outputSize(preset), sessionId: base.sessionId, selectedAssetIds: base.selectedAssetIds,
     shotIndex: index, shotId: randomUUID(), createdAt: now, updatedAt: now, durationSec: 5, seed: null,
@@ -91,7 +95,7 @@ export function directorWriter(dir: string, send: typeof fetch) {
     }
   }
 
-  async function plan(base: DirectorShot, storyBible: StoryBible, preset: QualityPreset, shotCountHint?: number) {
+  async function plan(base: Base, storyBible: StoryBible, preset: QualityPreset, shotCountHint?: number, manifest?: Manifest) {
     const pool = candidates(dir, storyBible);
     if (!pool.length) throw new LabError('No eligible LoRA');
     const poses = actionStore(dir).list(true);
@@ -103,7 +107,7 @@ export function directorWriter(dir: string, send: typeof fetch) {
     const actions = poses.map(p => ({ poseId: p.poseId, name: p.nameZh, angles: p.images
       .filter(i => i.downloadStatus === 'downloaded').map(i => [i.imageId, i.angleEn]),
       loras: p.bindings.filter(b => pool.some(a => a.id === b.loraId)).map(b => b.loraId) }));
-    const { data, traceId } = await ask('sequence_plan', { storyBible, shotCountHint, catalog, actions });
+    const { data, traceId } = await ask('sequence_plan', { storyBible, shotCountHint, catalog, actions, manifest });
     const result = planSchema.safeParse(data);
     if (!result.success) throw new LabError('Invalid shot plan · ' + traceId, 502);
     const shots = result.data.shots.sort((a,b) => phases.indexOf(a.phase) - phases.indexOf(b.phase)).map((row, i) => {
@@ -130,11 +134,11 @@ export function directorWriter(dir: string, send: typeof fetch) {
     return { shots, storyBible: { ...storyBible, ...result.data.storyBible }, traceId };
   }
 
-  async function expand(storyBible: StoryBible, s: DirectorShot, prev?: DirectorShot, polish = false) {
+  async function expand(storyBible: StoryBible, s: DirectorShot, prev?: DirectorShot, polish = false, canvasManifest?: Manifest) {
     if (!s.loraId || !s.shotScript.trim()) throw new LabError('Choose a LoRA and write a script');
     const item = labStore(dir).loras.requireActive(s.loraId);
     if (item.rating === 'rejected') throw new LabError('Rejected LoRA');
-    const manifest = buildRef2vaManifest(shotReferences(dir, s, !polish));
+    const manifest = canvasManifest ?? buildRef2vaManifest(shotReferences(dir, s, !polish));
     const frame = manifest.find(a => a.id === 'prev_last_frame');
     if (polish && (!frame || !s.continuityFramePath || !s.ref2vaPrompt || !s.ref2vaPromptZh)) {
       throw new LabError('Extract a frame and expand both prompts first');

@@ -1,5 +1,5 @@
 import type { CanvasDocument, CanvasNode } from '../types.ts';
-import type { ContinuityMode } from './director-studio.ts';
+import { defaultBible, type StoryBible, type ContinuityMode } from './director-studio.ts';
 import type { QualityPreset } from './quality.ts';
 
 export type ContentRating = 'normal' | 'adult';
@@ -12,6 +12,40 @@ export interface CanvasAdultReference {
   role: CanvasAdultRefRole;
   label: string;
   poseId?: string;
+}
+
+export interface AdultNodeFields {
+  contentRating?: ContentRating;
+  adultDirector?: AdultDirectorConfig;
+  adultDirectorId?: string;
+  adultVideo?: AdultVideoConfig;
+}
+
+export interface AdultShotFields {
+  loraId?: string | null;
+  loraStrength?: number;
+  includeTriggerWords?: boolean;
+  customTriggerWords?: string | null;
+  poseId?: string | null;
+  poseImageId?: string | null;
+  phase?: import('./director-studio.ts').ShotPhase;
+  continuityMode?: ContinuityMode;
+  transitionNote?: string;
+  ref2vaPromptZh?: string;
+  ref2vaPromptEn?: string;
+  expandTraceId?: string | null;
+  translateTraceId?: string | null;
+}
+
+export interface AdultDirectorConfig {
+  storyBible: StoryBible;
+  qualityPreset: QualityPreset;
+  references: CanvasAdultReference[];
+  planTraceId?: string | null;
+}
+
+export function defaultAdultDirectorConfig(): AdultDirectorConfig {
+  return { storyBible: { ...defaultBible }, qualityPreset: 'fast', references: [] };
 }
 
 export interface AdultVideoConfig {
@@ -42,7 +76,7 @@ export function defaultAdultVideoConfig(): AdultVideoConfig {
   };
 }
 
-export function adultInputs(canvas: CanvasDocument, nodeId: string) {
+export function adultInputs(canvas: Pick<CanvasDocument, 'nodes' | 'edges'>, nodeId: string) {
   const nodes = new Map(canvas.nodes.map(n => [n.id, n]));
   const incoming = canvas.edges.filter(e => e.target === nodeId).map(e => nodes.get(e.source));
   return {

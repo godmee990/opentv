@@ -89,6 +89,7 @@ export function timelineTemplateAsset(canvas: CanvasDocument | null | undefined,
 // Leave finished sources in the graph so consumers validate the actual files,
 // never a placeholder for future generation. Explicit generation still runs.
 export function isWorkflowSource(canvas: Pick<CanvasDocument, 'nodes' | 'edges'>, { id, type, data }: CanvasNode) {
+  if (data.contentRating === 'adult' && (type === 'director' || type === 'script')) return true;
   if (data.status !== 'completed' || data.prompt?.trim() || data.dialogueText?.trim() || data.mode ||
       data.inputAssets?.length || data.takeHistory?.length || hasAnySelectedPreset(data.presets)) return false;
   const kind = type === 'editor' ? 'video' : type;

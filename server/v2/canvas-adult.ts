@@ -105,6 +105,13 @@ export function canvasAdultRoutes(dir: string, send: typeof fetch, store?: Proje
     }
     return c.json({ error: 'Cannot prepare canvas video' }, 500);
   });
+  api.post('/expand-script', async c => {
+    if (!store) throw new LabError('Project store required');
+    const input = z.object({ projectId: z.string().min(1), canvasId: z.string().min(1),
+      scriptNodeId: z.string().min(1), force: z.boolean().optional(), shotId: z.string().optional() }).parse(await c.req.json());
+    const { expandAdultScript } = await import('./canvas-adult-director.ts');
+    return c.json(await expandAdultScript(dir, send, store, input));
+  });
   api.post('/translate', async c => {
     const { textZh, model } = z.object({ textZh: z.string().trim().min(1), model: z.string().optional() }).parse(await c.req.json());
     const { text, ...result } = await translateScript(dir, send, { mode: 'single', model: model ?? null }, textZh, 'English');

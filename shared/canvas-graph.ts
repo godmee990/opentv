@@ -161,6 +161,11 @@ export function getDirectorBranches(nodes: CanvasNode[], edges: CanvasEdge[]) {
   const byId = new Map(nodes.map(n => [n.id, n]));
   const downstream = new Set(findDownstreamNodeIds(edges, directors.map(n => n.id)));
   let hasBindings = false;
+  for (const node of nodes) {
+    if (node.type === 'video' && node.data.adultDirectorId && node.data.contentRating === 'adult' && downstream.has(node.id)) {
+      current.add(node.id);
+    }
+  }
   for (const director of directors) {
     for (const { imageNodeId, videoNodeId, audioNodeId } of director.data.scriptShots ?? []) {
       if (imageNodeId || videoNodeId || audioNodeId) hasBindings = true;

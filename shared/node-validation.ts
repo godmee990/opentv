@@ -1357,7 +1357,7 @@ export function validateCanvasNodeInputs(
   options: NodeValidationOptions = {},
 ): NodeValidationIssue | null {
   const effectiveNode = applyNodeOverrides(node, options.overrides);
-  if (effectiveNode.type === 'video' && effectiveNode.data.contentRating === 'adult') return null;
+  if (['director', 'script', 'video'].includes(effectiveNode.type) && effectiveNode.data.contentRating === 'adult') return null;
   const conflict = lipsyncInputConflict(canvas, effectiveNode, options.locale, options.plannedUpstreamNodeIds);
   if (conflict) return conflict;
 

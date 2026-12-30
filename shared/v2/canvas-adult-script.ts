@@ -1,0 +1,73 @@
+import type { CanvasDocument, CanvasNode, ScriptShot } from '../types.ts';
+import { adultInputs, defaultAdultDirectorConfig, defaultAdultVideoConfig } from './canvas-adult.ts';
+
+export function syncAdultScript(canvas: CanvasDocument, script: CanvasNode, previous: ScriptShot[] = []) {
+  const config = script.data.adultDirector ?? defaultAdultDirectorConfig();
+  const owner = script.data.adultDirectorId ?? script.id;
+  const nodes = [...canvas.nodes];
+  const links = [...canvas.edges];
+  const linked = new Set(links.filter(e => e.source === script.id).map(e => e.target));
+  const existing = new Map(nodes.filter(n => n.type === 'video' && n.data.contentRating === 'adult' && linked.has(n.id))
+    .map(n => [n.id, n]));
+  const images = adultInputs(canvas, owner).images;
+  let editor = nodes.find(n => n.type === 'editor' && n.data.adultDirectorId === owner);
+  const shots = (script.data.scriptShots ?? []).map((shot, index) => {
+    if (shot.videoNodeId && existing.has(shot.videoNodeId)) return shot;
+    const width = Math.max(620, (script.width ?? 0) + 100);
+    if (!editor) {
+      editor = { id: 'editor-' + crypto.randomUUID(), type: 'editor',
+        position: { x: script.position.x + 2 * width, y: script.position.y },
+        data: { nodeType: 'editor', label: 'Editor', status: 'idle', adultDirectorId: owner } };
+      nodes.push(editor);
+    }
+    const id = 'video-' + crypto.randomUUID();
+    const video: CanvasNode = { id, type: 'video',
+      position: { x: script.position.x + width, y: script.position.y + index * 640 },
+      data: { nodeType: 'video', label: shot.title, status: 'idle', adultDirectorId: owner, contentRating: 'adult',
+        model: 'local/minimax-h3-ref2va', providerId: 'local-minimax-h3' } };
+    existing.set(id, video);
+    nodes.push(video);
+    for (const source of [script, ...images]) links.push({ id: 'edge-' + crypto.randomUUID(), source: source.id, target: id });
+    links.push({ id: 'edge-' + crypto.randomUUID(), source: id, target: editor.id });
+    return { ...shot, videoNodeId: id };
+  });
+  const positions = shots.map(s => existing.get(s.videoNodeId!)!.position).sort((a, b) => a.y - b.y || a.x - b.x);
+  const reordered = previous.length === shots.length && previous.some((s, i) => s.id !== shots[i].id);
+  const videos = new Map<string, CanvasNode>();
+  const ids = new Set(shots.map(s => s.videoNodeId).filter(Boolean));
+  const edges = links.filter(e => !(ids.has(e.source) && ids.has(e.target)));
+  const old = new Map(previous.map((s, i) => [s.id, { shot: s, before: previous[i - 1]?.id }]));
+  let invalidateNext = false;
+  const updated = shots.map((input, index) => {
+    const shot = { ...input, index: index + 1, continuityMode: index ? input.continuityMode ?? 'none' : 'none' as const };
+    const prev = shots[index - 1];
+    const original = old.get(shot.id);
+    const changed = !original || JSON.stringify(original.shot) !== JSON.stringify(shot);
+    if (changed || invalidateNext || original?.before !== prev?.id) {
+      shot.ref2vaPromptZh = shot.ref2vaPromptEn = '';
+      shot.expandTraceId = shot.translateTraceId = null;
+    }
+    const video = existing.get(shot.videoNodeId!)!;
+    const unchanged = !changed && !invalidateNext && !reordered && original?.before === prev?.id;
+    invalidateNext = changed;
+    const references = [...config.references];
+    if (shot.poseImageId && shot.poseId) references.push({ id: shot.poseImageId, source: 'pose_image',
+      refId: shot.poseImageId, poseId: shot.poseId, role: 'pose', label: shot.poseId });
+    const adultVideo = { ...defaultAdultVideoConfig(), ...video.data.adultVideo, references,
+      loraId: shot.loraId ?? null, loraStrength: shot.loraStrength ?? 0.8,
+      includeTriggerWords: shot.includeTriggerWords ?? true, customTriggerWords: shot.customTriggerWords,
+      qualityPreset: config.qualityPreset, durationSec: shot.durationSec, continuityMode: shot.continuityMode,
+      ref2vaPromptZh: shot.ref2vaPromptZh ?? '', ref2vaPromptEn: shot.ref2vaPromptEn ?? '',
+      expandTraceId: shot.expandTraceId, translateTraceId: shot.translateTraceId, ref2vaZhDirty: false };
+    videos.set(video.id, unchanged ? video : { ...video, position: reordered ? positions[index] : video.position,
+      data: { ...video.data, adultVideo,
+      prompt: shot.visualPrompt, durationSec: shot.durationSec } });
+    if (prev?.videoNodeId && videos.has(prev.videoNodeId) && shot.continuityMode !== 'none') {
+      edges.push({ id: 'continuity-' + video.id, source: prev.videoNodeId, target: video.id });
+    }
+    return shot;
+  });
+  const updatedNodes = nodes.map(n => n.id === script.id ? { ...script, data: { ...script.data, scriptShots: updated } }
+    : videos.get(n.id) ?? n);
+  return { nodes: updatedNodes, edges };
+}

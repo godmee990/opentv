@@ -1,3 +1,4 @@
+import type { AdultShotFields, AdultNodeFields } from './v2/canvas-adult.ts';
 import type { CanvasGraph } from './canvas-groups.ts';
 import type { ModelPricing } from './model-pricing.ts';
 import type { AssetRef } from './asset-types.ts';
@@ -155,7 +156,7 @@ export interface NodeTake {
   outputAssets?: AssetRef[];
 }
 
-export interface ScriptShot extends ShotCaption {
+export interface ScriptShot extends ShotCaption, AdultShotFields {
   handoff?: 'continue' | 'reverse' | 'reset';
   sceneId?: string;
   lines?: import('./scene-dialogue.ts').SceneLine[];
@@ -353,9 +354,7 @@ export interface AdaptProductionSettings {
   burnSubtitles: boolean;
 }
 
-export interface CanvasNodeData extends Record<string, unknown> {
-  contentRating?: import('./v2/canvas-adult.ts').ContentRating;
-  adultVideo?: import('./v2/canvas-adult.ts').AdultVideoConfig;
+export interface CanvasNodeData extends Record<string, unknown>, AdultNodeFields {
   label: string;
   nodeType: NodeType;
   status: NodeStatus;
