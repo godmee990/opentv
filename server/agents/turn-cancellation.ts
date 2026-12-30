@@ -320,7 +320,7 @@ export interface StoppableRunEntry {
   requestId?: string;
   session: AgentSession;
   abortController: AbortController;
-  pendingApprovals: Map<string, (approved: boolean, remember?: boolean) => void>;
+  pendingApprovals: Map<string, (approved: boolean) => void>;
   promise: Promise<unknown>;
   stopped: boolean;
   guard: { advanceQueue: (session: AgentSession) => void };

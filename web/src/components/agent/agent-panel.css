@@ -2829,16 +2829,16 @@
   align-items: center;
   justify-content: center;
   gap: var(--od-space-4);
-  height: 28px;
-  min-height: 28px;
-  padding: 0 var(--od-space-10);
-  border: 0;
-  border-radius: var(--otv-radius-sm);
+  min-height: 30px;
+  max-width: 100%;
+  padding: var(--od-space-4) var(--od-space-10);
+  border: 1px solid var(--otv-border);
+  border-radius: var(--od-radius-xl);
   background: var(--otv-surface-1);
   color: var(--otv-text-1);
   font-size: var(--od-text-xs);
   font-weight: 500;
-  white-space: nowrap;
+  white-space: normal;
   cursor: pointer;
 }
 

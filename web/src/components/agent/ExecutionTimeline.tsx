@@ -1320,6 +1320,7 @@ export const ApprovalCard = React.memo<ApprovalCardProps>(({
           {approval.charge?.changed && <strong className="otv-approval-charge">{copy.chargeChanged}</strong>}
           {paid && <strong className="otv-approval-charge">{approval.charge?.workspace
             ? copy.chargeWorkspace + approval.charge.workspace : copy.charge}</strong>}
+          {paid && <p className="otv-approval-summary">{copy.sessionCharge}</p>}
           <p className="otv-approval-summary">
             {display.summary}
           </p>
@@ -1353,34 +1354,22 @@ export const ApprovalCard = React.memo<ApprovalCardProps>(({
           onClick={() => void act('approve', false)}
         >
           <RiCheckLine size={14} />
-          <span>{isZh ? '确认执行' : 'Approve'}</span>
+          <span>{copy.approve}</span>
         </Button>
-        {!approval.charge && (
-          <Button
-            variant="plain"
-            type="button"
-            className="otv-approval-btn"
-            disabled={busy || sending}
-            onClick={() => void act('approve', true)}
-          >
-            <span>{isZh ? '本会话始终允许' : 'Always allow'}</span>
+        {!paid && approval.target && (
+          <Button variant="secondary" size="sm" type="button" className="otv-approval-btn"
+            disabled={busy || sending} onClick={() => void act('session')}>
+            {copy.session}
           </Button>
         )}
-        <Button
-          variant="plain"
-          type="button"
-          className="otv-approval-btn"
-          data-quiet="true"
-          disabled={busy || sending}
-          onClick={() => void act('deny', false)}
-        >
-          <span>{isZh ? '拒绝' : 'Deny'}</span>
+        <Button variant="secondary" size="sm" type="button" className="otv-approval-btn"
+          disabled={busy || sending} onClick={() => void act('approve', true)}>
+          {copy.allowAll}
         </Button>
-        {approval.target && (
-          <Button variant="secondary" size="sm" type="button" disabled={busy} onClick={() => act('session')}>
-            {paid ? copy.sessionCharge : copy.session}
-          </Button>
-        )}
+        <Button variant="secondary" size="sm" type="button" className="otv-approval-btn" data-quiet="true"
+          disabled={busy || sending} onClick={() => void act('deny', false)}>
+          {copy.deny}
+        </Button>
       </div>
     </section>
   );

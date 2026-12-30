@@ -925,6 +925,7 @@ export interface AgentSession {
   turnActivity?: AgentTurnActivity;
   queuedMessages?: AgentQueuedMessage[];
   approvals?: AgentApproval[];
+  approvalGrants?: { login?: string; scope?: 'paid' | 'all'; tools: string[] };
   turnChangedFiles?: Record<string, AgentFileOperation[]>;
   turnFeedback?: Record<string, AgentTurnFeedback>;
   lastTurnDurationMs?: number;

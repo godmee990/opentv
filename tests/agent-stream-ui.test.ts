@@ -42,6 +42,7 @@ test('Agent composer streams accepted turns, asks in order and recovers after di
     ...otherSession, id: 'stage-two', canvasId: second.id, modelId: 'byok:Mini-A:gpt-4o', textTarget: targetFor('Mini-A'),
   };
   const stagePosts: { session: string; canvasId: string; modelId: string; selectedNodeIds: string[]; expectedRevision: string }[] = [];
+  let localeSetting = 'en-US';
   let stageMode = false;
   let holdSelection: ReturnType<typeof Promise.withResolvers<void>> | undefined;
   const sessions = '/api/projects/' + projectId + '/agent/sessions';
@@ -87,7 +88,7 @@ test('Agent composer streams accepted turns, asks in order and recovers after di
           const target = url.match(/^\/api\/providers\/([^/]+)\/text-target$/);
           if (target) return json({ target: targetFor(target[1]) });
           switch (url) {
-            case '/api/settings': return json({ telemetryEnabled: false });
+            case '/api/settings': return json({ settings: { locale: localeSetting, telemetryEnabled: false } });
             case '/api/account/status': return json({ signedIn: true, userId: 'fixture-user', workspaceId: 'fixture-workspace', activeWorkspace: { workspaceId: 'fixture-workspace' } });
             case '/api/models': return json([...models, ...compatible]);
             case '/api/projects': return json(req.method === 'POST' ? { project, canvas } : stageMode ? [project] : []);
@@ -261,7 +262,7 @@ test('Agent composer streams accepted turns, asks in order and recovers after di
   assert.equal(await page.$eval('.otv-tool-failure', (el, expected) =>
     el.textContent === expected && el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight, summary), true);
 
-  for (const [id, label] of [['one', 'Deny'], ['two', 'Allow charges for this tool this session']]) {
+  for (const [id, label] of [['one', 'Deny'], ['two', 'Approve']]) {
     const charge = id === 'two' ? { workspace: 'Team B', changed: true, videoAudio: [{ id: 'clip', enabled: true }] } : undefined;
     snapshot({ state: 'waiting', approvals: [{ id, target: 'opentv_run_node', title: 'Generate ' + id, detail: 'Test', charge }] });
     await visible('Generate node output');
@@ -274,7 +275,7 @@ test('Agent composer streams accepted turns, asks in order and recovers after di
     await until(() => decisions.length === (id === 'one' ? 1 : 2));
     await page.waitForSelector(stopButton, { visible: true });
   }
-  assert.deepEqual(decisions, [{ approvalId: 'one', decision: 'deny' }, { approvalId: 'two', decision: 'session' }]);
+  assert.deepEqual(decisions, [{ approvalId: 'one', decision: 'deny' }, { approvalId: 'two', decision: 'approve' }]);
   assert.equal(await page.evaluate(() => document.body.innerText.includes('Stale frame')), false);
   snapshot({ state: 'waiting', approvals: [{
     id: 'file', kind: 'file', target: 'opentv_write_canvas_file', title: 'legacy', detail: 'assets/scripts/one.md',
@@ -489,5 +490,31 @@ test('Agent composer streams accepted turns, asks in order and recovers after di
   await page.waitForSelector(input);
   assert.equal(stagePosts.length, 3);
   assert.equal(await page.$eval(input, el => (el as HTMLTextAreaElement).value), 'Rapid switch');
+  const consoleErrors: string[] = [];
+  page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
+  for (const [locale, hint] of [['zh-CN', '不再重复询问'], ['en-US', 'without asking again']]) {
+    localeSetting = locale;
+    Object.assign(session, { state: 'waiting', approvals: [{
+      id: 'billing', kind: 'generation', target: 'opentv_run_node', title: 'Run', detail: 'Test', charge: {},
+    }] });
+    await page.goto(origin + '/projects/' + projectId + '/canvas/' + canvas.id + '?' + locale, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector(input);
+    snapshot({ state: 'waiting' });
+    await visible(hint);
+    const actions = '.otv-approval-actions';
+    const check = async (count: number) => {
+      await page.waitForFunction((selector, size) => document.querySelector(selector)?.querySelectorAll('button').length === size, {}, actions, count);
+      const result = await page.$eval(actions, el => Array.from(el.querySelectorAll('button'), button => ({
+        label: button.innerText, styled: parseFloat(getComputedStyle(button).borderRadius) > 0,
+        fits: button.scrollWidth <= button.clientWidth && button.scrollHeight <= button.clientHeight,
+      })));
+      assert.equal(new Set(result.map(b => b.label)).size, count);
+      assert.ok(result.every(b => b.styled && b.fits && !/\uFFFD|\?\?/.test(b.label)), JSON.stringify(result));
+    };
+    await check(3);
+    snapshot({ approvals: [{ id: 'edit', kind: 'tool', target: 'opentv_disconnect_nodes', title: 'Disconnect', detail: 'Test' }] });
+    await check(4);
+  }
+  assert.deepEqual(consoleErrors, []);
   assert.deepEqual(errors, []);
 });

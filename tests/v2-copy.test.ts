@@ -9,7 +9,8 @@ test('v2 UI, dictionaries and registries contain intact UTF-8 copy', () => {
   const roots = ['web/src/i18n', 'web/src/v2', 'server/v2', 'shared/v2',
     'web/src/components/canvas', 'web/src/components/home'];
   const files = roots.flatMap(root => readdirSync(root, { recursive: true, encoding: 'utf8' }).map(file => join(root, file)));
-  for (const file of [...files, 'web/src/api/lab.ts']) {
+  for (const file of [...files, 'web/src/api/lab.ts', 'web/src/components/agent/ExecutionTimeline.tsx',
+    'web/src/components/agent/agent-panel.css', 'server/agents/runtime.ts', 'server/agents/turn-cancellation.ts']) {
     if (!/\.(tsx?|json|css)$/.test(file)) continue;
     const source = readFileSync(file, 'utf8');
     assert.doesNotMatch(source, /^\uFEFF|\uFFFD/, file);

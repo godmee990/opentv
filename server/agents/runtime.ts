@@ -270,7 +270,7 @@ interface ActiveRunEntry {
   session: AgentSession;
   abortController: AbortController;
   liveHandle?: AdapterLiveHandle;
-  pendingApprovals: Map<string, (approved: boolean, remember?: boolean) => void>;
+  pendingApprovals: Map<string, (approved: boolean, remember?: 'all' | 'session') => void>;
   promise: Promise<{ session: AgentSession; assistantMessage?: AgentMessage }>;
   stopped: boolean;
   guard: TurnGuard;
@@ -1174,8 +1174,6 @@ export class AgentRuntime {
   private readonly tracker?: OpenTvTracker;
   private defaultMcpUrl: string;
   private readonly repoRoot: string;
-  private readonly grants = new Map<string, Set<string>>();
-  private grantLogin?: string;
   private readonly selecting = new Map<string, Promise<void>>();
   private readonly starting = new Map<string, Promise<void>>();
   private readonly waitingStarts = new PendingTurnStarts();
@@ -1406,6 +1404,7 @@ export class AgentRuntime {
         const raw = await readFile(file, 'utf8');
         const session = parseStoredSession(raw);
         if (session?.id !== id || !Array.isArray(session.messages)) continue;
+        if (dir !== RUNTIME_SESSIONS || session.projectId !== projectId) delete session.approvalGrants;
         // A linked or imported folder may have been assigned a different ID.
         session.projectId = projectId;
         delete session.readTurnId;
@@ -1660,7 +1659,6 @@ export class AgentRuntime {
       await this.starting.get(key);
       await this.preparing.get(key);
       if (this.activeRuns.has(key)) await this.stopSession(projectId, sessionId);
-      this.grants.delete(key);
       this.removed.delete(key);
       const root = await this.resolveProjectDir(projectId);
       // Delete the shadowed original first so it cannot reappear.
@@ -1983,12 +1981,12 @@ export class AgentRuntime {
     };
     let current = await read();
     const original = current.canvas;
-    // Keep a local editor grant separate from paid BYOK tools and other providers.
-    const grantKey = ({ scope, nodes }: ChargeSnapshot) => JSON.stringify([
-      tool, scope ?? [...new Set(nodes.filter(node => node.type !== 'editor').map(node => node.provider))].sort(),
-    ]);
+    const grants = session.approvalGrants!;
     const sameTurn = current.snapshot.scope === null || turnScope === current.snapshot.scope;
-    if (sameTurn && this.grants.get(key)?.has(grantKey(current.snapshot))) return current.snapshot;
+    const local = current.snapshot.nodes.length > 0 && current.snapshot.nodes.every(node => node.type === 'editor');
+    if (sameTurn && (grants.scope === 'all' || (local ? grants.tools.includes(tool) : grants.scope === 'paid'))) {
+      return current.snapshot;
+    }
     if (sameTurn && explicit && JSON.stringify(current.snapshot) ===
         JSON.stringify(chargeSnapshot(current.account, turnCanvas, tool, { ...args, overrides: undefined }, providers))) return current.snapshot;
 
@@ -2000,10 +1998,10 @@ export class AgentRuntime {
       const localOnly = snapshot.nodes.length > 0 && snapshot.nodes.every(node => node.type === 'editor');
       const { description: settings, videoAudio } = chargeDetail(snapshot, await this.promptModels());
       const description = settings || detail;
-      let remember = false;
+      let remember: 'all' | 'session' | undefined;
       const workflow = tool === 'opentv_run_workflow';
       if (!await this.requestApproval(id, projectId, meta ? 'generation' : 'tool', title, workflow ? detail : description, meta ?? tool,
-        { workspace, changed, videoAudio, localOnly, ...(workflow && { settings: description }) }, () => { remember = true; })) return;
+        { workspace, changed, videoAudio, localOnly, ...(workflow && { settings: description }) }, scope => { remember = scope; })) return;
       current = await read();
       if (JSON.stringify(current.snapshot) !== JSON.stringify(snapshot)) {
         changed = true;
@@ -2021,11 +2019,13 @@ export class AgentRuntime {
         }
         guard.binding.revision = current.canvas.revision;
       }
-      if (remember) await guard.checkLogin?.();
-      if (remember && this.activeRuns.get(key)?.stopped === false) {
-        const grants = this.grants.get(key) ?? new Set<string>();
-        grants.add(grantKey(snapshot));
-        this.grants.set(key, grants);
+      await guard.checkLogin?.();
+      const active = this.activeRuns.get(key);
+      if (active && !active.stopped && (remember || !localOnly)) {
+        if (remember === 'all') grants.scope = 'all';
+        else if (!localOnly) grants.scope = 'paid';
+        else grants.tools.push(tool);
+        await this.saveSession(active.session);
       }
       return snapshot;
     }
@@ -2039,7 +2039,7 @@ export class AgentRuntime {
     detail: string,
     meta?: string | { target?: string; summary?: string; tool?: string; stepIndex?: number; stepTotal?: number },
     charge?: AgentApproval['charge'],
-    onRemember?: () => void,
+    onRemember?: (scope: 'all' | 'session') => void,
   ): Promise<boolean> {
     const active = this.activeRuns.get(runKey(projectId, sessionId));
     if (!active || active.stopped || active.abortController.signal.aborted) return false;
@@ -2049,10 +2049,9 @@ export class AgentRuntime {
     const session = active.session;
     const approvalMeta = typeof meta === 'string' ? { target: meta, tool: meta } : meta;
     const toolName = typeof meta === 'string' ? meta : meta?.target ?? meta?.tool;
-    // If the user switched to Auto / Always allow mid-turn, immediately accept without pausing again.
-    if (session.permissionMode === 'auto' && !approvalMeta?.target) {
-      return true;
-    }
+    const grants = session.approvalGrants;
+    if (!charge && (grants?.scope === 'all' || (toolName && grants?.tools.includes(toolName)))) return true;
+    if (session.permissionMode === 'auto' && !approvalMeta?.target) return true;
 
     const approvalId = `apr-${randomUUID()}`;
     const now = Date.now();
@@ -2080,7 +2079,7 @@ export class AgentRuntime {
     session.updatedAt = new Date().toISOString();
     const answer = Promise.withResolvers<boolean>();
     active.pendingApprovals.set(approvalId, (approved, remember) => {
-      if (remember) onRemember?.();
+      if (remember) onRemember?.(remember);
       answer.resolve(approved);
     });
     const deny = () => answer.resolve(false);
@@ -2107,22 +2106,10 @@ export class AgentRuntime {
     }
   }
 
-  private async currentIdentity() {
-    const identity = await this.providers.getAgentSessionIdentity();
-    // A CLI login or workspace switch can bypass the Studio logout route.
-    if (identity?.login !== this.grantLogin) {
-      this.grants.clear();
-      this.grantLogin = identity?.login;
-    }
-    return identity;
-  }
-
   // Revocation cannot wait for an upstream model that ignores cancellation.
   invalidateAccountTurns() {
     this.accountGeneration++;
     this.funding.reset(new SessionProviderMismatchError());
-    this.grants.clear();
-    this.grantLogin = undefined;
     for (const run of this.activeRuns.values()) {
       if (run.session.agentId !== NATIVE_AGENT_ID) continue;
       run.stopped = true;
@@ -2175,14 +2162,17 @@ export class AgentRuntime {
     }
     const resolversToRun = [{ resolve: resolver, value: approved }];
 
-    if (approved && alwaysAllow && !mayUseCredits(tool)) {
+    if (approved && !mayUseCredits(tool) && session.approvalGrants) {
+      if (alwaysAllow) session.approvalGrants.scope = 'all';
+      else if (decision === 'session' && tool) session.approvalGrants.tools.push(tool);
+    }
+    if (approved && alwaysAllow) {
       session.permissionMode = 'auto';
       for (const [id, fn] of active.pendingApprovals.entries()) {
-        if (session.approvals?.some(card => card.id === id && card.charge)) continue;
         active.pendingApprovals.delete(id);
         resolversToRun.push({ resolve: fn, value: true });
       }
-      session.approvals = session.approvals?.filter(card => card.charge);
+      session.approvals = [];
     } else {
       session.approvals = session.approvals?.filter((a) => a.id !== approvalId);
     }
@@ -2204,17 +2194,10 @@ export class AgentRuntime {
     session.updatedAt = new Date().toISOString();
     try {
       await this.saveSession(session);
-      if (decision === 'session' && tool && !mayUseCredits(tool) && !active.stopped) {
-        // Saving an approval may have overlapped another session's account switch.
-        await active.guard.checkLogin?.();
-        const grants = this.grants.get(key) ?? new Set<string>();
-        grants.add(tool);
-        this.grants.set(key, grants);
-      }
       this.emitSessionSnapshot(session, true);
       const snapshot = structuredClone(session);
       for (const item of resolversToRun) {
-        item.resolve(item.value, decision === 'session' && item.resolve === resolver);
+        item.resolve(item.value, alwaysAllow ? 'all' : decision === 'session' ? 'session' : undefined);
       }
       return snapshot;
     } catch (error) {
@@ -2737,7 +2720,6 @@ export class AgentRuntime {
         const key = runKey(projectId, session.id);
         if (piOverwriteApproved === false && existed) throw Error('File appeared after the write check. Retry the edit.');
         if (piOverwriteApproved === undefined && (existed || session.permissionMode === 'on-request') &&
-            !this.grants.get(key)?.has(tool) &&
             !await this.requestApproval(session.id, projectId, 'file', existed ? copy.overwrite : copy.write, rel, tool)) {
           throw Error(copy.cancelled);
         }
@@ -3629,7 +3611,6 @@ export class AgentRuntime {
               (requiresConfirmation(name, parsedArgs) ||
                 (session.permissionMode === 'on-request' &&
                   (GATED_NATIVE_TOOLS.has(normName) || normName === 'stitch_video_clips'))) &&
-              !this.grants.get(runKey(session.projectId, session.id))?.has(name) &&
               (session.permissionMode === 'on-request' || !authorize(name, parsedArgs));
             let charge: ChargeSnapshot | undefined;
             if (mayUseCredits(name)) {
@@ -4673,7 +4654,10 @@ export class AgentRuntime {
       references: resolved.contextLines, query: userMsg.content,
     });
     const turn = buildTurn(canvas);
-    const identity = native ? await this.currentIdentity() : undefined;
+    const identity = native ? await this.providers.getAgentSessionIdentity() : undefined;
+    if (!session.approvalGrants || session.approvalGrants.login !== identity?.login) {
+      session.approvalGrants = { login: identity?.login, tools: [] };
+    }
     if (native && (generation !== this.accountGeneration || session.accountOwner !== nativeSessionOwner(identity))) {
       throw new SessionProviderMismatchError();
     }
@@ -4686,7 +4670,7 @@ export class AgentRuntime {
       videoVersions: requestedVideoVersions(input.content, selected),
     }, turn, native ? async () => {
       abortController.signal.throwIfAborted();
-      const current = await this.currentIdentity();
+      const current = await this.providers.getAgentSessionIdentity();
       if (generation !== this.accountGeneration || current?.owner !== identity?.owner || current?.login !== identity?.login) {
         abortController.abort(current && identity && current.owner !== identity.owner ? new WorkspaceUnavailableError() : undefined);
       }
@@ -5095,7 +5079,6 @@ export class AgentRuntime {
         abortController.signal.throwIfAborted();
         const { runPiTurn } = await import('./pi-embedded.ts');
         const { createPiExtraTools } = await import('./pi-tools.ts');
-        const key = runKey(projectId, sessionId);
         abortController.signal.throwIfAborted();
         const { canvas } = context;
         if (session.canvasId === turn.canvasId) session.canvasId = canvas.id;
@@ -5134,8 +5117,7 @@ export class AgentRuntime {
               return issue && actionBlockMessage(issue);
             },
             blockMessage: () => context.guard.blockReason && actionBlockMessage(context.guard.blockReason),
-            authorized: (name, args) => this.grants.get(key)?.has(name) ||
-              (turn.permissionMode !== 'on-request' && authorize(name, args)),
+            authorized: (name, args) => turn.permissionMode !== 'on-request' && authorize(name, args),
             takeCharge: callId => {
               const charge = charges.get(callId);
               charges.delete(callId);

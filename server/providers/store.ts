@@ -24,7 +24,7 @@ import {
 import { graphVideoDefault } from './graph-video-policy.ts';
 import { videoChoices } from '../../shared/run-review.ts';
 import { hasReferenceMedia, referenceProtocol } from '../../shared/video-references.ts';
-import { compatibleMediaFallback, isArkMediaModel, isArkProvider, missingArkKey, requiresCompatibleKey, sameCompatibleGateway } from '../../shared/compatible-provider.ts';
+import { compatibleMediaFallback, isArkMediaModel, isArkProvider, missingArkKey, sameCompatibleGateway } from '../../shared/compatible-provider.ts';
 import { isMusicTrack, supportsCompatibleMusic } from './compatible-music.ts';
 import { compatibleSfxDefault } from './compatible-sfx.ts';
 import { accountModality, missingAccountModelMessage, requiresSpecializedModel } from '../../shared/account-models.ts';
@@ -114,6 +114,7 @@ import type { FrameReviewRequest } from '../remake/keyframe-review.ts';
 import { READER } from '../remake/episode-video.ts';
 import type { TakeReviewer } from '../remake/take-observer.ts';
 import { estimateTextToMediaUsd } from './media-estimate.ts';
+import { compatibleDefault, isByokProviderReady, providerNeedsApiKey } from './compatible-default.ts';
 import { implicitVideoModel, matchMedia, mediaRequest, missingMediaModel, requestedVideoEdit, usesCompatibleVideo, videoBindingError, type MediaRequest } from './media-model.ts';
 import { DEFAULT_FAL_QUEUE_URL, falCatalogUrl, generateFalMedia, listFalModels } from './fal.ts';
 import { LOCAL_CODING_AGENT_PROVIDER_ID, parseLocalCodingAgentId } from '../../shared/local-agent-models.ts';
@@ -277,20 +278,7 @@ const MODALITY_ZH: Record<ModelModality, string> = {
   audio: '音频',
 };
 
-export function providerNeedsApiKey(provider: ProviderConfig): boolean {
-  const required = ['runway', 'atlascloud', 'fal', 'wavespeed', 'imagineart'].includes(provider.kind) ||
-    (provider.kind === 'openai-compatible' && requiresCompatibleKey(provider.id, provider.baseUrl));
-  return required && !provider.apiKey?.trim();
-}
-
-export function isByokProviderReady(provider: ProviderConfig): boolean {
-  if (!provider.enabled || provider.kind === 'opendesign-account') return false;
-  if (provider.kind === 'local-video') return Boolean(provider.baseUrl?.trim());
-  if (provider.kind === 'openai-compatible') {
-    return Boolean(provider.baseUrl?.trim()) && !providerNeedsApiKey(provider);
-  }
-  return !providerNeedsApiKey(provider);
-}
+export { isByokProviderReady, providerNeedsApiKey } from './compatible-default.ts';
 
 function getProviderMissingCredentialReason(provider: ProviderConfig): string | undefined {
   if (!providerNeedsApiKey(provider)) return undefined;
@@ -1547,6 +1535,13 @@ export class ProviderService {
     }
     const providers = await this.loadInternalProviders();
     checkSavedKey(providers, explicitProviderId);
+    if (!rawId && !context?.requireTextModel) {
+      const binding = await compatibleDefault(this, providers, fallbackModality, explicitProviderId, signal);
+      if (binding) {
+        explicitProviderId = binding.providerId;
+        rawId = binding.model;
+      }
+    }
     if (usesRunway({ model: rawId, providerId: explicitProviderId })) {
       if (fallbackModality === 'video' && rawId === runwayVideoModel.id && explicitProviderId === runwayProviderId) {
         const provider = providers.find(p => p.id === runwayProviderId);
@@ -2276,6 +2271,10 @@ export class ProviderService {
 
     const providers = await this.loadInternalProviders();
     checkSavedKey(providers, rawProviderId);
+    if (!rawModel) {
+      const binding = await compatibleDefault(this, providers, modality, rawProviderId || undefined);
+      if (binding) return binding;
+    }
     const enabled = providers.filter((p) => p.enabled);
 
     const reconcileForPicked = (picked: ModelDescriptor, effectiveMode?: string): NodeModelBindingResult['reconciledParams'] => {
@@ -2562,7 +2561,7 @@ export class ProviderService {
   }
 
   private async dispatchText(req: TextGenerationRequest): Promise<TextGenerationResult> {
-    const requested = req.model || (await this.getUserSettings()).defaultModels?.text;
+    const requested = req.model?.trim() || (req.providerId ? undefined : (await this.getUserSettings()).defaultModels?.text);
     const localAgentId =
       !req.providerId || req.providerId === LOCAL_CODING_AGENT_PROVIDER_ID
         ? parseLocalCodingAgentId(requested, req.providerId)

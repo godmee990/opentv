@@ -1,3 +1,4 @@
+import { chargeFixture } from './helpers/agent-charge.ts';
 import { answerAppConfirmation } from './helpers/app-confirmation.ts';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -12,7 +13,7 @@ import { ApiError, pollJob } from '../web/src/api/job-poll.ts';
 import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { VALID_MP4_BUFFER, VALID_PNG_BUFFER } from './fixtures/media.ts';
-import { createTv104Fixture, FREE_MEDIA_MODELS, PLUS_MEDIA_MODELS } from './helpers/opendesign-workspace-fixture.ts';
+import { createTv104Fixture, FREE_MEDIA_MODELS } from './helpers/opendesign-workspace-fixture.ts';
 import { ProjectStore } from '../server/projects/store.ts';
 import { ExecutionReceipt } from '../server/workflows/execution-guard.ts';
 import { callOpenTvMcpTool, createDefaultMcpDeps } from '../server/mcp/tools.ts';
@@ -43,41 +44,6 @@ function resolveChromePath(): string | null {
     if (existsSync(candidate)) return candidate;
   }
   return null;
-}
-
-async function chargeFixture(t: TestContext) {
-  const { studio, state, url, workspaces } = await createTv104Fixture(t);
-  Object.assign(workspaces[1], { planTier: 'plus', workspaceName: 'Team B', balanceUsd: '9' });
-  state.freeModels = PLUS_MEDIA_MODELS;
-  const { project, canvas } = await studio.store.createProject({ name: 'Charge confirmation' });
-  const openSession = () => studio.agentRuntime.createSession(project.id, {
-    canvasId: canvas.id, permissionMode: 'auto', modelId: 'opendesign:deepseek-v4.1-flash',
-  });
-  let session = await openSession();
-  const newSession = async () => { session = await openSession(); };
-  await studio.store.addNode(project.id, canvas.id, {
-    id: 'clip', type: 'video', data: {
-      label: 'Clip', model: 'opendesign:happywan', providerId: 'opendesign-account',
-      prompt: 'red ball', mode: 'text-to-video', durationSec: 4, resolution: '480p',
-    },
-  });
-  state.scriptedToolCall = body => (body.messages as { role: string }[]).at(-1)?.role === 'tool'
-    ? { kind: 'text', text: 'done' }
-    : { kind: 'tool', toolName: 'opentv_run_node', args: { nodeId: 'clip' } };
-  const run = (content = '请先确认再运行所选视频节点') =>
-    studio.agentRuntime.sendMessage(project.id, session.id, { content, mode: 'auto', selectedNodeIds: ['clip'] });
-  const approve = (id: string, decision: 'approve' | 'session' | 'deny') =>
-    studio.agentRuntime.approveAction(project.id, session.id, id, decision);
-  const pending = async (turn: ReturnType<typeof run>) => {
-    for (let i = 0; i < 500; i++) {
-      const card = (await studio.agentRuntime.getSession(project.id, session.id))?.approvals?.[0];
-      if (card) return card;
-      if (await Promise.race([turn.then(() => true), new Promise(resolve => setTimeout(resolve, 20, false))])) break;
-    }
-    assert.fail('Expected confirmation, submissions: ' + JSON.stringify(state.videoSubmissions));
-  };
-  const currentSession = () => studio.agentRuntime.getSession(project.id, session.id);
-  return { studio, project, canvas, state, workspaces, url, run, approve, pending, newSession, currentSession };
 }
 
 for (const change of ['workspace', 'session', 'duration', 'audio'] as const) {
@@ -359,16 +325,6 @@ test('OPEND-7249: only an explicit count on one selected target allows extra tak
   for (const text of ['不要生成两版', '只生成一版，不要重复下单', 'Generate two versions?', '“生成两版”', 'generate several variants']) {
     assert.equal(requestedVideoVersions(text, ['clip']), 1);
   }
-});
-
-test('OPEND-7249: a single approval still allows the user to decline the second call', async t => {
-  const { state, run, approve, pending } = await chargeFixture(t);
-  state.scriptedToolCall = () => ({ kind: 'tool', toolName: 'opentv_run_node', args: { nodeId: 'clip' } });
-  const turn = run();
-  await approve((await pending(turn)).id, 'approve');
-  await approve((await pending(turn)).id, 'deny');
-  await turn;
-  assert.equal(state.videoSubmissions.length, 1);
 });
 
 for (const scenario of ['success', 'disconnect', 'download', 'reject', 'versions'] as const) {
