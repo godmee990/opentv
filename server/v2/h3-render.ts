@@ -11,13 +11,13 @@ import { LabError } from './lab-store.ts';
 
 type H3 = V2Settings['localH3'];
 
-function bridgeUrl(config: H3) {
+export function bridgeUrl(config: H3) {
   const url = new URL(config.bridgeUrl);
   if (url.hostname !== '127.0.0.1' || url.protocol !== 'http:') throw new LabError('Expected local H3 bridge on 127.0.0.1');
   return new URL('api/ref2va', url).href;
 }
 
-async function bridge(config: H3, send: typeof fetch) {
+export async function bridge(config: H3, send: typeof fetch) {
   const res = await send(bridgeUrl(config), { redirect: 'error', signal: AbortSignal.timeout(12000) });
   if (!res.ok) throw new LabError('H3 bridge unavailable', 502);
   const info = await res.json();

@@ -5,7 +5,24 @@ import path from 'node:path';
 import { copyFile, lstat, mkdir, mkdtemp, open, realpath, rm, writeFile } from '../projects/project-files.ts';
 import { assertActiveLibrary } from '../projects/library-scope.ts';
 import { renameWithRetry } from '../rename-with-retry.ts';
-import type { MediaGenerationResult } from './store.ts';
+
+export interface MediaAssetBuffer {
+  buffer: Buffer;
+  mimeType: string;
+  sourceUrl?: string;
+  savedPath?: string;
+}
+
+export interface MediaGenerationResult {
+  imageEdited?: boolean;
+  imageSizeOmitted?: boolean;
+  voiceId?: string;
+  modelId: string;
+  providerId: string;
+  predictionId?: string;
+  estimatedCostUsd?: number;
+  outputs: MediaAssetBuffer[];
+}
 
 type Save = () => Promise<MediaGenerationResult>;
 class RollbackError extends Error {}

@@ -49,6 +49,7 @@ async function loadMedia(service: ProviderService, providers: ProviderConfig[], 
 }
 
 export async function normalizeCanvasMedia(service: ProviderService, nodes: CanvasNode[]) {
+  if (service.h3Video) for (const { type, data } of nodes) if (type === 'video') service.h3Video.normalize(data);
   const legacy = nodes.filter(({ type, data }) => ['image', 'video', 'audio'].includes(type) &&
     typeof data.model === 'string' && data.model.includes('/') && !findCuratedModel(data.model) &&
     (!data.providerId || data.model.startsWith(`${data.providerId}/`)));
@@ -97,6 +98,7 @@ export async function loadGraphModels(
   const defaults = account ? (await service.getUserSettings()).defaultModels : undefined;
 
   function bind(type: NodeType, data: Partial<CanvasNodeData>, allowAlternative = true, allowUnsupportedExternal = false) {
+    if (service.h3Video && type === 'video') return service.h3Video.normalize(data);
     if (allowUnsupportedExternal && (type === 'image' || type === 'video' || type === 'audio') &&
         catalogBlocksFallback(type, data, providers, warnings)) return;
     if (type === 'audio' && data.providerId) {
@@ -211,6 +213,7 @@ export async function loadGraphModels(
     }
     for (const node of nodes) {
       const { id, type, data } = node;
+      if (service.h3Video && type === 'video') continue;
       const request = (type === 'image' || type === 'video' || type === 'audio') && mediaRequest(providers, type, data.model, data.providerId);
       if (request) {
         const media = select(type, request);

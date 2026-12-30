@@ -1902,7 +1902,8 @@ export class WorkflowExecutor {
     const accepted = !lookup && switched && (!isVideoEditOrder(outstanding) || replace) ? undefined : outstanding;
     let { node: effectiveNode, requiredProviderId } = !guarded && isVideoEditOrder(accepted)
       ? { node: requestedNode, requiredProviderId: undefined } : bindExecutionProvider(requestedNode, options);
-    const localH3 = effectiveNode.type === 'video' && effectiveNode.data.contentRating === 'adult';
+    const normalH3 = effectiveNode.type === 'video' && effectiveNode.data.contentRating !== 'adult' && this.providers.h3Video;
+    const localH3 = normalH3 || (effectiveNode.type === 'video' && effectiveNode.data.contentRating === 'adult');
     const adultPlan = effectiveNode.data.contentRating === 'adult' && (effectiveNode.type === 'director' || effectiveNode.type === 'script');
     if (localH3 && outstanding) throw new MediaNodeBusyError();
     if (!localH3 && !accepted && !pending) requireUpscaleReview(effectiveNode, options);
@@ -2552,10 +2553,13 @@ export class WorkflowExecutor {
         updatePatch.outputAssets = savedRefs;
       } else if (localH3) {
         const { runCanvasAdultVideoNode } = await import('../v2/canvas-adult.ts');
-        const result = await runCanvasAdultVideoNode(this.canvasH3, this.store, project.id, canvas, effectiveNode,
+        const result = normalH3 ? await normalH3.run(this.store, project, canvas, effectiveNode,
+          await this.collectUpstreamInputs(project, canvas, effectiveNode, undefined, options.canAccessProject, controller.signal),
+          parts => this.composePrompt(effectiveNode, parts), beforeDispatch, controller.signal) : await runCanvasAdultVideoNode(this.canvasH3, this.store, project.id, canvas, effectiveNode,
           controller.signal, progress => { job = this.upsertJob({ ...job, progress, status: 'running' }); });
         usedModel = result.model;
         usedProviderId = 'local-minimax-h3';
+        if (normalH3) Object.assign(updatePatch, { providerId: usedProviderId, model: usedModel });
         combinedPrompt = result.prompt;
         resolvedTakeResolution = result.resolution;
         resolvedTakeDurationSec = result.durationSec;
@@ -3756,7 +3760,7 @@ export class WorkflowExecutor {
         for (const batch of batches) {
           for (const original of batch) {
             const requested = applyNodeOverrides(original, { ...options.reviewedOverrides?.get(original.id) });
-            if (requested.type === 'video' && requested.data.contentRating === 'adult') continue;
+            if (requested.type === 'video' && (this.providers.h3Video || requested.data.contentRating === 'adult')) continue;
             if (!stopOnError && requested.type !== 'video') {
               if (images && requested.type === 'image') {
                 // Only predict the route. Input validation still belongs to this node, not its siblings.

@@ -169,6 +169,7 @@ export async function validateBindings(gateway: ProviderGatewayLike, nodes: Canv
 export interface GenerationGateway {
   /** Adapters with asynchronous discovery check again immediately before submission. */
   checksDispatch?: boolean;
+  h3Video?: import('../v2/video-provider.ts').H3Video;
   outputLanguage?: () => Promise<OutputLanguage>;
   isAccountImage?(node: CanvasNode, signal?: AbortSignal, context?: NodeModelValidationContext): Promise<boolean>;
   withWorkflowAccount?<T>(run: () => Promise<T>): Promise<T>;

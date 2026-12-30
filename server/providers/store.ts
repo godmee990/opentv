@@ -121,7 +121,9 @@ import { LOCAL_CODING_AGENT_PROVIDER_ID, parseLocalCodingAgentId } from '../../s
 import type { VideoOrderUpdate } from './media-recovery.ts';
 import { preflightSyncVideo, confirmedSyncRequest, assertFrameInputs, assertLipsyncAudioSupport, canResolveCompatibleVideo, checkCompatibleLimits, checkProviderSupport, endpointChanged, isConfigured, localFallback, pinnedCompatibleVideo, sanitizeProviderForClient, withDefaultKey } from './provider-support.ts';
 import { localH3Model, routedH3Model } from './local-video-models.ts';
-import { saveLocalMedia } from './local-media-save.ts';
+import { saveLocalMedia, type MediaAssetBuffer, type MediaGenerationResult } from './local-media-save.ts';
+export type { MediaAssetBuffer, MediaGenerationResult } from './local-media-save.ts';
+import { H3Video } from '../v2/video-provider.ts';
 import { unavailableLocalImage } from './local-image.ts';
 import { localFailure } from './local-diagnostics.ts';
 import { generateLocalAgentText } from './local-agent-text.ts';
@@ -243,24 +245,6 @@ export interface NodeModelBindingResult {
   providerId?: string;
   clearModel?: boolean;
   reconciledParams?: Partial<Pick<CanvasNodeData, 'aspectRatio' | 'resolution' | 'durationSec' | 'voiceId' | 'speakerVoice' | 'voiceSource'>>;
-}
-
-export interface MediaAssetBuffer {
-  buffer: Buffer;
-  mimeType: string;
-  sourceUrl?: string;
-  savedPath?: string;
-}
-
-export interface MediaGenerationResult {
-  imageEdited?: boolean;
-  imageSizeOmitted?: boolean;
-  voiceId?: string;
-  modelId: string;
-  providerId: string;
-  predictionId?: string;
-  estimatedCostUsd?: number;
-  outputs: MediaAssetBuffer[];
 }
 
 export { MissingProviderCredentialsError, ModelUnavailableError };
@@ -665,6 +649,7 @@ function sanitizeWorkspaceByUserMap(raw: unknown): Record<string, string> {
 }
 
 export class ProviderService {
+  readonly h3Video?: H3Video;
   readonly configPath: string;
   private readonly compatibleVideoTasks: import('./video-submission.ts').VideoSubmissions = new Map();
   private writeQueue: Promise<void> = Promise.resolve();
@@ -676,7 +661,8 @@ export class ProviderService {
 
   constructor(configPath?: string, secrets = desktopSecrets) {
     this.secrets = secrets;
-    loadLocalEnvOnce();
+    const dir = loadLocalEnvOnce().OPENTV_V2_DATA_DIR;
+    if (dir) this.h3Video = new H3Video(dir);
     this.configPath = configPath || getOpenTvConfigPath();
   }
 
@@ -758,7 +744,8 @@ export class ProviderService {
   }
 
   async listProviders(): Promise<ProviderConfig[]> {
-    return (await this.loadInternalProviders(true)).map(sanitizeProviderForClient);
+    const list = (await this.loadInternalProviders(true)).map(sanitizeProviderForClient);
+    return this.h3Video ? [this.h3Video.provider, ...list.filter(p => p.id !== 'local-minimax-h3')] : list;
   }
 
   // Server only. Re-check the full endpoint identity in case settings changed during discovery.
@@ -839,7 +826,7 @@ export class ProviderService {
     const uiPrefs = unreadable ? {} : extractConfigUiPreferences(cfg);
     return {
       defaultAgent: normalizeDefaultAgent(s.defaultAgent),
-      defaultModels: effectiveModelDefaults(s.defaultModels),
+      defaultModels: { ...effectiveModelDefaults(s.defaultModels), ...this.h3Video && { video: this.h3Video.defaultModel(s.defaultModels?.video) } },
       outputLanguage: s.outputLanguage === 'en' ? 'en' : 'zh',
       permissionMode: validPermissionMode(s.permissionMode) ?? 'auto',
       followUpBehavior: s.followUpBehavior ?? 'steer',
@@ -855,7 +842,9 @@ export class ProviderService {
 
   async getConfiguredModelDefaults() {
     const { config } = await this.readConfigFileState();
-    return configuredModelDefaults(config.settings?.defaultModels, config.explicitModelDefaults);
+    const defaults = configuredModelDefaults(config.settings?.defaultModels, config.explicitModelDefaults);
+    if (this.h3Video) defaults.video = this.h3Video.defaultModel(defaults.video);
+    return defaults;
   }
 
   async getUserSettings(): Promise<UserSettingsConfig> {
@@ -1367,13 +1356,14 @@ export class ProviderService {
       }
       return cached.result.models;
     }
-    const fetchPromise = this.listModels({}).catch(() => CURATED_MODELS);
+    const fallback = this.h3Video?.catalog(CURATED_MODELS) ?? CURATED_MODELS;
+    const fetchPromise = this.listModels({}).catch(() => fallback);
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       return await Promise.race([
         fetchPromise,
         new Promise<ModelDescriptor[]>((resolve) => {
-          timer = setTimeout(() => resolve(CURATED_MODELS), timeoutMs);
+          timer = setTimeout(() => resolve(fallback), timeoutMs);
           timer.unref?.();
         }),
       ]);
@@ -1388,6 +1378,7 @@ export class ProviderService {
     onCatalogFailure?: (retryAt: (() => number) | undefined, providerId: string) => void,
   ): Promise<ModelCatalog> {
     const warnings: ModelCatalogWarning[] = [];
+    if (this.h3Video && opts.modality === 'video') enabledProviders = [];
     const lists = await Promise.all(
       enabledProviders.map(async (p): Promise<ModelDescriptor[]> => {
         const reportFailure = (_error?: unknown, retryAt?: () => number) => {
@@ -1459,6 +1450,7 @@ export class ProviderService {
       (protocol === 'elevenlabs-music' ? music : protocol === 'elevenlabs-sfx' ? effects : combined).push(m);
     }
     if (effects.length || music.length) combined = combined.concat(effects, music);
+    if (this.h3Video) combined = this.h3Video.catalog(combined, opts);
     if (opts.modality) combined = combined.filter(m => m.modality === opts.modality);
     if (opts.query?.trim()) {
       const q = opts.query.trim().toLowerCase();
@@ -1524,6 +1516,7 @@ export class ProviderService {
     signal?: AbortSignal,
     options?: ResolveModelContext | boolean,
   ): Promise<{ model: ModelDescriptor; provider: ProviderConfig }> {
+    if (this.h3Video && fallbackModality === 'video') return this.h3Video.resolve(modelIdOrAlias, typeof options === 'object' ? options.mode : undefined);
     const context = typeof options === 'boolean' ? { requireProvider: options } : options;
     const requireProvider = context?.requireProvider;
     let rawId = modelIdOrAlias?.trim() || '';
@@ -2250,6 +2243,7 @@ export class ProviderService {
    *   so created nodes display and run directly on OpenDesign without manual per-node switching.
    */
   async resolveNodeModelBinding(input: NodeModelBindingInput): Promise<NodeModelBindingResult> {
+    if (this.h3Video && input.nodeType === 'video') return this.h3Video.binding(input.model, input.mode);
     const modality = modalityForNodeType(input.nodeType);
     if (!modality) return {};
 
@@ -2882,6 +2876,7 @@ export class ProviderService {
   }
 
   async generateVideo(req: VideoGenerationRequest): Promise<MediaGenerationResult> {
+    if (this.h3Video) return this.h3Video.generate(req);
     currentGeneration()?.move('prepare');
     req.signal?.throwIfAborted();
     currentGeneration()?.frames(!!req.image, !!req.lastImage);
@@ -3282,7 +3277,7 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
     return result.finishReason === 'length' ? '' : result.content?.trim() ?? '';
   };
   return {
-    checksDispatch: true,
+    checksDispatch: true, h3Video: service.h3Video,
     outputLanguage: async () => (await service.getUserSettings()).outputLanguage ?? 'zh',
     async isAccountImage({ data }: CanvasNode, signal?: AbortSignal, context?: NodeModelValidationContext) {
       const binding = await service.resolveModel(data.model?.trim() || undefined, 'image', data.providerId, signal,
@@ -3346,6 +3341,7 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
       const imageBindings = new Map<string, { model: ModelDescriptor; provider: ProviderConfig }>();
       const compatibleProviders = providers.filter(provider => provider.kind === 'openai-compatible' && provider.enabled);
       for (const { id, type, data } of nodes) {
+        if (service.h3Video && type === 'video') continue;
         const modality = modalityForNodeType(type);
         if (!modality) continue;
         const modeLower = (data.mode ?? '').trim().toLowerCase();
