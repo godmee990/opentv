@@ -16,10 +16,8 @@ import {
   isArkMediaModel, isArkProvider, KEY_REQUIRED_PRESETS, requiresCompatibleKey,
 } from '../../../../shared/compatible-provider.ts';
 import {
-  isModelAvailable,
-  matchOpenDesignModel,
-  openDesignModelSupportsRequest,
-  pickPreferredOpenDesignModel,
+  isModelAvailable, matchOpenDesignModel,
+  openDesignModelSupportsRequest, pickPreferredOpenDesignModel,
   reconcileNodeParamsForModel,
 } from '../../../../shared/model-capabilities.ts';
 import {
@@ -981,6 +979,7 @@ export function evaluateCanvasNodeAvailability(params: Omit<EvaluateNodeModelAva
   locale?: Locale;
 }): NodeModelAvailability {
   const { node, models, textModels, selectedTextModelId, providers, accountStatus } = params;
+  if (node.type === 'video' && node.data.contentRating === 'adult') return { ready: true, catalogState: 'ready' };
   const nodeModality = getModalityForNode(node.type);
   const modelId = node.data.model || (nodeModality === 'text' ? selectedTextModelId : undefined);
   const currentModel = modelId

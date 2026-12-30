@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import test from 'node:test';
+import { createServer } from '../server/index.ts';
+import { runCommand } from '../server/child-processes.ts';
+import { resolveMediaBinaries } from '../server/media/ffmpeg.ts';
+import { labStore } from '../server/v2/lab-store.ts';
+import { settingsStore } from '../server/v2/settings.ts';
+import { browserTestConfig } from './helpers/browser.ts';
+import { answerAppConfirmation } from './helpers/app-confirmation.ts';
+import { manageOpenDesignFixture } from './opendesign-fixture.ts';
+
+test('signed-out canvas expands, audits, translates and plays a local take in both languages', async t => {
+  const { executablePath } = browserTestConfig;
+  const { ffmpeg } = await resolveMediaBinaries();
+  if (!ffmpeg || !executablePath || !existsSync('web/dist/index.html')) return t.skip('Requires Edge or Chrome, web/dist and FFmpeg');
+  const home = mkdtempSync(join(tmpdir(), 'canvas-browser-'));
+  const dir = join(home, 'studio');
+  const fixture = manageOpenDesignFixture(t, home);
+  fixture.setEnvironment({ HOME: home, USERPROFILE: home, TEMP: home, TMP: home, OPENTV_HOME: home,
+    OPENTV_V2_DATA_DIR: dir, PATH: browserTestConfig.path, OPENTV_TELEMETRY: '0', FFMPEG_PATH: ffmpeg });
+  const config = settingsStore(dir).update({ openrouter: { apiKey: 'fixture', sensitiveModel: 'fixture-director' } });
+  const { loras, upsert, assets } = labStore(dir);
+  const row = upsert({ fileName: 'sky.safetensors', rating: 'excellent' });
+  loras.save(row.id, { ...row, installStatus: 'installed' });
+  writeFileSync(join(dir, 'sample.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'));
+  assets.save('prop', { id: 'prop', slotRole: 'prop', label: 'Suitcase', fileName: 'sample.png', storagePath: 'sample.png',
+    enabledByDefault: true, sortOrder: 0, mediaKind: 'image', mimeType: 'image/png', byteSize: 68, createdAt: '' });
+  const clip = join(home, 'demo.mp4');
+  await runCommand(ffmpeg, ['-f', 'lavfi', '-i', 'color=blue:s=64x64:d=1', '-pix_fmt', 'yuv420p', clip]);
+  let requests = 0;
+  let renders = 0;
+  t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+    const path = new URL(String(url)).pathname;
+    if (path.endsWith('/chat/completions')) {
+      const text = ++requests % 3 === 2 ? '向前走' : 'Walk';
+      const content = ['subject_definitions','summary','retention_analysis','detailed_description','overall_soundscape','non_diegetic_music']
+        .map(k => k + ':\n' + text + ' <Picture 1>').join('\n');
+      return Response.json({ choices: [{ message: { content } }] });
+    }
+    if (path === '/api/ref2va') return Response.json({ origin: config.localH3.comfyUrl });
+    if (path.endsWith('/result.mp4')) return new Response(new Uint8Array(readFileSync(clip)));
+    if (init?.body instanceof FormData) {
+      renders++;
+      return Response.json({ id: path.split('/').at(-1), prompt_id: 'mock', url: path + '/result.mp4' });
+    }
+    return Response.json({ data: [] });
+  });
+  const server = await createServer({ projectsDir: join(home, 'projects'), configPath: join(home, 'config.json'),
+    templatesPath: join(home, 'templates.json'), webDistDir: resolve('web/dist'), enableWatcher: false, tracking: { spmA: null } });
+  fixture.trackStudio(server);
+  const { url } = await server.listen(0, '127.0.0.1');
+  const browser = await fixture.launchBrowser({ executablePath, headless: true, args: ['--disable-gpu'] });
+  for (const [locale, mode, add, expand, translate] of [
+    ['en-US', 'Adult · Local H3', '+ Add asset', 'Generate 6-section prompt', 'Translate to English'],
+    ['zh-CN', '成人 · 本地 H3', '+ 添加素材', '生成 6 段提示词', '一键翻译成英文'],
+  ] as const) {
+    await server.providers.updateUserSettings({ locale });
+    const { project, canvas } = await server.store.createProject({ name: locale });
+    const { node } = await server.store.addNode(project.id, canvas.id, { type: 'video', data: { prompt: 'Walk' } });
+    const page = await browser.newPage();
+    page.setDefaultTimeout(10000);
+    await page.setViewport({ width: 1360, height: 940 });
+    const errors: string[] = [];
+    page.on('pageerror', e => errors.push(String(e)));
+    page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+    const selector = '.react-flow__node[data-id="' + node.id + '"]';
+    const click = async (label: string) => {
+      await page.waitForFunction(text => [...document.querySelectorAll('button,[role=tab]')].some(el => el.textContent?.trim() === text), {}, label);
+      await page.evaluate(text => [...document.querySelectorAll<HTMLElement>('button,[role=tab]')].find(el => el.textContent?.trim() === text)?.click(), label);
+    };
+    try {
+      await page.goto(url + '/projects/' + project.id + '/canvas/' + canvas.id, { waitUntil: 'networkidle2' });
+      await page.waitForSelector(selector);
+      await page.$eval(selector, el => (el as HTMLElement).click());
+      await click(mode);
+      await click(add);
+      await click('Suitcase');
+      await page.waitForSelector('.otv-h3-strip img');
+      await page.waitForSelector('select[aria-label="LoRA"] option[value="' + row.id + '"]');
+      await page.select('select[aria-label="LoRA"]', row.id);
+      await click(expand);
+      assert.match(await answerAppConfirmation(page, 'confirm'), /OpenRouter/);
+      await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('.otv-h3 textarea[rows="5"]')?.value.includes('向前走'));
+      await page.locator('.otv-h3 > .otv-h3-row button').click();
+      await page.waitForSelector('.v2-detail[open] pre');
+      await page.locator('.v2-detail header button').click();
+      await click(translate);
+      assert.match(await answerAppConfirmation(page, 'confirm'), /OpenRouter/);
+      await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('.otv-h3 textarea[rows="5"]')?.value.includes('Walk'));
+      await page.locator('.otv-h3 [data-testid="dock-run-btn"]:enabled').click();
+      await page.locator(selector + ' .otv-video-hud-btn').click();
+      await page.waitForFunction(s => (document.querySelector<HTMLVideoElement>(s)?.readyState ?? 0) >= 2, {}, selector + ' video');
+      const saved = (await server.store.getCanvas(project.id, canvas.id)).nodes.find(n => n.id === node.id)!;
+      assert.equal(saved.data.takeHistory?.[0].providerId, 'local-minimax-h3');
+      assert.deepEqual(errors, []);
+    } catch (error) {
+      t.diagnostic(JSON.stringify({ errors, requests, renders, text: await page.evaluate(() => document.body.innerText.slice(-700)) }));
+      throw error;
+    } finally {
+      await page.close();
+    }
+  }
+  assert.equal(requests, 6);
+  assert.equal(renders, 2);
+});

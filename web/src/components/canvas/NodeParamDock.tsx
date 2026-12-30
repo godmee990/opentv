@@ -8,6 +8,7 @@ import { connectedSources, timelineSources } from '@shared/stitch-sources';
 import { timelineStitchOptions } from '../workbenches/videoeditor/timelinePreflight';
 import { connectedStitchHint, StitchNotice } from '../common/StitchNotice';
 import { DockImageMask } from './DockImageMask';
+import { DockAdultVideoPanel } from './DockAdultVideoPanel';
 import { LoginButton } from '../common/LoginButton';
 import { alternativeModelPatch } from '../../../../shared/model-alternatives.ts';
 import { MediaThumbnail } from '@/components/common/MediaThumbnail';
@@ -67,35 +68,21 @@ import { OFFICIAL_MATERIAL_PRESETS } from '@shared/material-presets';
 import { findImageScenario, type ImageScenarioPreset } from '@shared/image-scenarios';
 import { getModelPresentation } from '@shared/model-presentation';
 import {
-  appendPresetPromptSnippet,
-  clearNodeStylePresets,
-  countSelectedPresets,
-  getAllSelectedPresetIds,
-  getCategoryPresetCounts,
-  getCategoryPresetIds,
-  isPresetSelectedInNode,
-  removePresetPromptSnippet,
-  toggleNodeStylePreset,
+  appendPresetPromptSnippet, clearNodeStylePresets, countSelectedPresets,
+  getAllSelectedPresetIds, getCategoryPresetCounts, getCategoryPresetIds,
+  isPresetSelectedInNode, removePresetPromptSnippet, toggleNodeStylePreset,
 } from '@shared/node-presets';
 import { atlasUpscalerForNode, getCostSavingsBadge, validUpscaleSpec } from '@shared/model-presets';
 import {
-  audioEditorPrompt,
-  audioGenerationPrompt,
-  connectedImageAssets,
-  normalizeAudioMode,
-  normalizeImageMode,
-  resolveCanvasVideoMode,
-  validateCanvasNodeInputs,
-  validateCanvasNodeMediaHealth,
+  audioEditorPrompt, audioGenerationPrompt, connectedImageAssets,
+  normalizeAudioMode, normalizeImageMode, resolveCanvasVideoMode,
+  validateCanvasNodeInputs, validateCanvasNodeMediaHealth,
 } from '@shared/node-validation';
 import { resolveEffectiveNodeSpecs } from '@shared/canvas-node-specs';
 import { dockSpecChoices, reconcileDockSelection } from './dockSpecChoices';
 import {
-  canonicalizeVideoMode,
-  isModelAvailable,
-  modelMatchesMediaMode,
-  speechVoiceState,
-  speechVoiceLabel,
+  canonicalizeVideoMode, isModelAvailable, modelMatchesMediaMode,
+  speechVoiceState, speechVoiceLabel,
 } from '@shared/model-capabilities';
 import {
   computeVisiblePromptLength,
@@ -2458,6 +2445,17 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
     >
       {embedded && <LazyStyle id="dock-semantics" css={dockSemanticsCss} />}
       <div className={cn('otv-param-dock otv-param-dock-slim', isVisualNode && 'otv-visual-dock', sync && 'otv-sync-dock')} data-catalog-state={nodeModelCheck.catalogState}>
+        {node.type === 'video' && <Tabs variant="pill" size="mini" value={node.data.contentRating ?? 'normal'}
+          onValueChange={value => updateNode(node.id, { contentRating: value === 'adult' ? 'adult' : 'normal' })}>
+          <TabsList aria-label={translations.canvasAdult.mode}>
+            <TabsIndicator />
+            <TabsTrigger value="normal">{translations.canvasAdult.normal}</TabsTrigger>
+            <TabsTrigger value="adult">{translations.canvasAdult.adult}</TabsTrigger>
+          </TabsList>
+        </Tabs>}
+        {node.type === 'video' && node.data.contentRating === 'adult' && canvas
+          ? <DockAdultVideoPanel key={node.id} node={node} canvas={canvas} running={isRunning} />
+          : <>
         <input
           ref={uploadRef}
           type="file"
@@ -4105,6 +4103,7 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
             </span>}
           </div>
         </div>
+        </>}
       </div>
     </div>
   );

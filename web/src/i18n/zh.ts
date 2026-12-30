@@ -19,6 +19,21 @@ import { openskydiveZh, voiceCompanionZh, voiceLauncherZh } from './openskydive.
 import { BRAND } from '../../../shared/brand.ts';
 import { labZh } from './lab.ts';
 export const zh = {
+  canvasAdult: {
+    mode: '视频模式', normal: '正常', adult: '成人 · 本地 H3', badge: '成人 · H3', add: '+ 添加素材', assets: '素材库',
+    poses: '动作库', close: '关闭', male: '男主', female: '女主', character: '角色', scene: '场景', prop: '道具',
+    pose: '动作', prev_last_frame: '上一镜尾帧', other: '参考图', limit: 'H3 最多支持 9 张图片，请移除部分引用。',
+    remove: '移除', left: '左移', right: '右移', search: '搜索', none: '不使用 LoRA', installed: '已安装',
+    install: '下载', strength: '强度', triggers: '触发词', card: '表现卡', quality: '输出尺寸', duration: '时长（秒）',
+    seed: '种子 · 随机', continuity: '衔接方式', independent: '独立镜头', soft: '尾帧参考衔接 · Ref2VA',
+    hard: '尾帧硬起始帧 · FL2VA', hardHint: 'FL2VA 仅使用上一镜尾帧作为起始帧，其他图片仅用于编写脚本。',
+    hint: '请确认所选 LoRA 适合 Ref2VA。', draft: '镜头草稿', expand: '生成 6 段提示词', translate: '一键翻译成英文',
+    zh: '中文审阅版', en: '英文 H3 提交版', generate: '生成', missing: '请先填写英文 H3 提示词。',
+    needInstall: '请先安装所选 LoRA。', confirm: '将草稿及参考图发送到 OpenRouter 扩写并翻译？可能产生费用。',
+    confirmTranslate: '将中文脚本发送到 OpenRouter 翻译？可能产生费用。', waiting: '正在等待 OpenRouter', trace: '审计记录',
+    failed: '请求失败', standard: '标准', replacement: '替换', dirty: '中文改动尚未翻译。',
+    needVideo: '请连接视频或选择独立镜头。', offset: '尾帧偏移（秒）', excellent: '优秀', good: '良好', unrated: '未评级',
+  },
   v2: {
     batch: batchZh,
     cards: cardsZh,

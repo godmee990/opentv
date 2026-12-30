@@ -3,7 +3,17 @@ import type { PromptInventory, PromptSlot, PromptPreview } from '@shared/v2/prom
 import type { CallSummary, H3Health, LlmCallRecord, PublicSettings } from '@shared/v2/types';
 
 const slotPath = (id: string) => '/v2/prompts/' + encodeURIComponent(id);
+interface ScriptResult {
+  status: string; upstreamError?: { message: string }; ref2vaPromptEn: string;
+}
 export const v2 = {
+  canvasAssets: () => request<import('@shared/v2/lab').ReferenceAsset[]>('/v2/lora-test/assets'),
+  expandVideo: (input: { projectId: string; canvasId: string; nodeId: string; prompt?: string;
+    adultVideo: import('@shared/v2/canvas-adult').AdultVideoConfig }) =>
+    request<ScriptResult & { ref2vaPromptZh: string; expandTraceId: string; translateTraceId: string | null }>(
+      '/v2/canvas-adult/expand', { method: 'POST', body: JSON.stringify(input) }),
+  translateVideo: (textZh: string) => request<ScriptResult & { traceId: string }>(
+    '/v2/canvas-adult/translate', { method: 'POST', body: JSON.stringify({ textZh }) }),
   prompts: () => request<PromptInventory>('/v2/prompts'),
   savePrompt: (id: string, customText: string, note: string) =>
     request<PromptSlot>(slotPath(id), { method: 'PUT', body: JSON.stringify({ customText, note }) }),

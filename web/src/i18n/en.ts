@@ -19,6 +19,30 @@ import { openskydiveEn, voiceCompanionEn, voiceLauncherEn } from './openskydive.
 import { BRAND } from '../../../shared/brand.ts';
 import { labEn } from './lab.ts';
 export const en = {
+  canvasAdult: {
+    mode: 'Video mode', normal: 'Normal', adult: 'Adult · Local H3', badge: 'Adult · H3',
+    add: '+ Add asset', assets: 'Assets', poses: 'Action KB', close: 'Close', male: 'Male lead',
+    female: 'Female lead', character: 'Character', scene: 'Scene', prop: 'Prop', pose: 'Pose',
+    prev_last_frame: 'Previous last frame', other: 'Reference',
+    limit: 'H3 supports up to 9 images. Remove a reference.', remove: 'Remove', left: 'Move left',
+    right: 'Move right', search: 'Search', none: 'No LoRA', installed: 'Installed',
+    install: 'Download', strength: 'Strength', triggers: 'Trigger words', card: 'Performance card',
+    quality: 'Output size', duration: 'Seconds', seed: 'Seed · auto', continuity: 'Continuity',
+    independent: 'Independent shot', soft: 'Last frame reference · Ref2VA',
+    hard: 'Fixed first frame · FL2VA',
+    hardHint: 'FL2VA uses only the previous last frame. Other images guide script writing.',
+    hint: 'Check LoRA compatibility with Ref2VA before rendering.', draft: 'Shot draft',
+    expand: 'Generate 6-section prompt', translate: 'Translate to English', zh: 'Chinese review',
+    en: 'English H3 submission', generate: 'Generate', missing: 'Enter the English H3 prompt first.',
+    needInstall: 'Install the selected LoRA first.',
+    confirm: 'Send this draft and reference images to OpenRouter for expansion and translation? Charges may apply.',
+    confirmTranslate: 'Send the Chinese script to OpenRouter for translation? Charges may apply.',
+    waiting: 'Waiting for OpenRouter', trace: 'Audit', failed: 'Request failed',
+    standard: 'Standard', replacement: 'Replacement',
+    dirty: 'Chinese edits have not been translated.',
+    needVideo: 'Connect a video or choose independent shot.', offset: 'Frame offset (s)',
+    excellent: 'Excellent', good: 'Good', unrated: 'Unrated',
+  },
   v2: {
     batch: batchEn,
     cards: cardsEn,

@@ -96,7 +96,8 @@ export async function runNode(
   const activeEntities = get().getActiveProject()?.entities;
   const mediaHealth = get().canvasMediaHealth[canvasKey(activeProjectId, activeCanvasId)];
   const requestedNode = targetNode ? applyNodeOverrides(targetNode, overrides) : targetNode;
-  const needsReview = Boolean(!recoveringMedia && currentCanvas && targetNode && !Object.keys(overrides ?? {}).length &&
+  const localH3 = requestedNode?.type === 'video' && requestedNode.data.contentRating === 'adult';
+  const needsReview = Boolean(!localH3 && !recoveringMedia && currentCanvas && targetNode && !Object.keys(overrides ?? {}).length &&
     reviewRow(currentCanvas, targetNode, models, new Set([nodeId]), activeProject?.aspectRatio).state !== 'run');
   if (targetNode && !recoveringMedia) {
     const validationIssue = validateCanvasNodeInputs(currentCanvas, targetNode, {
@@ -141,14 +142,14 @@ export async function runNode(
       },
     });
   };
-  if (!recoveringMedia && needsProviderSetupForNode(requestedNode, accountStatus, providers, bootstrapped, models)) {
+  if (!localH3 && !recoveringMedia && needsProviderSetupForNode(requestedNode, accountStatus, providers, bootstrapped, models)) {
     promptForProvider(currentCanvas?.revision);
     return;
   }
 
   const expectedVideoSpecs: ExpectedVideoSpecs = Object.create(null);
   let isOpenDesignVideo = false;
-  if (requestedNode && !recoveringMedia) {
+  if (requestedNode && !localH3 && !recoveringMedia) {
     if (requestedNode.type === 'video') {
       const { nodeUsesOpenDesignAccount } = await import('../components/canvas/nodeModelAvailability');
       const explicitNonOpenDesignProvider = Boolean(

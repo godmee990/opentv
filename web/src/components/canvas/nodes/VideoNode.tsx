@@ -1,3 +1,4 @@
+import { useI18n } from '@/store/useI18n';
 import { useInlineVideo } from '@/components/common/InlineVideo';
 import { MediaThumbnail } from '@/components/common/MediaThumbnail';
 import React, { useCallback, useLayoutEffect, useState } from 'react';
@@ -152,7 +153,9 @@ export const VideoNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [duration, setDuration] = useState(fileDuration);
   const [naturalDims, setNaturalDims] = useState<{ url: string; width: number; height: number } | null>(null);
 
-  const eyebrowRight =
+  const badge = useI18n().canvasAdult.badge;
+  const eyebrowRight = nodeData.contentRating === 'adult'
+    ? [badge, nodeData.adultVideo?.loraName].filter(Boolean).join(' · ') :
     output?.width && output?.height
       ? `${output.width} × ${output.height}`
       : duration > 0
