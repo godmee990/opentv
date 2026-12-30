@@ -31,6 +31,9 @@ export function actionRoutes(dir: string, send: typeof fetch) {
     }
     await next();
   });
+  api.get('/library-counts', c => c.json(store.run(db => db.prepare(
+    "SELECT (SELECT count(*) FROM v2_loras WHERE catalog_role='lora') AS loras, (SELECT count(*) FROM v2_action_poses) AS actions"
+  ).get())));
   api.get('/rerank-status', c => c.json(job));
   api.get('/gaps', c => c.json(store.list().filter(p => !p.bindings.length).map(p => ({
     ...p, suggestedSearchTerms: p.suggestedSearchTerms?.length ? p.suggestedSearchTerms : [p.englishTitle],

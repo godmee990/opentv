@@ -23,7 +23,7 @@ export const loraInput = review.extend({
   triggerWords: z.string(), defaultStrength: strength, category: z.string(), tags: z.array(z.string()),
 }).partial();
 export const assetInput = z.object({
-  label: z.string(), slotRole: z.enum(roles), enabledByDefault: z.boolean(), sortOrder: z.int(),
+  label: z.string().trim().min(1), notes: z.string().trim().max(2000).optional(), slotRole: z.enum(roles), enabledByDefault: z.boolean(), sortOrder: z.int(),
 });
 
 export function labStore(dir: string) {

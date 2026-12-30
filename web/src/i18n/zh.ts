@@ -24,7 +24,7 @@ export const zh = {
     cards: cardsZh,
     rated: directorZh,
     actions: actionsZh,
-    lab: labZh,
+    lab: { ...labZh, character: '角色', scene: '场景', prop: '道具' },
     director: 'AI 导演中心',
     flow: '流程与影响',
     upstream: '上游输入',
@@ -563,6 +563,8 @@ export const zh = {
     noData: '暂无生成记录，成功生成后将自动统计。',
   },
   assets: {
+    loras: 'LoRA 库', actions: '动作库', references: '参考素材', projects: '项目图片',
+    label: '名称', role: '用途', male: '男主', female: '女主', other: '其他', enabled: '默认选用',
     all: '全部',
     images: '图片',
     videos: '视频',

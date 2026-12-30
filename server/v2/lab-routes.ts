@@ -70,7 +70,7 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch, ho
     const mimeType = formats.get(ext);
     if (!mimeType) throw new LabError('Unsupported reference format');
     const input = assetInput.parse({
-      slotRole: form.get('slotRole'), label: form.get('label') ?? fileName,
+      notes: form.get('notes') ?? undefined, slotRole: form.get('slotRole'), label: form.get('label') ?? fileName,
       enabledByDefault: form.get('enabledByDefault') !== 'false', sortOrder: Number(form.get('sortOrder')),
     });
     const storagePath = join('assets', id + ext);
@@ -81,7 +81,7 @@ export function labRoutes(dir: string, configDir: string, send: typeof fetch, ho
       mediaKind: mimeType.startsWith('image/') ? 'image' : 'video',
     }));
   });
-  api.put('/assets/:id', async c => {
+  api.on('PUT', ['/assets/:id', '/lora-test/assets/:id'], async c => {
     const patch = assetInput.partial().parse(await c.req.json());
     const item = assets.get(c.req.param('id'));
     return c.json(assets.save(item.id, { ...item, ...patch }));

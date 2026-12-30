@@ -2,7 +2,7 @@ import type { LoraQualityMetrics } from './lora-quality.ts';
 import type { QualityPreset } from './quality.ts';
 import type { LlmCallRecord, PublicSettings } from './types.ts';
 
-export const roles = ['male', 'female', 'other'] as const;
+export const roles = ['male', 'female', 'character', 'scene', 'prop', 'other'] as const;
 export const ratings = ['normal', 'good', 'excellent', 'rejected'] as const;
 export type Review = { rating: typeof ratings[number] | null; notes: string };
 export type Parameters = {
@@ -48,7 +48,7 @@ export function needsCard(item: Lora, scope = 'curated', force = false) {
 }
 
 export interface ReferenceAsset {
-  id: string; slotRole: typeof roles[number]; mediaKind: 'image' | 'video'; label: string;
+  id: string; slotRole: typeof roles[number]; notes?: string; mediaKind: 'image' | 'video'; label: string;
   fileName: string; mimeType: string; byteSize: number; storagePath: string;
   enabledByDefault: boolean; sortOrder: number; createdAt: string;
 }

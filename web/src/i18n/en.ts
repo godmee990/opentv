@@ -24,7 +24,7 @@ export const en = {
     cards: cardsEn,
     rated: directorEn,
     actions: actionsEn,
-    lab: labEn,
+    lab: { ...labEn, character: 'Character', scene: 'Scene', prop: 'Prop' },
     director: 'AI Director Center',
     flow: 'Workflow and impact',
     upstream: 'Upstream inputs',
@@ -564,6 +564,8 @@ export const en = {
     noData: 'No usage recorded yet. Successful generations will appear here.',
   },
   assets: {
+    loras: 'LoRA Library', actions: 'Action Library', references: 'Reference Assets', projects: 'Project images',
+    label: 'Name', role: 'Role', male: 'Male lead', female: 'Female lead', other: 'Other', enabled: 'Use by default',
     all: 'All',
     images: 'Images',
     videos: 'Videos',
