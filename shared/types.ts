@@ -89,6 +89,7 @@ export interface ProjectAdaptationMeta {
 }
 
 export interface ProjectMetadata {
+  visualStyle?: import('./v2/visual-style.ts').VisualStyle;
   videoOrders?: VideoOrder[];
   schemaVersion?: number;
   id: string;

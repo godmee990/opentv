@@ -20,6 +20,9 @@ import { BRAND } from '../../../shared/brand.ts';
 import { labEn } from './lab.ts';
 export const en = {
   canvasAdult: {
+    style: 'Style', history: 'Historical takes', quickExpand: 'Ref2VA Expand',
+    styles: { auto: 'Auto (Project & Refs)', anime_2d: '2D Anime', live_action: 'Cinematic Live-Action',
+      '3d_cg': '3D CG', claymation: 'Claymation', watercolor: 'Watercolor', vintage_film: 'Vintage Film' },
     toggleEntity: 'Toggle entity for this sequence', entityInfo: 'Project entity · read only',
     referenceRole: 'Reference role', shortRoles: { male: 'Male', female: 'Female', character: 'Character', scene: 'Scene', prop: 'Prop', other: 'Ref' },
     projectImages: 'Project and canvas images · Default role',
@@ -30,12 +33,8 @@ export const en = {
     batch: 'Generate 6-section prompts for all shots',
     planConfirm: 'Plan shots with OpenRouter? Charges may apply.',
     batchConfirm: 'Send the story, scripts and reference labels to OpenRouter? Charges may apply.',
-    ready: 'Ready',
-    draftStatus: 'Draft',
-    premise: 'Premise',
-    castNotes: 'Cast',
-    wardrobeProgression: 'Wardrobe',
-    sceneDescription: 'Setting',
+    ready: 'Ready', draftStatus: 'Draft',
+    premise: 'Premise', castNotes: 'Cast', wardrobeProgression: 'Wardrobe', sceneDescription: 'Setting',
     lightingStyle: 'Lighting',
     cameraStyle: 'Camera',
     soundscapeTone: 'Sound',
@@ -56,7 +55,7 @@ export const en = {
     hardHint: 'FL2VA uses only the previous last frame. Other images guide script writing.',
     hint: 'Check LoRA compatibility with Ref2VA before rendering.', draft: 'Shot draft',
     expand: 'Generate 6-section prompt', translate: 'Translate to English', zh: 'Chinese review',
-    en: 'English H3 submission', generate: 'Generate', missing: 'Enter the English H3 prompt first.',
+    en: 'English H3 submission', generate: 'Generate', missing: 'Enter a shot draft, then click Ref2VA Expand to generate the six sections.',
     needInstall: 'Install the selected LoRA first.',
     confirm: 'Send this draft and reference images to OpenRouter for expansion and translation? Charges may apply.',
     confirmTranslate: 'Send the Chinese script to OpenRouter for translation? Charges may apply.',

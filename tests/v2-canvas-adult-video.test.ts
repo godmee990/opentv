@@ -1,3 +1,4 @@
+import { inferProjectVisualStyle } from '../shared/v2/visual-style.ts';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -76,6 +77,35 @@ test('expand and translate audit bilingual scripts and send the ordered images',
   }
 });
 
+test('visual style inference respects overrides, medium cues and neutral projects', () => {
+  for (const premise of ['动漫', 'Shinkai', 'anime', 'cel-shaded', '二次元']) {
+    assert.equal(inferProjectVisualStyle({ premise }), 'anime_2d');
+    assert.equal(inferProjectVisualStyle({ premise, project: { visualStyle: 'live_action' } }), 'live_action');
+  }
+  assert.equal(inferProjectVisualStyle({ premise: 'Walk' }), 'auto');
+  assert.equal(inferProjectVisualStyle({ premise: 'watercolor watercolor 3D CG' }), 'watercolor');
+});
+
+test('single Ref2VA expansion and retranslation guard both prompt languages', async t => {
+  const { dir, lora } = setup(t);
+  const requests: string[] = [];
+  const api = v2Routes(dir, async (_, init) => {
+    requests.push(JSON.stringify(JSON.parse(String(init?.body)).messages.at(-1).content));
+    const content = script(requests.length === 2 ? '电影级的真人实拍' : 'Cinematic live-action photorealistic real-life actors');
+    return Response.json({ choices: [{ message: { content } }] });
+  });
+  const post = async (name: string, body: object) => (await api.request('/canvas-adult/' + name,
+    { method: 'POST', body: JSON.stringify(body) })).json();
+  const expanded = await post('expand', { prompt: 'anime', adultVideo: { loraId: lora.id, references: [prop] } });
+  assert.match(requests[0], /USER DIRECTION.*2D-animated.*retention_analysis/);
+  assert.match(expanded.ref2vaPromptZh, /2D 动漫/);
+  const translated = await post('translate', { textZh: expanded.ref2vaPromptZh, visualStyle: 'anime_2d' });
+  for (const prompt of [expanded.ref2vaPromptEn, translated.ref2vaPromptEn]) {
+    assert.match(prompt, /2D-animated/);
+    assert.doesNotMatch(prompt, /live-action|真人实拍|photorealistic|real-life actors/i);
+  }
+});
+
 test('native video jobs persist local takes and chain a real last frame without a cloud account', async t => {
   const { dir, config, lora } = setup(t);
   const { ffmpeg } = await resolveMediaBinaries();
@@ -133,12 +163,14 @@ test('native video jobs persist local takes and chain a real last frame without 
   assert.equal(JSON.parse(String(forms[1].get('references_json'))).references.length, 1);
   assert.ok((forms[1].get('ref-0.jpg') as File).size > 0);
   await store.updateNode(...ids, next.id, { data: { adultVideo: {
-    ...adultVideo, ref2vaPromptEn: script('Walk <Picture 1>'), continuityMode: 'prev_last_frame',
+    ...adultVideo, visualStyle: 'anime_2d', ref2vaPromptEn: script('Cinematic live-action Walk <Picture 1>'), continuityMode: 'prev_last_frame',
   } } });
   const soft = await executor.runNode(...ids, next.id);
   assert.equal(soft.node.data.takeHistory?.length, 2);
   assert.equal(soft.node.data.activeTakeIndex, 1);
   assert.match(String(forms[2].get('prompt')), /<Picture 2> attribute_transfer/);
+  assert.match(String(forms[2].get('prompt')), /2D-animated/);
+  assert.doesNotMatch(String(forms[2].get('prompt')), /live-action/i);
   assert.ok((forms[2].get('ref-1.jpg') as File).size > 0);
   await assert.rejects(executor.runNode(...ids, video.id, { signal: controller.signal }));
   assert.ok(interrupted);

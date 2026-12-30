@@ -1,3 +1,5 @@
+import { visualStyles } from '../../shared/v2/visual-style.ts';
+import { guardStyle, styleDirection } from './visual-style.ts';
 import { referenceGuidance, rolePolicy } from './reference-guidance.ts';
 import type { compileCanvasAdultManifest } from '../../shared/v2/canvas-adult.ts';
 import { randomUUID } from 'node:crypto';
@@ -18,7 +20,7 @@ import { settingsStore } from './settings.ts';
 
 const notes = z.object({ castNotes: z.string(), wardrobeProgression: z.string(), sceneDescription: z.string(),
   lightingStyle: z.string(), cameraStyle: z.string(), soundscapeTone: z.string() });
-export const bibleSchema = notes.extend({ premise: z.string(), targetDurationSec: z.int().min(10).max(180),
+export const bibleSchema = notes.extend({ visualStyle: z.enum(visualStyles).optional(), premise: z.string(), targetDurationSec: z.int().min(10).max(180),
   loraPoolPolicy: z.enum(['curated_first', 'installed_only', 'all_active']), sceneAssetId: z.string().min(1).nullable() });
 const planSchema = z.object({ storyBible: notes.partial(), shots: z.array(z.object({
   title: z.string(), phase: z.enum(phases), durationSec: z.number().transform(n => Math.min(15, Math.max(5, Math.round(n)))),
@@ -114,7 +116,8 @@ export function directorWriter(dir: string, send: typeof fetch) {
     const actions = poses.map(p => ({ poseId: p.poseId, name: p.nameZh, angles: p.images
       .filter(i => i.downloadStatus === 'downloaded').map(i => [i.imageId, i.angleEn]),
       loras: p.bindings.filter(b => pool.some(a => a.id === b.loraId)).map(b => b.loraId) }));
-    const { data, traceId } = await ask('sequence_plan', { storyBible, shotCountHint, catalog, actions, manifest,
+    const { data, traceId } = await ask('sequence_plan', { storyBible, 'USER DIRECTION': styleDirection(storyBible.visualStyle),
+      shotCountHint, catalog, actions, manifest,
       projectContext, referenceRules: manifest?.map(referenceGuidance),
       continuity: projectContext && 'Use the exact project characters, prioritizing selected entities. Keep their names, appearance, wardrobe, scene and art style in castNotes, wardrobeProgression, sceneDescription and every shot. Use image prompt examples only as art style cues. Never substitute generic actors or change illustrated styles to live action.',
     });
@@ -166,7 +169,7 @@ export function directorWriter(dir: string, send: typeof fetch) {
       throw new LabError('Extract a frame and expand both prompts first');
     }
     const { data, traceId } = await ask(polish ? 'continuity_polish' : 'sequence_expand', {
-      storyBible, previous: prev && { shotScript: prev.shotScript, transitionNote: prev.transitionNote },
+      storyBible, 'USER DIRECTION': styleDirection(storyBible.visualStyle), previous: prev && { shotScript: prev.shotScript, transitionNote: prev.transitionNote },
       title: s.title, phase: s.phase, durationSec: s.durationSec, shotScript: s.shotScript, transitionNote: s.transitionNote,
       loraId: item.id, card: s.useLoraCard ? readCard(dir, item.id) : undefined,
       triggers: s.includeTriggerWords ? s.customTriggerWords ?? item.triggerWords : '', manifest,
@@ -175,7 +178,8 @@ export function directorWriter(dir: string, send: typeof fetch) {
     }, polish && frame ? { path: s.continuityFramePath!, refTag: frame.refTag } : undefined);
     const parsed = z.object({ ref2vaPromptZh: section, ref2vaPromptEn: section }).safeParse(data);
     if (!parsed.success) throw new LabError('Expected two six-section prompts · ' + traceId, 502);
-    return { ...s, ref2vaPrompt: parsed.data.ref2vaPromptEn, ref2vaPromptZh: parsed.data.ref2vaPromptZh,
+    return { ...s, ref2vaPrompt: guardStyle(parsed.data.ref2vaPromptEn, storyBible.visualStyle),
+      ref2vaPromptZh: guardStyle(parsed.data.ref2vaPromptZh, storyBible.visualStyle, 'zh'),
       ref2vaZhDirty: false, translateTraceId: null, expandTraceId: polish ? s.expandTraceId : traceId,
       polishTraceId: polish ? traceId : null, status: 'ref2va_ready' as const, error: null };
   }

@@ -20,6 +20,9 @@ import { BRAND } from '../../../shared/brand.ts';
 import { labZh } from './lab.ts';
 export const zh = {
   canvasAdult: {
+    style: '画风', history: '历史旧版图片', quickExpand: 'Ref2VA 扩写',
+    styles: { auto: '跟随项目/参考图', anime_2d: '2D 动漫', live_action: '电影写实',
+      '3d_cg': '3D CG 动画', claymation: '黏土动画', watercolor: '水彩绘本', vintage_film: '复古胶片' },
     toggleEntity: '点击选中或取消本场引用', entityInfo: '项目实体 · 仅供查看',
     referenceRole: '参考图用途', shortRoles: { male: '男主', female: '女主', character: '角色', scene: '场景', prop: '道具', other: '参考' },
     projectImages: '项目与画布图片 · 默认用途',
@@ -53,7 +56,7 @@ export const zh = {
     seed: '种子 · 随机', continuity: '衔接方式', independent: '独立镜头', soft: '尾帧参考衔接 · Ref2VA',
     hard: '尾帧硬起始帧 · FL2VA', hardHint: 'FL2VA 仅使用上一镜尾帧作为起始帧，其他图片仅用于编写脚本。',
     hint: '请确认所选 LoRA 适合 Ref2VA。', draft: '镜头草稿', expand: '生成 6 段提示词', translate: '一键翻译成英文',
-    zh: '中文审阅版', en: '英文 H3 提交版', generate: '生成', missing: '请先填写英文 H3 提示词。',
+    zh: '中文审阅版', en: '英文 H3 提交版', generate: '生成', missing: '请填写镜头草稿，再点击「Ref2VA 扩写」生成 6 段提示词。',
     needInstall: '请先安装所选 LoRA。', confirm: '将草稿及参考图发送到 OpenRouter 扩写并翻译？可能产生费用。',
     confirmTranslate: '将中文脚本发送到 OpenRouter 翻译？可能产生费用。', waiting: '正在等待 OpenRouter', trace: '审计记录',
     failed: '请求失败', standard: '标准', replacement: '替换', dirty: '中文改动尚未翻译。',

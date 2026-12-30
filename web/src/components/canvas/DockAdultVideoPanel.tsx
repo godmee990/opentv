@@ -1,3 +1,5 @@
+import { VisualStyleSelect } from './VisualStyleSelect';
+import { inferProjectVisualStyle } from '@shared/v2/visual-style';
 import { canvasButton, canvasField, ImeSafeTextarea, ImeSafeInput } from './CanvasField';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
@@ -43,19 +45,27 @@ export function ReferencePicker({ add, close }: { add: (ref: CanvasAdultReferenc
   const canvas = useAppStore(s => s.getActiveCanvas());
   const [assets, setAssets] = useState<AssetItem[]>([]);
   const [role, setRole] = useState<CanvasAdultReference['role']>('character');
-  const local = new Map<string, CanvasAdultReference>();
-  function include(path: string | undefined, label: string, kind = role) {
-    if (!path || !/\.(png|jpe?g|webp)$/i.test(path)) return;
-    local.set(path, { source: 'project_asset', id: path, refId: path, role: kind, label });
+  const active = new Map<string, CanvasAdultReference>();
+  const historical = new Map<string, CanvasAdultReference>();
+  function include(group: typeof active, path: string | undefined, label: string, kind = role) {
+    if (!path || !/\.(png|jpe?g|webp)$/i.test(path) || active.has(path)) return;
+    group.set(path, { source: 'project_asset', id: path, refId: path, role: kind, label });
   }
-  for (const asset of assets) include(asset.relativePath, asset.name);
   for (const node of canvas?.nodes ?? []) {
     if (node.type !== 'image') continue;
     for (const asset of node.data.outputAssets ?? []) {
-      if (asset.kind === 'image') include(asset.relativePath, node.data.label || asset.name);
+      if (asset.kind === 'image') include(active, asset.relativePath, node.data.label || asset.name);
     }
   }
-  for (const entity of project?.entities ?? []) include(entity.refAssetPath, entity.name, entity.kind);
+  for (const node of canvas?.nodes ?? []) {
+    for (const take of node.data.takeHistory ?? []) {
+      for (const asset of take.outputAssets ?? []) include(historical, asset.relativePath, asset.name);
+    }
+  }
+  for (const entity of project?.entities ?? []) {
+    if (!historical.has(entity.refAssetPath ?? '')) include(active, entity.refAssetPath, entity.name, entity.kind);
+  }
+  for (const asset of assets) include(historical, asset.relativePath, asset.name);
   const dialog = useRef<HTMLDialogElement>(null);
   const t = useI18n().canvasAdult;
   const [poses, setPoses] = useState(false);
@@ -85,6 +95,17 @@ export function ReferencePicker({ add, close }: { add: (ref: CanvasAdultReferenc
     void load().then(rows => { if (active) setItems(rows); }).catch(err => { if (active) setError(err.message); });
     return () => { active = false; };
   }, [poses]);
+  function filtered(group: typeof active) {
+    return [...group.values()].filter(i => i.label.toLowerCase().includes(query.toLowerCase()));
+  }
+  const history = filtered(historical);
+  function grid(rows: CanvasAdultReference[]) {
+    return <div className="otv-h3-grid">
+      {rows.map(i => <Button key={i.id} variant="plain" onClick={() => { add(i); close(); }}>
+        <img loading="lazy" src={thumbnail(i, projectId)} alt="" />{i.label}
+      </Button>)}
+    </div>;
+  }
   return <dialog ref={dialog} className="otv-h3-picker nowheel" onClose={close} aria-label={t.add}
     onKeyDown={e => e.stopPropagation()}>
     <div className="otv-h3-row">
@@ -94,26 +115,20 @@ export function ReferencePicker({ add, close }: { add: (ref: CanvasAdultReferenc
       <Button size="xs" variant="plain" onClick={close}>{t.close}</Button>
     </div>
     {error && <p role="alert">{error}</p>}
-    {!poses && local.size > 0 && <>
+    {!poses && active.size + historical.size > 0 && <>
       <label className="otv-h3-row">{t.projectImages}
         <select value={role} onChange={e => setRole(e.target.value as typeof role)}>
           {(['character', 'male', 'female', 'scene', 'prop'] as const).map(k => <option key={k} value={k}>{t[k]}</option>)}
         </select>
       </label>
-      <div className="otv-h3-grid">
-        {[...local.values()].filter(i => i.label.toLowerCase().includes(query.toLowerCase())).map(i =>
-          <Button key={i.id} variant="plain" onClick={() => { add(i); close(); }}>
-            <img loading="lazy" src={thumbnail(i, project?.id)} alt="" />{i.label}
-          </Button>)}
-      </div>
+      {grid(filtered(active))}
+      {history.length > 0 && <details>
+        <summary {...canvasButton}>{t.history} ({history.length})</summary>
+        {grid(history)}
+      </details>}
       <strong>{t.assets}</strong>
     </>}
-    <div className="otv-h3-grid">
-      {items.filter(i => i.label.toLowerCase().includes(query.toLowerCase())).map(i =>
-        <Button key={i.id} variant="plain" onClick={() => { add(i); close(); }}>
-          <img loading="lazy" src={thumbnail(i)} alt="" />{i.label}
-        </Button>)}
-    </div>
+    {grid(items.filter(i => i.label.toLowerCase().includes(query.toLowerCase())))}
   </dialog>;
 }
 
@@ -127,7 +142,9 @@ export function DockAdultVideoPanel({ node, canvas, running }: { node: CanvasNod
   const update = useAppStore(s => s.updateNode);
   const run = useAppStore(s => s.runNode);
   const config = { ...defaultAdultVideoConfig(), ...node.data.adultVideo };
-  const aspect = useAppStore(s => s.getActiveProject()?.aspectRatio);
+  const project = useAppStore(s => s.getActiveProject());
+  const aspect = project?.aspectRatio;
+  const style = inferProjectVisualStyle({ project, canvas, node });
   const { keys: qualityKeys, qualityPreset } = projectQuality(aspect, config.qualityPreset);
   config.qualityPreset = qualityPreset;
   const { references, continuityMode, loraId } = config;
@@ -137,7 +154,11 @@ export function DockAdultVideoPanel({ node, canvas, running }: { node: CanvasNod
     const active = useAppStore.getState().getActiveCanvas();
     if (active?.id !== canvas.id) return;
     const current = active.nodes.find(n => n.id === node.id);
-    if (current) update(node.id, { adultVideo: { ...config, ...current.data.adultVideo, qualityPreset, ...data } });
+    if (!current) return;
+    const reset = data.references || data.visualStyle
+      ? { ref2vaPromptZh: '', ref2vaPromptEn: '', ref2vaZhDirty: false, expandTraceId: null, translateTraceId: null }
+      : undefined;
+    update(node.id, { adultVideo: { ...config, ...current.data.adultVideo, qualityPreset, ...reset, ...data } });
   }
   const [picker, setPicker] = useState(false);
   const [loras, setLoras] = useState<Lora[]>([]);
@@ -193,7 +214,7 @@ export function DockAdultVideoPanel({ node, canvas, running }: { node: CanvasNod
     const timer = window.setInterval(() => setElapsed(s => s + 1), 1000);
     try {
       if (translate) {
-        const r = await v2.translateVideo(config.ref2vaPromptZh);
+        const r = await v2.translateVideo(config.ref2vaPromptZh, style);
         patch({ translateTraceId: r.traceId, ...(r.status === 'ok' && { ref2vaPromptEn: r.ref2vaPromptEn, ref2vaZhDirty: false }) });
         if (r.status !== 'ok') throw new Error(r.upstreamError?.message || t.failed);
         setEnglish(true);
@@ -270,6 +291,7 @@ export function DockAdultVideoPanel({ node, canvas, running }: { node: CanvasNod
           onCommit={text => patch({ customTriggerWords: text })} />
       </div>}
       <div className="otv-h3-row">
+        <VisualStyleSelect value={config.visualStyle} resolved={style} change={visualStyle => patch({ visualStyle })} />
         <select aria-label={t.quality} value={config.qualityPreset} onChange={e => patch({ qualityPreset: e.target.value as AdultVideoConfig['qualityPreset'] })}>
           {qualityKeys.map(key => <option key={key} value={key}>{qualities[key]} · {qualityPresets[key].width}×{qualityPresets[key].height}</option>)}
         </select>
@@ -309,6 +331,8 @@ export function DockAdultVideoPanel({ node, canvas, running }: { node: CanvasNod
       {[config.expandTraceId, config.translateTraceId].map(id => id &&
         <Button key={id} size="xs" variant="plain" onClick={() => setTrace(id)}>{t.trace} · {id.slice(0, 6)}</Button>)}
       {blocked && <small>{blocked}</small>}
+      {blocked === t.missing && <Button size="xs" variant="secondary" disabled={busy || running || !node.data.prompt?.trim()}
+        onClick={() => void generate(false)}>{t.quickExpand}</Button>}
       <Button data-testid="dock-run-btn" size="xs" variant="primary" disabled={!!blocked || busy || running}
         loading={running} title={blocked} onClick={() => void run(node.id)}>{t.generate}</Button>
     </div>

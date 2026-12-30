@@ -1,3 +1,4 @@
+import type { VisualStyle } from './visual-style.ts';
 import type { CanvasDocument, CanvasNode } from '../types.ts';
 import { defaultBible, type StoryBible, type ContinuityMode } from './director-studio.ts';
 import { projectQuality, type QualityPreset } from './quality.ts';
@@ -15,6 +16,7 @@ export interface CanvasAdultReference {
 }
 
 export interface AdultNodeFields {
+  visualStyle?: VisualStyle;
   contentRating?: ContentRating;
   adultDirector?: AdultDirectorConfig;
   adultDirectorId?: string;
@@ -22,6 +24,7 @@ export interface AdultNodeFields {
 }
 
 export interface AdultShotFields {
+  visualStyle?: VisualStyle;
   loraId?: string | null;
   loraStrength?: number;
   includeTriggerWords?: boolean;
@@ -38,6 +41,7 @@ export interface AdultShotFields {
 }
 
 export interface AdultDirectorConfig {
+  visualStyle?: VisualStyle;
   storyBible: StoryBible;
   qualityPreset: QualityPreset;
   references: CanvasAdultReference[];
@@ -49,6 +53,7 @@ export function defaultAdultDirectorConfig(aspectRatio?: string): AdultDirectorC
 }
 
 export interface AdultVideoConfig {
+  visualStyle?: VisualStyle;
   loraId: string | null;
   loraName?: string;
   loraStrength: number;

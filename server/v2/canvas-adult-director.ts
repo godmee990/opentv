@@ -1,3 +1,4 @@
+import { inferProjectVisualStyle } from '../../shared/v2/visual-style.ts';
 import { projectQuality } from '../../shared/v2/quality.ts';
 import { getNodeDimensions } from '../../shared/canvas-graph.ts';
 import { randomUUID } from 'node:crypto';
@@ -13,7 +14,8 @@ export async function runCanvasAdultDirectorNode({ dir, send = fetch }: CanvasH3
   director: CanvasNode, premise: string, build: boolean, project: ProjectMetadata, presets: string[]) {
   const saved = director.data.adultDirector ?? defaultAdultDirectorConfig();
   const { qualityPreset } = projectQuality(project.aspectRatio, saved.qualityPreset);
-  const config = { ...saved, qualityPreset };
+  const visualStyle = inferProjectVisualStyle({ project, canvas, node: director, premise: [premise, ...presets].join('\n') });
+  const config = { ...saved, qualityPreset, visualStyle };
   const selected = new Set([...(director.data.presets?.characterIds ?? []), ...(canvas.consistencyLock?.characterIds ?? [])]);
   const chosen = project.entities?.filter(e => director.data.selectedEntityIds?.includes(e.id));
   const entities = (chosen?.length ? chosen : (project.entities ?? []).filter(e => e.kind !== 'prop'))
@@ -28,7 +30,7 @@ export async function runCanvasAdultDirectorNode({ dir, send = fetch }: CanvasH3
   const projectContext = { entities, styles: [...new Set(styles)], styleExamples: [...new Set(imagePrompts)].slice(0, 6) };
   const story = config.storyBible;
   const bible = bibleSchema.parse({
-    ...story,
+    ...story, visualStyle,
     ...(chosen?.length && config.planTraceId ? { castNotes: '', wardrobeProgression: '', sceneDescription: '', sceneAssetId: null } : {}),
     premise: director.data.prompt?.trim() || story.premise || premise,
   });
@@ -38,7 +40,7 @@ export async function runCanvasAdultDirectorNode({ dir, send = fetch }: CanvasH3
     bible, qualityPreset, undefined, manifest, projectContext);
   const adultDirector = { ...config, storyBible: plan.storyBible, planTraceId: plan.traceId };
   const scriptShots: ScriptShot[] = plan.shots.map(s => ({
-    id: s.shotId, index: s.shotIndex, title: s.title, scene: s.shotScript, visualPrompt: s.shotScript,
+    id: s.shotId, visualStyle, index: s.shotIndex, title: s.title, scene: s.shotScript, visualPrompt: s.shotScript,
     durationSec: s.durationSec, loraId: s.loraId, loraStrength: s.loraStrength, includeTriggerWords: true,
     customTriggerWords: s.customTriggerWords, poseId: s.poseId, poseImageId: s.poseImageId,
     phase: s.phase, continuityMode: s.continuityMode, transitionNote: s.transitionNote,
@@ -81,6 +83,7 @@ export async function expandAdultScript(dir: string, send: typeof fetch, store: 
   const config = script?.data.adultDirector;
   if (!config || !script?.data.scriptShots?.length) throw new LabError('Adult script required');
   if (input.shotId && !script.data.scriptShots.some(s => s.id === input.shotId)) throw new LabError('Shot unavailable');
+  const project = await store.getProject(projectId);
   const writer = directorWriter(dir, send);
   const bible = bibleSchema.parse(config.storyBible);
   const shots = script.data.scriptShots.map(s => ({ ...newShot({ sessionId: script.id, selectedAssetIds: [] },
@@ -96,7 +99,8 @@ export async function expandAdultScript(dir: string, send: typeof fetch, store: 
     const { images, video } = adultInputs(canvas, node.id);
     if (options.continuityMode !== 'none' && !video) throw new LabError('Missing previous video');
     const manifest = compileCanvasAdultManifest(images, video, options.references, options.continuityMode);
-    const result = await writer.expand(bible, { ...shot, ...options }, shots[i - 1], false, manifest);
+    const visualStyle = inferProjectVisualStyle({ project, canvas, node });
+    const result = await writer.expand({ ...bible, visualStyle }, { ...shot, ...options }, shots[i - 1], false, manifest);
     const patch = { ref2vaPromptZh: result.ref2vaPromptZh, ref2vaPromptEn: result.ref2vaPrompt,
       expandTraceId: result.expandTraceId, translateTraceId: null };
     Object.assign(script.data.scriptShots[i], patch);

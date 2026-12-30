@@ -1,3 +1,5 @@
+import { inferProjectVisualStyle, visualStyles } from '../../shared/v2/visual-style.ts';
+import { guardStyle, styleDirection } from './visual-style.ts';
 import { randomInt, randomUUID } from 'node:crypto';
 import { copyFile, mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
@@ -24,6 +26,7 @@ const reference = z.object({
   source: z.enum(['v2_asset', 'pose_image', 'project_asset', 'upstream_image_node', 'upstream_video_last_frame']),
 });
 const config = z.object({
+  visualStyle: z.enum(visualStyles).optional(),
   loraId: z.string().nullable(), loraStrength: z.number().min(0).max(2), includeTriggerWords: z.boolean(),
   useLoraCard: z.boolean(), customTriggerWords: z.string().nullish(), continuityMode: z.enum(continuityModes),
   continuityFrameOffsetSec: z.number().min(0).max(15), qualityPreset: z.enum(qualityKeys),
@@ -49,7 +52,7 @@ function prepare(dir: string, input: z.infer<typeof request>, canvas?: CanvasDoc
   const userDraft = input.prompt ?? node?.data.prompt ?? '';
   const shot = { userDraft, loraId: item?.id ?? '', jobType: options.jobType, contentMode: 'sensitive' as const,
     includeTriggerWords: options.includeTriggerWords, assetIds: manifest.map(m => m.refId) };
-  return { options, manifest, shot, lora, triggers, previousId: video?.id };
+  return { node, options, manifest, shot, lora, triggers, previousId: video?.id };
 }
 
 async function resolveFiles(dir: string, scratch: string, prepared: ReturnType<typeof prepare>,
@@ -113,15 +116,19 @@ export function canvasAdultRoutes(dir: string, send: typeof fetch, store?: Proje
     return c.json(await expandAdultScript(dir, send, store, input));
   });
   api.post('/translate', async c => {
-    const { textZh, model } = z.object({ textZh: z.string().trim().min(1), model: z.string().optional() }).parse(await c.req.json());
+    const { textZh, model, visualStyle } = z.object({
+      visualStyle: z.enum(visualStyles).optional(), textZh: z.string().trim().min(1), model: z.string().optional() }).parse(await c.req.json());
     const { text, ...result } = await translateScript(dir, send, { mode: 'single', model: model ?? null }, textZh, 'English');
-    return c.json({ ...result, ref2vaPromptEn: text });
+    return c.json({ ...result, ref2vaPromptEn: guardStyle(text, visualStyle) });
   });
   api.post('/expand', async c => {
     const input = request.parse(await c.req.json());
     const canvas = input.projectId && store ? await store.getCanvas(input.projectId, input.canvasId) : undefined;
     const prepared = prepare(dir, input, canvas);
-    const { manifest, shot, options, lora } = prepared;
+    const { manifest, shot, options, lora, node } = prepared;
+    const project = input.projectId && store ? await store.getProject(input.projectId) : undefined;
+    const style = inferProjectVisualStyle({ project, canvas, node, visualStyle: options.visualStyle, premise: shot.userDraft });
+    shot.userDraft = styleDirection(style) + '\n' + shot.userDraft;
     if (options.useLoraCard && lora) shot.userDraft += cardContext(readCard(dir, lora.id));
     const scratch = 'canvas-' + randomUUID();
     try {
@@ -129,11 +136,13 @@ export function canvasAdultRoutes(dir: string, send: typeof fetch, store?: Proje
       const result = await labEngine(dir, dir, send).expand(shot, files, lora);
       const source = result.expandedPrompt.trim();
       const zh = predominantlyChinese(source);
+      const guarded = guardStyle(source, style, zh ? 'zh' : 'en');
       const translation = source ? await translateScript(dir, send, { mode: 'sequence', model: null },
-        source, zh ? 'English' : 'Simplified Chinese') : undefined;
+        guarded, zh ? 'English' : 'Simplified Chinese') : undefined;
       return c.json({ manifest, expandTraceId: result.traceId, translateTraceId: translation?.traceId ?? null,
         status: translation?.status ?? result.status, upstreamError: translation?.upstreamError ?? result.upstreamError,
-        ref2vaPromptZh: zh ? source : translation?.text ?? '', ref2vaPromptEn: zh ? translation?.text ?? '' : source });
+        ref2vaPromptZh: zh ? guarded : guardStyle(translation?.text ?? '', style, 'zh'),
+        ref2vaPromptEn: zh ? guardStyle(translation?.text ?? '', style) : guarded });
     } finally {
       await rm(join(dir, scratch), { recursive: true, force: true });
     }
@@ -157,7 +166,9 @@ export async function runCanvasAdultVideoNode({ dir, configDir = dir, send = fet
   else if (tag && en) finalPrompt = applyContinuityTag(en, tag, false);
   if (!finalPrompt) throw new LabError('Missing H3 prompt');
   const scratch = 'canvas-' + randomUUID();
-  const size = outputSize(projectQuality((await store.getProject(projectId)).aspectRatio, options.qualityPreset).qualityPreset);
+  const project = await store.getProject(projectId);
+  finalPrompt = guardStyle(finalPrompt, inferProjectVisualStyle({ project, canvas, node }));
+  const size = outputSize(projectQuality(project.aspectRatio, options.qualityPreset).qualityPreset);
   const engine = labEngine(dir, configDir, (url, init) => send(url, { ...init,
     signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal }));
   try {

@@ -59,7 +59,7 @@ test('signed-out canvas expands, audits, translates and plays a local take in bo
   ] as const) {
     await server.providers.updateUserSettings({ locale });
     const { project, canvas } = await server.store.createProject({ name: locale });
-    const { node } = await server.store.addNode(project.id, canvas.id, { type: 'video', data: { prompt: 'Walk' } });
+    const { node } = await server.store.addNode(project.id, canvas.id, { type: 'video', data: { prompt: 'Anime walk' } });
     const page = await browser.newPage();
     page.setDefaultTimeout(10000);
     await page.setViewport({ width: 1360, height: 940 });
@@ -76,6 +76,13 @@ test('signed-out canvas expands, audits, translates and plays a local take in bo
       await page.waitForSelector(selector);
       await page.$eval(selector, el => (el as HTMLElement).click());
       await click(mode);
+      const style = '.otv-h3 select.nodrag.nowheel.nopan.cursor-pointer';
+      await page.waitForSelector(style);
+      assert.match(await page.$eval(style, s => (s as HTMLSelectElement).selectedOptions[0].text), /2D (Anime|动漫)/);
+      await page.select(style, 'anime_2d');
+      await page.waitForSelector('.otv-h3 [data-testid="dock-run-btn"]:disabled');
+      assert.match(await page.$eval('.otv-h3 > .otv-h3-row small', el => el.textContent), /Ref2VA (Expand|扩写)/);
+      assert.doesNotMatch(await page.$eval('.otv-h3', el => el.textContent), /\uFFFD/);
       await click(add);
       await click('Suitcase');
       await page.waitForSelector('.otv-h3-strip img');
@@ -95,6 +102,7 @@ test('signed-out canvas expands, audits, translates and plays a local take in bo
       await page.locator(selector + ' .otv-video-hud-btn').click();
       await page.waitForFunction(s => (document.querySelector<HTMLVideoElement>(s)?.readyState ?? 0) >= 2, {}, selector + ' video');
       const saved = (await server.store.getCanvas(project.id, canvas.id)).nodes.find(n => n.id === node.id)!;
+      assert.equal(saved.data.adultVideo?.visualStyle, 'anime_2d');
       assert.equal(saved.data.adultVideo?.references[0].role, 'female');
       assert.equal(saved.data.takeHistory?.[0].providerId, 'local-minimax-h3');
       assert.deepEqual(errors, []);

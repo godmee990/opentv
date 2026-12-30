@@ -1,3 +1,5 @@
+import { VisualStyleSelect } from './VisualStyleSelect';
+import { inferProjectVisualStyle } from '@shared/v2/visual-style';
 import { canvasField, ImeSafeTextarea, ImeSafeInput } from './CanvasField';
 import { syncAdultScript } from '@shared/v2/canvas-adult-script';
 import { useEffect, useState } from 'react';
@@ -45,6 +47,8 @@ export function DirectorSettings({ id, data }: Props) {
   const aspect = useAppStore(s => s.getActiveProject()?.aspectRatio);
   const projectId = useAppStore(s => s.activeProjectId);
   const canvas = useAppStore(s => s.getActiveCanvas());
+  const project = useAppStore(s => s.getActiveProject());
+  const resolved = inferProjectVisualStyle({ project, canvas, node: canvas?.nodes.find(n => n.id === id) });
   const connected = canvas && adultInputs(canvas, id);
   const saved = data.adultDirector ?? defaultAdultDirectorConfig();
   const { keys: qualityKeys, qualityPreset } = projectQuality(aspect, saved.qualityPreset);
@@ -70,6 +74,8 @@ export function DirectorSettings({ id, data }: Props) {
         .map(k => <label key={k}>{t[k]}<ImeSafeTextarea rows={2} value={bible[k]} onCommit={text => story({ [k]: text })} /></label>)}
     </details>}
     <div className="otv-h3-row">
+      <VisualStyleSelect value={config.visualStyle} resolved={resolved}
+        change={visualStyle => patch({ visualStyle, storyBible: { ...bible, visualStyle } })} />
       <label>{t.quality}<select value={config.qualityPreset}
         onChange={e => patch({ qualityPreset: e.target.value as typeof config.qualityPreset })}>
         {qualityKeys.map(k => <option key={k} value={k}>{qualities[k]} · {qualityPresets[k].width}×{qualityPresets[k].height}</option>)}

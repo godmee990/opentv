@@ -55,7 +55,7 @@ test('adult plan, edit, expand and render a mixed canvas in dependency order', a
       const response = payloads.length === 1 ? { storyBible: { lightingStyle: 'dusk' }, shots:
         ['setup', 'warmup'].map(phase => ({ title: phase, phase, durationSec: 5, loraId: lora.id,
           shotScript: 'Walk', transitionNote: 'turn left' })) } :
-        { ref2vaPromptEn: script('Walk <Picture 1>'), ref2vaPromptZh: script('Walk') };
+        { ref2vaPromptEn: script('Cinematic live-action Walk <Picture 1>'), ref2vaPromptZh: script('真人实拍') };
       return Response.json({ choices: [{ message: { content: JSON.stringify(response) } }] });
     }
     if (path === '/api/ref2va') return Response.json({ origin: config.localH3.comfyUrl, capabilities: { fl2va: true } });
@@ -114,12 +114,19 @@ test('adult plan, edit, expand and render a mixed canvas in dependency order', a
   assert.equal(result.status, 200, await result.text());
   assert.match(payloads[2], /<Picture 3>/);
   assert.match(payloads[2], /dusk/);
+  for (const payload of payloads) assert.match(JSON.parse(payload)['USER DIRECTION'], /2D-animated/);
+  assert.equal(plan.node.data.adultDirector?.storyBible.visualStyle, 'anime_2d');
   assert.match(payloads[2], /anime style/);
   assert.match(payloads[2], /turn left/);
   const saved = await store.getCanvas(...ids);
   for (const shot of saved.nodes.find(n => n.id === scriptNode.id)!.data.scriptShots!) {
     const video = saved.nodes.find(n => n.id === shot.videoNodeId)!.data.adultVideo!;
     assert.equal(video.expandTraceId, shot.expandTraceId);
+    assert.equal(video.visualStyle, 'anime_2d');
+    assert.equal(shot.visualStyle, 'anime_2d');
+    assert.match(video.ref2vaPromptEn, /2D-animated/);
+    assert.match(video.ref2vaPromptZh, /2D 动漫/);
+    assert.doesNotMatch(video.ref2vaPromptEn + video.ref2vaPromptZh, /live-action|真人实拍/i);
     assert.equal(auditStore(dir).get(shot.expandTraceId!)?.status, 'ok');
   }
   const current = getDirectorBranches(saved.nodes, saved.edges)!.current;

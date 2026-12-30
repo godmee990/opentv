@@ -31,6 +31,7 @@ export function buildFl2vaPrompt(ref2vaPromptEn: string, shotScript: string, tri
 }
 
 export interface StoryBible {
+  visualStyle?: import('./visual-style.ts').VisualStyle;
   premise: string; targetDurationSec: number; loraPoolPolicy: LoraPoolPolicy; sceneAssetId: string | null;
   castNotes: string; wardrobeProgression: string; sceneDescription: string;
   lightingStyle: string; cameraStyle: string; soundscapeTone: string;

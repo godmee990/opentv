@@ -39,7 +39,7 @@ export function syncAdultScript(canvas: CanvasDocument, script: CanvasNode, prev
   const old = new Map(previous.map((s, i) => [s.id, { shot: s, before: previous[i - 1]?.id }]));
   let invalidateNext = false;
   const updated = shots.map((input, index) => {
-    const shot = { ...input, index: index + 1, continuityMode: index ? input.continuityMode ?? 'none' : 'none' as const };
+    const shot = { ...input, visualStyle: config.visualStyle ?? input.visualStyle, index: index + 1, continuityMode: index ? input.continuityMode ?? 'none' : 'none' as const };
     const prev = shots[index - 1];
     const original = old.get(shot.id);
     const changed = !original || JSON.stringify(original.shot) !== JSON.stringify(shot);
@@ -56,6 +56,7 @@ export function syncAdultScript(canvas: CanvasDocument, script: CanvasNode, prev
     if (shot.poseImageId && shot.poseId) references.push({ id: shot.poseImageId, source: 'pose_image',
       refId: shot.poseImageId, poseId: shot.poseId, role: 'pose', label: shot.poseId });
     const adultVideo = { ...defaultAdultVideoConfig(), ...video.data.adultVideo, references,
+      visualStyle: original?.shot.visualStyle === shot.visualStyle ? video.data.adultVideo?.visualStyle ?? shot.visualStyle : shot.visualStyle,
       loraId: shot.loraId ?? null, loraStrength: shot.loraStrength ?? 0.8,
       includeTriggerWords: shot.includeTriggerWords ?? true, customTriggerWords: shot.customTriggerWords,
       qualityPreset: config.qualityPreset, durationSec: shot.durationSec, continuityMode: shot.continuityMode,

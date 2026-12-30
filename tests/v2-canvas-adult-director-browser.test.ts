@@ -49,11 +49,11 @@ test('signed-out adult director builds and edits a sequence in both languages', 
   const browser = await fixture.launchBrowser({ executablePath, headless: true, args: ['--disable-gpu'] });
   for (const [locale, director, add, plan, batch, labels, options, roles] of [
     ['en-US', 'Adult Director', '+ Add asset', 'Build Workflow', 'Generate 6-section prompts for all shots',
-      ['LoRA Pool', 'Output Quality'], [
+      ['LoRA Pool', 'Style', 'Output Quality'], [
         'Portrait Fast · 352×640', 'Portrait Standard · 480×832', 'Portrait HD · 736×1280',
       ], ['Male', 'Female', 'Character', 'Scene', 'Prop', 'Ref']],
     ['zh-CN', '成人导演', '+ 添加素材', '拆解分镜工作流', '批量生成全镜 6 段提示词',
-      ['LoRA 选材', '出品质量'], [
+      ['LoRA 选材', '画风', '出品质量'], [
         '竖屏极速 · 352×640', '竖屏标准 · 480×832', '竖屏高清 · 736×1280',
       ], ['男主', '女主', '角色', '场景', '道具', '参考']],
   ] as const) {
@@ -64,8 +64,11 @@ test('signed-out adult director builds and edits a sequence in both languages', 
     })) });
     const asset = await server.store.saveAssetBuffer(project.id, { filename: 'actor.png', kind: 'image',
       buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64') });
+    const old = await server.store.saveAssetBuffer(project.id, { filename: 'old.png', kind: 'image',
+      buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64') });
     await server.store.addNode(project.id, canvas.id, { type: 'image', position: { x: 20, y: 40 },
-      data: { label: '镜头1-陆远伦敦雨街', status: 'completed', outputAssets: [asset] } });
+      data: { label: '镜头1-陆远伦敦雨街', status: 'completed', outputAssets: [asset],
+        takeHistory: [{ id: 'old', prompt: '', createdAt: '', outputAssets: [old] }] } });
     const page = await browser.newPage();
     page.setDefaultTimeout(10000);
     await page.setViewport({ width: 1360, height: 940 });
@@ -118,11 +121,15 @@ test('signed-out adult director builds and edits a sequence in both languages', 
         options: Array.from(select.options, option => option.text),
       })));
       assert.deepEqual(controls.map(control => control.label), labels);
-      assert.deepEqual(controls[1].options, options);
+      assert.deepEqual(controls[2].options, options);
       assert.doesNotMatch(await page.$eval('.otv-h3', el => el.textContent), /[?\uFFFD]/);
-      assert.equal(controls[1].value, 'portrait_fast');
+      assert.equal(controls[2].value, 'portrait_fast');
       await page.waitForSelector('.otv-h3 small[role=status]');
       await click(add);
+      await page.waitForSelector('.otv-h3-picker details:not([open])');
+      assert.equal(await page.$eval('.otv-h3-picker .otv-h3-grid button', el => el.textContent), '镜头1-陆远伦敦雨街');
+      assert.match(await page.$eval('.otv-h3-picker details summary', el => el.textContent), /(?:历史旧版图片|Historical takes) \(1\)/);
+      assert.match(controls[1].options[0], /2D (Anime|动漫)/);
       await click('镜头1-陆远伦敦雨街');
       await page.waitForSelector('.otv-h3 small[role=status]', { hidden: true });
       await click(add);
