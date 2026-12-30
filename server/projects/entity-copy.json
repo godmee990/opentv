@@ -1,0 +1,24 @@
+{
+  "zh-CN": {
+    "role": "剧本核心角色",
+    "lead": "主角（自动提取）",
+    "portrait": "东亚主角，眼神生动，服装剪裁考究，干净的电影感定妆照",
+    "scene": "核心主场景环境",
+    "backdrop": "电影感主场景，建筑光影连贯，潮湿的地面映出灯光",
+    "street": "霓虹雨夜街头",
+    "avenue": "赛博朱雀夜街",
+    "turnaround": "opentv.entities.turnaround.zh",
+    "fallback": "opentv.entities.fallback.zh"
+  },
+  "en-US": {
+    "role": "Main character",
+    "lead": "Lead character",
+    "portrait": "Consistent East Asian lead character, expressive eyes, cinematic tailored costume, clean reference portrait",
+    "scene": "Main setting",
+    "backdrop": "Atmospheric cinematic main scene backdrop, consistent architectural lighting and wet ground reflections",
+    "street": "Neon street on a rainy night",
+    "avenue": "Cyberpunk Zhuque Avenue at night",
+    "turnaround": "opentv.entities.turnaround",
+    "fallback": "opentv.entities.fallback"
+  }
+}

@@ -764,6 +764,7 @@ export interface LocalAgentInfo {
 }
 
 export interface UserSettingsConfig extends TelemetryPreferences {
+  outputLanguage?: 'zh' | 'en';
   defaultAgent?: {
     agentId: string;
     modelId?: string;

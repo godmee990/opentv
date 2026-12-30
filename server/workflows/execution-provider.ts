@@ -1,3 +1,4 @@
+import type { OutputLanguage } from '../../shared/output-language.ts';
 import type { NodeModelBindingInput, NodeModelBindingResult } from '../providers/store.ts';
 import type { FrameReviewer } from '../remake/keyframe-review.ts';
 import type { TakeReviewer } from '../remake/take-observer.ts';
@@ -168,6 +169,7 @@ export async function validateBindings(gateway: ProviderGatewayLike, nodes: Canv
 export interface GenerationGateway {
   /** Adapters with asynchronous discovery check again immediately before submission. */
   checksDispatch?: boolean;
+  outputLanguage?: () => Promise<OutputLanguage>;
   isAccountImage?(node: CanvasNode, signal?: AbortSignal, context?: NodeModelValidationContext): Promise<boolean>;
   withWorkflowAccount?<T>(run: () => Promise<T>): Promise<T>;
   reviewFrames?: FrameReviewer;

@@ -840,6 +840,7 @@ export class ProviderService {
     return {
       defaultAgent: normalizeDefaultAgent(s.defaultAgent),
       defaultModels: effectiveModelDefaults(s.defaultModels),
+      outputLanguage: s.outputLanguage === 'en' ? 'en' : 'zh',
       permissionMode: validPermissionMode(s.permissionMode) ?? 'auto',
       followUpBehavior: s.followUpBehavior ?? 'steer',
       autoGenerateMultimodal: s.autoGenerateMultimodal ?? true,
@@ -895,7 +896,7 @@ export class ProviderService {
       return this.getUserSettings();
     }
     const hasNonUiPatchFields = [
-      patch.defaultAgent, patch.defaultModels, patch.permissionMode, patch.followUpBehavior,
+      patch.defaultAgent, patch.defaultModels, patch.outputLanguage, patch.permissionMode, patch.followUpBehavior,
       patch.autoGenerateMultimodal, patch.telemetryEnabled, patch.diagnosticsEnabled, patch.defaultAspectRatio,
       patch.defaultResolution, patch.customAgentModels,
     ].some(value => value !== undefined);
@@ -936,12 +937,10 @@ export class ProviderService {
       const merged: UserSettingsConfig = {
         defaultAgent: normalizeDefaultAgent(patch.defaultAgent ?? prev.defaultAgent),
         defaultModels: effectiveModelDefaults(prev.defaultModels, patch.defaultModels),
+        outputLanguage: (patch.outputLanguage ?? prev.outputLanguage) === 'en' ? 'en' : 'zh',
         permissionMode: validPermissionMode(patch.permissionMode) ?? validPermissionMode(prev.permissionMode) ?? 'auto',
         followUpBehavior: patch.followUpBehavior ?? prev.followUpBehavior ?? 'steer',
-        autoGenerateMultimodal:
-          patch.autoGenerateMultimodal !== undefined
-            ? patch.autoGenerateMultimodal
-            : (prev.autoGenerateMultimodal ?? true),
+        autoGenerateMultimodal: patch.autoGenerateMultimodal ?? prev.autoGenerateMultimodal ?? true,
         ...telemetryConsent({
           telemetryEnabled: patch.telemetryEnabled === undefined ? prior.telemetryEnabled : patch.telemetryEnabled,
           // A legacy client can still revoke both channels in a single PATCH.
@@ -3284,6 +3283,7 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
   };
   return {
     checksDispatch: true,
+    outputLanguage: async () => (await service.getUserSettings()).outputLanguage ?? 'zh',
     async isAccountImage({ data }: CanvasNode, signal?: AbortSignal, context?: NodeModelValidationContext) {
       const binding = await service.resolveModel(data.model?.trim() || undefined, 'image', data.providerId, signal,
         { mode: context?.mode ?? data.mode, hasReferenceImages: context?.hasReferenceImages ?? false });

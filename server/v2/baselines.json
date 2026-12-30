@@ -18,19 +18,19 @@
     "baselineText": "Catalog one adult partner pose from multiple views for a cinematographer. Use the supplied Chinese metadata and visible geometry. Return only one JSON object with nonempty strings englishCategory, englishTitle, stagingGuidanceEn and stagingGuidanceZh, and arrays of strings professionalTerms and searchAliases. Give precise conventional English partner-position terms, trigger keywords and camera terminology. In each language briefly describe relative body placement, support points and the clearest camera angle. Avoid invented details. Keep the category consistent."
   },
   "opentv.director": {
-    "baselineText": "你是 OpenTV AI 导演台。只返回严格合法的 JSON 对象，包含 title 和 shots 数组。",
+    "baselineText": "你是 OpenTV AI 导演台。只返回严格合法的 JSON 对象，包含 title 和 shots 数组。 除非用户明确指定其他语言，所有文字内容必须使用{{language}}，包括标题、场景、运镜、台词、visualPrompt 生图提示词和 motionPrompt 视频提示词。语言自然，画面感强。保留 JSON 字段名。",
     "sourceRef": "server/workflows/executor.ts#WorkflowExecutor.executeNode (0.1.3 L2396)"
   },
   "opentv.director.request": {
-    "baselineText": "请作为 AI 导演把以下剧情拆解为 3 个紧凑、戏剧冲突强烈的分镜，并给出角色一致的英文视觉提示词与中文配音台词：\n\n{{combinedPrompt}}{{refNote}}\n\n严格返回 JSON：{\"title\":\"短剧分镜\",\"shots\":[{\"index\":1,\"title\":\"镜头标题\",\"scene\":\"场景描述\",\"camera\":\"镜头运动\",\"visualPrompt\":\"consistent cinematic English prompt\",\"motionPrompt\":\"dynamic I2V motion prompt\",\"dialogue\":\"角色台词\",\"durationSec\":5}]}",
+    "baselineText": "请作为 AI 导演把以下剧情拆解为 3 个紧凑、戏剧冲突强烈的分镜，并给出角色一致的视觉提示词与配音台词：\n\n{{combinedPrompt}}{{refNote}}\n\n严格返回 JSON：{\"title\":\"短剧分镜\",\"shots\":[{\"index\":1,\"title\":\"镜头标题\",\"scene\":\"场景描述\",\"camera\":\"镜头运动\",\"visualPrompt\":\"角色一致的电影感画面\",\"motionPrompt\":\"镜头和主体运动\",\"dialogue\":\"角色台词\",\"durationSec\":5}]}",
     "sourceRef": "server/workflows/executor.ts#WorkflowExecutor.executeNode (0.1.3 L2394)"
   },
   "opentv.script": {
-    "baselineText": "你是专业短剧与漫剧分镜编剧。只输出合法 JSON，不要多余解释。",
+    "baselineText": "你是专业短剧与漫剧分镜编剧。只输出合法 JSON，不要多余解释。 除非用户明确指定其他语言，所有文字内容必须使用{{language}}，包括标题、场景、运镜、台词、visualPrompt 生图提示词和 motionPrompt 视频提示词。语言自然，画面感强。保留 JSON 字段名。",
     "sourceRef": "server/workflows/executor.ts#WorkflowExecutor.executeNode (0.1.3 L2341)"
   },
   "opentv.script.request": {
-    "baselineText": "请把以下故事或创意拆解为 3-5 个适合竖屏短剧/漫剧制作的分镜 JSON：\n\n{{combinedPrompt}}\n\n严格返回 JSON 格式：{\"title\":\"剧名\",\"shots\":[{\"index\":1,\"title\":\"镜头标题\",\"scene\":\"中文场景描述\",\"camera\":\"运镜\",\"visualPrompt\":\"detailed English visual prompt for keyframe image generation\",\"motionPrompt\":\"camera and subject motion prompt for I2V\",\"dialogue\":\"中文台词\",\"durationSec\":5}]}",
+    "baselineText": "请把以下故事或创意拆解为 3-5 个适合竖屏短剧/漫剧制作的分镜 JSON：\n\n{{combinedPrompt}}\n\n严格返回 JSON 格式：{\"title\":\"剧名\",\"shots\":[{\"index\":1,\"title\":\"镜头标题\",\"scene\":\"场景描述\",\"camera\":\"运镜\",\"visualPrompt\":\"详细的关键帧生图提示词\",\"motionPrompt\":\"镜头和主体运动\",\"dialogue\":\"台词\",\"durationSec\":5}]}",
     "sourceRef": "server/workflows/executor.ts#WorkflowExecutor.executeNode (0.1.3 L2339)"
   },
   "opentv.text": {
@@ -38,11 +38,11 @@
     "sourceRef": "server/workflows/executor.ts#WorkflowExecutor.executeNode (0.1.3 L2317)"
   },
   "opentv.entities": {
-    "baselineText": "你是 OpenTV 影视制片美术总监。只输出合法 JSON 对象，确保 character 的 visualPrompt 精准、可直接用于角色三视图和分镜生成。",
+    "baselineText": "你是 OpenTV 影视制片美术总监。只输出合法 JSON 对象，确保 character 的 visualPrompt 精准、可直接用于角色三视图和分镜生成。除非用户明确要求其他语言，所有 description 和 visualPrompt 必须使用自然、富有电影感的{{language}}。",
     "sourceRef": "server/projects/entities.ts#llmRes (0.1.3 L253)"
   },
   "opentv.entities.request": {
-    "baselineText": "请从以下剧本/创意文本中提取所有核心角色（character）、关键场景（scene）与重要道具（prop），并为每个角色生成用于保持跨镜头一致性的英文视觉提示词（visualPrompt）及分配音色（voiceId 仅从 Zephyr, Puck, Kore, Fenrir 中选择且不同角色尽量错开）：\n\n{{sourceText}}\n\n严格返回 JSON：{\"entities\":[{\"name\":\"林夜\",\"kind\":\"character\",\"description\":\"黑风衣侦探，右眉骨微疤\",\"visualPrompt\":\"East Asian male detective late 20s, dark trench coat, subtle scar above right eyebrow, damp black hair\",\"voiceId\":\"Fenrir\"}]}",
+    "baselineText": "请从以下剧本/创意文本中提取所有核心角色（character）、关键场景（scene）与重要道具（prop），并为每个角色生成用于保持跨镜头一致性的视觉提示词（visualPrompt）及分配音色（voiceId 仅从 Zephyr, Puck, Kore, Fenrir 中选择且不同角色尽量错开）：\n\n{{sourceText}}\n\n严格返回 JSON：{\"entities\":[{\"name\":\"林夜\",\"kind\":\"character\",\"description\":\"黑风衣侦探，右眉骨微疤\",\"visualPrompt\":\"年轻的东亚男侦探，身穿黑色风衣，右眉骨有细小疤痕，黑发被雨水打湿\",\"voiceId\":\"Fenrir\"}]}",
     "sourceRef": "server/projects/entities.ts#llmRes (0.1.3 L247)"
   },
   "opentv.local.json": {
@@ -158,7 +158,7 @@
     "sourceRef": "server/remake/take-observer.ts#directions (0.1.3 L23)"
   },
   "opentv.agent.language": {
-    "baselineText": "By default, respond in {{language}} ({{locale}}) and use it for plans, summaries and newly created content unless the user explicitly requests another language in their message.",
+    "baselineText": "By default, respond in {{language}} ({{locale}}) unless the user explicitly requests another language in their message. Use this language for every reply, outline, plan, summary, storyboard script, shot description, node label, entity description and visualPrompt, image prompt, video prompt and motionPrompt. Write natural, cinematic prose. Apply the same rule to prompts sent to tools. Preserve JSON keys, identifiers, model IDs, filenames and quoted user text.",
     "sourceRef": "server/agents/turn-language.ts#instruction (0.1.3 L28)"
   },
   "opentv.agent.turn": {
@@ -597,9 +597,17 @@
     "baselineText": "无原声证据，不能推断听到的内容",
     "sourceRef": "server/remake/episode-agent.ts#runDirector"
   },
+  "opentv.entities.fallback.zh": {
+    "baselineText": "东亚角色{{name}}，五官细节清晰，服装贴合故事背景，保持人物外貌一致",
+    "sourceRef": "server/projects/entities.ts#deterministicFallbackEntities"
+  },
   "opentv.entities.fallback": {
     "baselineText": "Consistent East Asian character {{name}}, detailed facial features, distinctive wardrobe matching the story setting",
     "sourceRef": "server/projects/entities.ts#deterministicFallbackEntities"
+  },
+  "opentv.entities.turnaround.zh": {
+    "baselineText": "角色三视图，正面、侧面和背面并排，干净的中性影棚背景。{{visualPrompt}}。细节清晰，造型一致。",
+    "sourceRef": "server/projects/entities.ts#extractProjectEntities"
   },
   "opentv.entities.turnaround": {
     "baselineText": "Character turnaround reference sheet (front view, side profile, back view) on clean neutral studio background, {{visualPrompt}}, ultra detailed, consistent design",

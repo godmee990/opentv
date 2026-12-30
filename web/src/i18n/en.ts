@@ -279,7 +279,7 @@ export const en = {
   review: { captions: 'Subtitles', version: 'Version', download: 'Download' },
   exportTask: enExportTask, editorSave: enEditorSave, stageActors: enStageActors,
   editorCaptions: { applyAll: 'Apply to all subtitles', burnHint: 'Burn subtitles into MP4 and save a separate .srt' },
-  agentStatus: {
+  agentStatus: { output: { zh: 'Output: 中文', en: 'Output: EN' },
     step: 'Step-by-step', auto: 'Auto-approve', change: 'Change approval mode',
     unread: (count: number) => `${count} unread`,
   },

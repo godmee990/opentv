@@ -210,7 +210,8 @@ test('browser confirms and aborts real embedded turns over HTTP and SSE', { time
   assert.deepEqual(changes, ['patch', 'turn']);
   assert.equal(received.length, 1);
   assert.equal(received[0].model, 'gpt-4o');
-  assert.deepEqual(received[0].messages, [{ role: 'user', content: 'New message' }]);
+  assert.match(JSON.stringify(received[0].messages[0]), /Simplified Chinese/);
+  assert.deepEqual(received[0].messages.slice(1), [{ role: 'user', content: 'New message' }]);
   assert.equal(received[0].tools, undefined);
   assert.equal((await sendDirect('byok:Mini-B:gpt-4o')).status, 409);
   assert.equal((await sendDirect('opendesign:director')).status, 409);

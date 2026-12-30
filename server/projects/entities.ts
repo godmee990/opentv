@@ -1,3 +1,5 @@
+import { outputLanguageNames, outputLocale } from '../../shared/output-language.ts';
+import entityCopy from './entity-copy.json' with { type: 'json' };
 import { resolvePromptSlot } from '../v2/prompt-registry.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -58,7 +60,8 @@ function extractJsonArrayOrObject(raw: string): unknown {
   }
 }
 
-function deterministicFallbackEntities(text: string): StoryEntity[] {
+function deterministicFallbackEntities(text: string, locale: keyof typeof entityCopy): StoryEntity[] {
+  const copy = entityCopy[locale];
   const entities: StoryEntity[] = [];
   const lower = text.toLowerCase();
 
@@ -78,8 +81,8 @@ function deterministicFallbackEntities(text: string): StoryEntity[] {
       id: `ent-${randomUUID().slice(0, 6)}`,
       name,
       kind: 'character',
-      description: `剧本核心角色「${name}」`,
-      visualPrompt: resolvePromptSlot('opentv.entities.fallback', { name }).effectivePrompt,
+      description: `${copy.role} · ${name}`,
+      visualPrompt: resolvePromptSlot(copy.fallback, { name }).effectivePrompt,
       voiceId,
     });
   }
@@ -89,20 +92,18 @@ function deterministicFallbackEntities(text: string): StoryEntity[] {
       id: `ent-${randomUUID().slice(0, 6)}`,
       name: lower.includes('cyber') || text.includes('长安') ? '沈清' : '林夜',
       kind: 'character',
-      description: '主角（自动提取）',
-      visualPrompt:
-        'Consistent East Asian lead character, expressive eyes, cinematic tailored costume, clean reference portrait',
+      description: copy.lead,
+      visualPrompt: copy.portrait,
       voiceId: CAST_VOICES[0],
     });
   }
 
   entities.push({
     id: `ent-${randomUUID().slice(0, 6)}`,
-    name: text.includes('长安') ? '赛博朱雀夜街' : '霓虹雨夜街头',
+    name: text.includes('长安') ? copy.avenue : copy.street,
     kind: 'scene',
-    description: '核心主场景环境',
-    visualPrompt:
-      'Atmospheric cinematic main scene backdrop, consistent architectural lighting and wet ground reflections',
+    description: copy.scene,
+    visualPrompt: copy.backdrop,
   });
 
   return entities;
@@ -223,8 +224,9 @@ export async function extractProjectEntities(
   // outside the project bundle, and invalidate it when the input or saved state changes.
   const receipt = !hasLibrary && opts.createCharacterNodes && canvas
     ? path.join(project.rootDir, '.opentv', 'entity-extraction.json') : undefined;
+  const locale = outputLocale(await providers.outputLanguage?.());
   const fingerprint = (entities: StoryEntity[]) => createHash('sha256').update(JSON.stringify([
-    sourceText, opts.model, opts.conversationKey, canvas?.revision, entities,
+    sourceText, locale, opts.model, opts.conversationKey, canvas?.revision, entities,
   ])).digest('hex');
   if (receipt && project.entities?.length) {
     const last = await readJsonFile<string>(receipt).catch(() => undefined);
@@ -246,7 +248,7 @@ export async function extractProjectEntities(
       conversationKey: opts.conversationKey,
       prompt: resolvePromptSlot('opentv.entities.request', { sourceText }).effectivePrompt,
       systemPrompt:
-        resolvePromptSlot('opentv.entities').effectivePrompt,
+        resolvePromptSlot('opentv.entities', { language: outputLanguageNames[locale] }).effectivePrompt,
       responseFormatJson: true,
     });
     extracted = normalizeEntities(extractJsonArrayOrObject(llmRes.text));
@@ -254,14 +256,14 @@ export async function extractProjectEntities(
   } catch (error) {
     opts.signal?.throwIfAborted();
     if (error instanceof LinkError || error instanceof MissingProviderCredentialsError || error instanceof CanvasRevisionConflictError) throw error;
-    extracted = deterministicFallbackEntities(sourceText);
+    extracted = deterministicFallbackEntities(sourceText, locale);
   }
 
   opts.signal?.throwIfAborted();
   opts.onPersist?.();
   if (extracted.length === 0) {
     opts.signal?.throwIfAborted();
-    extracted = deterministicFallbackEntities(sourceText);
+    extracted = deterministicFallbackEntities(sourceText, locale);
   }
 
   await reconcileSaveRevision();
@@ -314,7 +316,7 @@ export async function extractProjectEntities(
           ...(charImgBinding?.providerId ? { providerId: charImgBinding.providerId } : {}),
           aspectRatio: '16:9',
           ...(charImgBinding?.reconciledParams ?? {}),
-          prompt: resolvePromptSlot('opentv.entities.turnaround', { visualPrompt: char.visualPrompt }).effectivePrompt,
+          prompt: resolvePromptSlot(entityCopy[locale].turnaround, { visualPrompt: char.visualPrompt }).effectivePrompt,
         },
       };
       char.refNodeId = nodeId;

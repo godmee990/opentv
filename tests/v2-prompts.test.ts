@@ -22,7 +22,7 @@ test('all prompt slots have provenance, contracts and a stage reachable from use
   }
   const slots = Array.from(definitions.values());
   assert.equal(new Set(slots.map(slot => slot.slotId)).size, slots.length);
-  assert.equal(slots.filter(slot => slot.group === 'opentv_original').length, 157);
+  assert.equal(slots.filter(slot => slot.group === 'opentv_original').length, 159);
   for (const slot of slots) {
     assert.ok(seen.has(slot.stageId) && slot.inputs.length && slot.triggerEntryPoints.length, slot.slotId);
     for (const field of Object.values(slot)) if (typeof field === 'string') assert.ok(field.trim(), slot.slotId);

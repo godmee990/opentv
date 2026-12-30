@@ -168,9 +168,11 @@ test('a new recipient cannot inherit a native conversation, even at the same mod
   for (const request of calls.slice(1)) {
     assert.equal(request.path, '/private-B/chat/completions');
     assert.equal(request.body.tools, undefined);
+    assert.equal(request.body.messages[0].role, 'system');
+    assert.match(request.body.messages[0].content, /Simplified Chinese/);
     assert.doesNotMatch(JSON.stringify(request.body), /old history|old draft|old-node|private-project/);
   }
-  assert.deepEqual(calls.slice(1).map(req => req.body.messages.map(m => m.content)), [
+  assert.deepEqual(calls.slice(1).map(req => req.body.messages.slice(1).map(m => m.content)), [
     ['first'], ['first', 'ok', 'second', 'one-use'], ['first', 'ok', 'second', 'opentv_get_canvas'],
   ]);
   await configure('private-B///?tenant=2', route.apiKey);

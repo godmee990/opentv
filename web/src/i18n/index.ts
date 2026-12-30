@@ -123,6 +123,7 @@ const ja = { ...en, creationFailure: creationFailure['ja-JP'], missingVideoNodes
   seedanceBanner: jaSeedanceBanner,
   review: { captions: '字幕', version: 'バージョン', download: 'ダウンロード' },
   agentStatus: {
+    output: { zh: '出力：中文', en: '出力：EN' },
     step: '毎回確認', auto: '自動承認', change: '承認方法を変更',
     unread: (count: number) => `未読 ${count} 件`,
   },
@@ -212,6 +213,7 @@ const ko = { ...en, creationFailure: creationFailure['ko-KR'], missingVideoNodes
   seedanceBanner: koSeedanceBanner,
   review: { captions: '자막', version: '버전', download: '다운로드' },
   agentStatus: {
+    output: { zh: '출력: 中文', en: '출력: EN' },
     step: '단계별 확인', auto: '자동 승인', change: '승인 방식 변경',
     unread: (count: number) => `읽지 않음 ${count}개`,
   },

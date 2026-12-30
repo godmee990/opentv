@@ -1,3 +1,4 @@
+import { outputLocale } from '../../shared/output-language.ts';
 import { resolvePromptSlot } from '../v2/prompt-registry.ts';
 import { inLibrary, mkdir, rmdir, rm, writeFile, mkdtemp, readdir, readFile, stat } from '../projects/project-files.ts';
 import { checkSessionProvider, NATIVE_AGENT_ID, SessionProviderMismatchError, textProviderId } from './session-provider.ts';
@@ -3385,10 +3386,12 @@ export class AgentRuntime {
     return resolvePromptSlot('opentv.agent.no_models', { listTool }).effectivePrompt;
   }
 
-  private async resolveLanguage(locale?: UiLocale) {
+  private async resolveLanguage(locale?: UiLocale, native = false) {
     const { concreteLocale, turnLanguage } = await import('./turn-language.ts');
     const creationLocale = concreteLocale(locale);
-    return { ...turnLanguage(creationLocale ?? concreteLocale((await this.providers.getUserSettings?.())?.locale) ?? 'en-US'), creationLocale };
+    const settings = native || !creationLocale ? await this.providers.getUserSettings?.() : undefined;
+    const ui = creationLocale ?? concreteLocale(settings?.locale) ?? 'en-US';
+    return { ...turnLanguage(ui, native ? outputLocale(settings?.outputLanguage) : ui), creationLocale };
   }
 
   private async runNativeTurn(
@@ -4558,7 +4561,7 @@ export class AgentRuntime {
       m.agentId === session.agentId && m.canvasId === canvas.id;
     const { attachmentOnly } = await import('./turn-language.ts');
     if (attachmentOnly(input)) input = { ...input, content: '' };
-    const language = await this.resolveLanguage(input.locale);
+    const language = await this.resolveLanguage(input.locale, native);
     const resolved: ResolvedMentions = session.textOnly ? { contextLines: [], preferredMediaModels: [], localImagePaths: [] } : await this.resolveMentions(projectId, canvas.id, input.content, input.mentions, [], canvas,
       input.attachments, pi && !input.mentions?.some(m => m.kind === 'model') && !/@model:/i.test(input.content));
     const switchedModel = native ? undefined : await readSwitchedAgentModel(session.agentId);
@@ -5055,7 +5058,7 @@ export class AgentRuntime {
       const { projectDir } = context;
       if (turn.textOnly) {
         // No tools, host resources, project instructions, attachments, or automatic summaries on this path.
-        const messages: ChatMessage[] = [];
+        const messages: ChatMessage[] = [{ role: 'system', content: context.language.instruction }];
         for (const msg of context.prior.slice(-16)) {
           if (msg.role === 'user' || msg.role === 'assistant') messages.push({ role: msg.role, content: msg.content });
         }
@@ -5354,7 +5357,7 @@ export class AgentRuntime {
     const sameOrigin = session.compactedAgentId === session.agentId && session.compactedCanvasId === session.canvasId;
     const existingDigest = sameOrigin && session.compactedSummary ? `${session.compactedSummary}\n` : '';
     const relevant = history.filter(m => m.agentId === session.agentId && m.canvasId && m.canvasId === session.canvasId);
-    const { copy, instruction } = await this.resolveLanguage(locale);
+    const { copy, instruction } = await this.resolveLanguage(locale, session.agentId === NATIVE_AGENT_ID);
     let newDigest = summarizeConversationDigest(relevant, 24);
     if (newDigest) {
       try {

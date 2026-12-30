@@ -21,7 +21,7 @@ test('OPEND-7192 browser preserves graph blockers at the native turn limit and a
   const evidence = previous.OPENTV_BRAIN_DIR;
   if (evidence) await mkdir(evidence, { recursive: true });
   isolated.env = {
-    HOME: home, USERPROFILE: home, LOCALAPPDATA: home, XDG_CONFIG_HOME: home, PATH: path.dirname(process.execPath),
+    TEMP: home, TMP: home, HOME: home, USERPROFILE: home, LOCALAPPDATA: home, XDG_CONFIG_HOME: home, PATH: path.dirname(process.execPath),
     OPENTV_HOME: path.join(home, '.opentv'), AMR_HOME: path.join(home, '.amr'), OPENTV_TELEMETRY: '0',
     NODE_TEST_CONTEXT: previous.NODE_TEST_CONTEXT, NO_PROXY: '127.0.0.1', SystemRoot: previous.SystemRoot,
   };

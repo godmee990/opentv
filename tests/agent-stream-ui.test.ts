@@ -43,6 +43,7 @@ test('Agent composer streams accepted turns, asks in order and recovers after di
   };
   const stagePosts: { session: string; canvasId: string; modelId: string; selectedNodeIds: string[]; expectedRevision: string }[] = [];
   let localeSetting = 'en-US';
+  let outputLanguage: string | undefined;
   let stageMode = false;
   let holdSelection: ReturnType<typeof Promise.withResolvers<void>> | undefined;
   const sessions = '/api/projects/' + projectId + '/agent/sessions';
@@ -88,7 +89,9 @@ test('Agent composer streams accepted turns, asks in order and recovers after di
           const target = url.match(/^\/api\/providers\/([^/]+)\/text-target$/);
           if (target) return json({ target: targetFor(target[1]) });
           switch (url) {
-            case '/api/settings': return json({ settings: { locale: localeSetting, telemetryEnabled: false } });
+            case '/api/settings':
+              if (req.method === 'PATCH' && body.outputLanguage) outputLanguage = body.outputLanguage;
+              return json({ settings: { locale: localeSetting, outputLanguage, telemetryEnabled: false } });
             case '/api/account/status': return json({ signedIn: true, userId: 'fixture-user', workspaceId: 'fixture-workspace', activeWorkspace: { workspaceId: 'fixture-workspace' } });
             case '/api/models': return json([...models, ...compatible]);
             case '/api/projects': return json(req.method === 'POST' ? { project, canvas } : stageMode ? [project] : []);
@@ -492,7 +495,7 @@ test('Agent composer streams accepted turns, asks in order and recovers after di
   assert.equal(await page.$eval(input, el => (el as HTMLTextAreaElement).value), 'Rapid switch');
   const consoleErrors: string[] = [];
   page.on('console', message => { if (message.type() === 'error') consoleErrors.push(message.text()); });
-  for (const [locale, hint] of [['zh-CN', '不再重复询问'], ['en-US', 'without asking again']]) {
+  for (const [locale, hint, prefix] of [['zh-CN', '不再重复询问', '输出：'], ['en-US', 'without asking again', 'Output: ']]) {
     localeSetting = locale;
     Object.assign(session, { state: 'waiting', approvals: [{
       id: 'billing', kind: 'generation', target: 'opentv_run_node', title: 'Run', detail: 'Test', charge: {},
@@ -501,6 +504,17 @@ test('Agent composer streams accepted turns, asks in order and recovers after di
     await page.waitForSelector(input);
     snapshot({ state: 'waiting' });
     await visible(hint);
+    const toggle = '[data-testid="agent-output-language"]';
+    await visible(prefix + '中文');
+    assert.equal(await page.$eval(toggle, el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight), true);
+    await page.click(toggle);
+    await visible(prefix + 'EN');
+    assert.equal(outputLanguage, 'en');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await visible(prefix + 'EN');
+    await page.click(toggle);
+    await visible(prefix + '中文');
+    assert.equal(outputLanguage, 'zh');
     const actions = '.otv-approval-actions';
     const check = async (count: number) => {
       await page.waitForFunction((selector, size) => document.querySelector(selector)?.querySelectorAll('button').length === size, {}, actions, count);

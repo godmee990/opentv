@@ -2090,7 +2090,6 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
             </div>
           </PopoverContent>
 
-        {/* Active context chips: mode indicators, selected nodes, mentions */}
           <div className="otv-agent-chips-row">
             <PopoverTrigger
               render={<Button variant="plain" type="button" />}
@@ -2101,6 +2100,12 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
               <RiShieldCheckLine size={11} />
               <span>{currentPermissionMode === 'on-request' ? t.agentStatus.step : t.agentStatus.auto}</span>
             </PopoverTrigger>
+            {currentAgentId === 'opentv-native' && (
+              <Button variant="plain" type="button" className="otv-mode-status-chip" data-testid="agent-output-language"
+                onClick={() => void updateUserSettings({ outputLanguage: userSettings.outputLanguage === 'en' ? 'zh' : 'en' })}>
+                {t.agentStatus.output[userSettings.outputLanguage ?? 'zh']}
+              </Button>
+            )}
             {currentMode !== 'auto' && (
               <PopoverTrigger
                 render={<Button variant="plain" type="button" />}
@@ -2108,13 +2113,7 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
                 title={isZh ? '点击切换工作模式' : 'Click to change mode'}
               >
                 <span>
-                  {currentMode === 'plan'
-                    ? isZh
-                      ? '规划模式'
-                      : 'Plan mode'
-                    : isZh
-                      ? '仅搭画布'
-                      : 'Canvas only'}
+                  {currentMode === 'plan' ? (isZh ? '规划模式' : 'Plan mode') : (isZh ? '仅搭画布' : 'Canvas only')}
                 </span>
               </PopoverTrigger>
             )}

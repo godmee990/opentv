@@ -270,7 +270,7 @@ export const zh = {
   review: { captions: '字幕', version: '版本', download: '下载' },
   exportTask: zhExportTask, editorSave: zhEditorSave, stageActors: zhStageActors,
   editorCaptions: { applyAll: '应用到全部字幕', burnHint: '合成 MP4 时将字幕烧录到画面并生成 .srt 字幕文件' },
-  agentStatus: {
+  agentStatus: { output: { zh: '输出：中文', en: '输出：EN' },
     step: '逐步确认', auto: '自动放行', change: '点击切换确认策略', unread: (count: number) => `${count} 条未读`,
   },
   scriptShots: scriptShots['zh-CN'],

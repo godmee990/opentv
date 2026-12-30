@@ -10,7 +10,7 @@ import chinese from './turn-summary.zh-CN.json' with { type: 'json' };
 export type TurnLocale = Exclude<UiLocale, 'system'>;
 
 const translations = { 'zh-CN': chinese, 'en-US': english, 'ja-JP': japanese, 'ko-KR': korean };
-const names = { 'zh-CN': 'Chinese', 'ja-JP': 'Japanese', 'ko-KR': 'Korean', 'en-US': 'English' };
+const names = { 'zh-CN': 'Simplified Chinese', 'ja-JP': 'Japanese', 'ko-KR': 'Korean', 'en-US': 'English' };
 
 export function concreteLocale(value: unknown) {
   const locale = parseUiLocale(value);
@@ -25,7 +25,7 @@ export function attachmentOnly({ content, attachments }: Pick<AgentMessage, 'con
     content === text.replace('{files}', () => files.join(separator)));
 }
 
-export function turnLanguage(locale: TurnLocale) {
-  const instruction = resolvePromptSlot('opentv.agent.language', { language: names[locale], locale }).effectivePrompt;
+export function turnLanguage(locale: TurnLocale, output: TurnLocale = locale) {
+  const instruction = resolvePromptSlot('opentv.agent.language', { language: names[output], locale: output }).effectivePrompt;
   return { locale, instruction, copy: translations[locale] };
 }

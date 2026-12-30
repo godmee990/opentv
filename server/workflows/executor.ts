@@ -1,3 +1,5 @@
+import shotNames from '../../shared/shot-names.json' with { type: 'json' };
+import { outputLanguageNames, outputLocale } from '../../shared/output-language.ts';
 import { preserveShotNodeBindings } from './shot-bindings.ts';
 import { resolvePromptSlot } from '../v2/prompt-registry.ts';
 import { rm } from '../projects/project-files.ts';
@@ -2310,6 +2312,7 @@ export class WorkflowExecutor {
           updatePatch.outputText =
             effectiveNode.data.outputText || combinedPrompt;
         } else {
+          const locale = outputLocale(await this.providers.outputLanguage?.());
           const model = effectiveNode.data.model?.trim() || undefined;
           dispatched = !this.providers.checksDispatch;
           const res = await this.providers.generateText({
@@ -2318,8 +2321,7 @@ export class WorkflowExecutor {
             conversationKey: options.conversationKey,
             providerId: effectiveNode.data.providerId,
             prompt: resolvePromptSlot('opentv.script.request', { combinedPrompt }).effectivePrompt,
-            systemPrompt:
-              resolvePromptSlot('opentv.script').effectivePrompt,
+            systemPrompt: resolvePromptSlot('opentv.script', { language: outputLanguageNames[locale] }).effectivePrompt,
             responseFormatJson: true,
             signal: controller.signal,
           });
@@ -2327,18 +2329,15 @@ export class WorkflowExecutor {
           usedProviderId = res.providerId ?? usedProviderId;
           costUsd = res.costUsd ?? computeEstimatedCostUsd(res.model);
           trace.move('save');
-          const parsed = parseShotsFromLlm(res.text, (await this.store.creationNames(options.locale)).shot);
+          const names = await this.store.creationNames(options.locale);
+          const parsed = parseShotsFromLlm(res.text, names.shot);
           updatePatch.scriptShots = preserveShotNodeBindings(
             effectiveNode.data.scriptShots,
             parsed.shots,
             canvas.nodes,
           );
-          updatePatch.outputText = parsed.shots
-            .map(
-              (s) =>
-                `Shot ${s.index} [${s.title}] (${s.durationSec}s): ${s.scene}${s.dialogue ? ` | 台词: "${s.dialogue}"` : ''}`,
-            )
-            .join('\n');
+          updatePatch.outputText = parsed.shots.map(s =>
+            `${shotNames[locale].shot} ${s.index} [${s.title}] (${s.durationSec}s): ${s.scene}${s.dialogue ? ' | ' + s.dialogue : ''}`).join('\n');
         }
       } else if (effectiveNode.type === 'director') {
         const nodesById = new Map(canvas.nodes.map((n) => [n.id, n]));
@@ -2365,6 +2364,7 @@ export class WorkflowExecutor {
             ? resolvePromptSlot('opentv.director.references', { count: upstreamRefNodes.length, labels: upstreamRefNodes.map(n => n.data.label).join('、') }).effectivePrompt
             : '';
 
+        const locale = outputLocale(await this.providers.outputLanguage?.());
         const model = effectiveNode.data.model?.trim() || undefined;
         dispatched = !this.providers.checksDispatch;
         const res = await this.providers.generateText({
@@ -2373,8 +2373,7 @@ export class WorkflowExecutor {
           conversationKey: options.conversationKey,
           providerId: effectiveNode.data.providerId,
           prompt: resolvePromptSlot('opentv.director.request', { combinedPrompt, refNote }).effectivePrompt,
-          systemPrompt:
-            resolvePromptSlot('opentv.director').effectivePrompt,
+          systemPrompt: resolvePromptSlot('opentv.director', { language: outputLanguageNames[locale] }).effectivePrompt,
           responseFormatJson: true,
           signal: controller.signal,
         });
@@ -2395,7 +2394,7 @@ export class WorkflowExecutor {
                 canvas.nodes,
               );
         updatePatch.outputText = parsed.shots
-          .map((s) => `Shot ${s.index}: ${s.title} — ${s.scene}`)
+          .map((s) => `${shotNames[locale].shot} ${s.index}: ${s.title} — ${s.scene}`)
           .join('\n');
 
         if (shouldAutoWire && !options.authorizedNodeIds) {
