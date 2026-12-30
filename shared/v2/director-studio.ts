@@ -7,7 +7,29 @@ export const directorSlot = 'v2.director.rated_adult';
 export const phases = ['setup','warmup','buildup','main_act','climax','afterglow'] as const;
 export type ShotPhase = typeof phases[number];
 export type LoraPoolPolicy = 'curated_first' | 'installed_only' | 'all_active';
-export type ContinuityMode = 'none' | 'prev_last_frame';
+
+export const continuityModes = ['none', 'prev_last_frame', 'prev_last_frame_first'] as const;
+export type ContinuityMode = typeof continuityModes[number];
+
+export function usesPrevLastFrame(mode: ContinuityMode) {
+  return mode === 'prev_last_frame' || mode === 'prev_last_frame_first';
+}
+
+export function buildFl2vaPrompt(ref2vaPromptEn: string, shotScript: string, triggers: string) {
+  const clean = (s: string) => s
+    .replace(/\[(?:reference generation[^\]]*|shot\s+\d+)\]|<(?:picture|subject)\s+\d+>|\b(?:fully_preserved|attribute_transfer|prev_last_frame)\b/gi, ' ')
+    .replace(/\(\s*\)|\[\s*\]/g, ' ').replace(/\s+/g, ' ').trim()
+    .replace(/^[,.:;–—\s-]+|\s+(?=[,.;!?])/g, '');
+  const parts = ref2vaPromptEn.split(/\b(subject_definitions|summary|retention_analysis|detailed_description|overall_soundscape|non_diegetic_music)\s*:/i);
+  const sections = new Map<string, string>();
+  for (let i = 1; i < parts.length; i += 2) sections.set(parts[i].toLowerCase(), clean(parts[i + 1]));
+  const motion = sections.get('detailed_description') || sections.get('summary') || clean(shotScript) || clean(parts[0]);
+  const prose = [motion, sections.get('overall_soundscape')].filter(Boolean).join('\n');
+  const lower = prose.toLowerCase();
+  const missing = clean(triggers).split(',').map(t => t.trim()).filter(t => t && !lower.includes(t.toLowerCase()));
+  return [missing.join(', '), prose].filter(Boolean).join('\n');
+}
+
 export interface StoryBible {
   premise: string; targetDurationSec: number; loraPoolPolicy: LoraPoolPolicy; sceneAssetId: string | null;
   castNotes: string; wardrobeProgression: string; sceneDescription: string;

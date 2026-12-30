@@ -5,7 +5,7 @@ export { shotReferences, applyContinuityTag } from './director-references.ts';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { directorSequence } from './director-sequence.ts';
-import { phases, type DirectorDetail, type DirectorShot } from '../../shared/v2/director-studio.ts';
+import { continuityModes, phases, type DirectorDetail, type DirectorShot } from '../../shared/v2/director-studio.ts';
 import { buildRef2vaManifest, orderAssets, type Expansion, type Lora, type LoraRun, type ReferenceAsset, type Transfer,
   type Render, type Shot } from '../../shared/v2/lab.ts';
 import { actionStore } from './action-store.ts';
@@ -23,7 +23,7 @@ const sessionInput = z.object({
 }).partial();
 const shotInput = z.object({
   title: z.string(), phase: z.enum(phases), transitionNote: z.string(),
-  continuityMode: z.enum(['none','prev_last_frame']), continuityFrameOffsetSec: z.number().min(0.05).max(3),
+  continuityMode: z.enum(continuityModes), continuityFrameOffsetSec: z.number().min(0.05).max(3),
   poseId: id.nullable(), poseImageId: id.nullable(), selectedAssetIds: z.array(id).max(12),
   loraId: id.nullable(), loraStrength: strength, includeTriggerWords: z.boolean(), useLoraCard: z.boolean(), shotScript: z.string(),
   customTriggerWords: z.string().nullable(), ref2vaPromptZh: z.string(),
@@ -154,7 +154,7 @@ export function directorRoutes(dir: string, send: typeof fetch, engine: Engine) 
     }
     const multi = store.session(s.sessionId).mode === 'sequence';
     if (multi && s.durationSec < 5) throw new LabError('Minimum shot length is 5 seconds');
-    if (multi && s.shotIndex === 1) s.continuityMode = 'none';
+    if (s.shotIndex === 1) s.continuityMode = 'none';
     if (s.continuityFrameOffsetSec !== old.continuityFrameOffsetSec) s.continuityStale = true;
     shotReferences(dir, s);
     s.error = null;

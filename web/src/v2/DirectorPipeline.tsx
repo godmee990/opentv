@@ -50,7 +50,7 @@ export function DirectorPipeline({ sequence, shot: s, patch, assets, pose, poses
   const refs = buildRef2vaManifest(sequence
     ? sequenceImages(chosen, scene, Number(!!angle) + Number(!!sequence.frameTag)) : chosen);
   const poseTag = '<Picture ' + (refs.filter(a => a.kind === 'image').length + (sequence?.frameTag ? 2 : 1)) + '>';
-  const missing = chosen.length !== s.selectedAssetIds.length;
+  const missing = s.continuityMode !== 'prev_last_frame_first' && chosen.length !== s.selectedAssetIds.length;
   const manifest = refs.map(a => a.refTag + ' ' + a.label);
   if (sequence?.frameTag) manifest.push(sequence.frameTag + " " + d.inherit);
   if (angle) manifest.push(poseTag + ' ' + angle);
@@ -150,7 +150,7 @@ export function DirectorPipeline({ sequence, shot: s, patch, assets, pose, poses
       </div>
       <label><input type="checkbox" checked={s.seed !== null} onChange={e =>
         patch({ seed: e.target.checked ? run?.seed ?? Math.floor(Math.random() * 2147483647) : null })} /> {l.lock}</label>
-      <small>{manifest.join(' · ')}</small>
+      <small>{s.continuityMode === 'prev_last_frame_first' ? d.lockedSummary : manifest.join(' · ')}</small>
       <div>{item ? (item.installedFileName ?? item.fileName) + ' × ' + s.loraStrength : d.none}
         {status && <strong className={blocked ? 'v2-fail' : 'v2-pass'}> · {l.badges[status]}</strong>} · prompt_provider: none</div>
       {s.ref2vaPromptZh.trim() && !s.ref2vaPrompt.trim() ? <small className="v2-fail">{d.first}</small>

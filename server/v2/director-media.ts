@@ -13,7 +13,7 @@ async function binary() {
   return ffmpeg;
 }
 
-function source(dir: string, run: LoraRun) {
+export function videoSource(dir: string, run: LoraRun) {
   if (!run.outputVideoPath || run.status !== 'succeeded') throw new LabError('Missing completed video');
   const path = join(dir, run.outputVideoPath);
   if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) throw new LabError('Video file missing');
@@ -30,7 +30,7 @@ async function probe(ffmpeg: string, path: string, fallback: number) {
 
 export async function lastFrame(dir: string, shotId: string, run: LoraRun, offset: number) {
   const ffmpeg = await binary();
-  const input = source(dir, run);
+  const input = videoSource(dir, run);
   const { duration } = await probe(ffmpeg, input, run.durationSec);
   const relative = 'continuity/' + shotId + '-last-' + run.runId + '.jpg';
   await mkdir(join(dir, 'continuity'), { recursive: true });
@@ -52,7 +52,7 @@ export async function lastFrame(dir: string, shotId: string, run: LoraRun, offse
 
 export async function stitch(dir: string, id: string, clips: LoraRun[], fade: number) {
   if (!clips.length) throw new LabError('Render at least one shot');
-  const inputs = clips.map(run => source(dir, run));
+  const inputs = clips.map(run => videoSource(dir, run));
   const path = 'director-renders/' + id + '-final.mp4';
   await mkdir(join(dir, 'director-renders'), { recursive: true });
   const temp = join(dir, 'director-renders', randomUUID() + '.mp4');

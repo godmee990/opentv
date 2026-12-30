@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import type { DirectorDetail, DirectorSession, DirectorShot, SequenceProgress } from '../../shared/v2/director-studio.ts';
+import { usesPrevLastFrame, type DirectorDetail, type DirectorSession, type DirectorShot, type SequenceProgress } from '../../shared/v2/director-studio.ts';
 import type { LoraRun } from '../../shared/v2/lab.ts';
 import { qualityKeys } from '../../shared/v2/quality.ts';
 import { stitch } from './director-media.ts';
@@ -108,7 +108,7 @@ export function directorSequence(dir: string, send: typeof fetch, engine: Engine
         s.continuityFramePath = null;
         if (!i) s.continuityMode = 'none';
         else if (s.shotIndex === 1) s.continuityMode = 'prev_last_frame';
-        s.continuityStale = s.continuityMode === 'prev_last_frame';
+        s.continuityStale = usesPrevLastFrame(s.continuityMode);
       }
       return s;
     });
@@ -164,7 +164,8 @@ export function directorSequence(dir: string, send: typeof fetch, engine: Engine
               if (!controller.signal.aborted) store.save(result);
             }
           } else if (input.skipDone === false || s.status !== 'done' || s.continuityStale
-            || previous?.status !== 'succeeded' || previous.width !== s.width || previous.height !== s.height) {
+            || previous?.status !== 'succeeded' || previous.width !== s.width || previous.height !== s.height
+            || (previous.h3Mode === 'fl2va') !== (s.continuityMode === 'prev_last_frame_first')) {
             save(id, { stitchedVideoPath: null, stitchedUpdatedAt: null });
             await render(s, !!input.autoInstall, controller.signal, submitted);
           }

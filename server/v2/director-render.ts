@@ -2,12 +2,12 @@ import { randomInt } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { DirectorShot } from '../../shared/v2/director-studio.ts';
+import { buildFl2vaPrompt, usesPrevLastFrame, type DirectorShot } from '../../shared/v2/director-studio.ts';
 import { buildRef2vaManifest, type LoraRun } from '../../shared/v2/lab.ts';
 import { outputSize } from '../../shared/v2/quality.ts';
 import { settingsStore } from './settings.ts';
 import { stage } from './progress.ts';
-import { lastFrame } from './director-media.ts';
+import { lastFrame, videoSource } from './director-media.ts';
 import { applyContinuityTag, shotReferences } from './director-references.ts';
 import type { directorStore } from './director-store.ts';
 import type { Engine } from './director-studio.ts';
@@ -17,9 +17,9 @@ export function directorRender(dir: string, engine: Engine, store: ReturnType<ty
   const { runs, loras } = labStore(dir);
 
   async function extract(s: DirectorShot, next?: DirectorShot, offset = next?.continuityFrameOffsetSec ?? 0.15) {
-    if (s.status !== 'done' || !s.runId) throw new LabError('Render the previous shot first');
+    if (!s.runId) throw new LabError('Render the previous shot first');
     const path = await lastFrame(dir, s.shotId, runs.get(s.runId), offset);
-    if (next?.continuityMode === 'prev_last_frame') {
+    if (next && usesPrevLastFrame(next.continuityMode)) {
       store.save({ ...next, continuityFramePath: path, continuityFrameOffsetSec: offset,
         continuityStale: next.status === 'done' });
     }
@@ -33,8 +33,9 @@ export function directorRender(dir: string, engine: Engine, store: ReturnType<ty
     const rows = store.shots(s.sessionId);
     const prev = rows[s.shotIndex - 2];
     const next = rows[s.shotIndex];
-    if (s.continuityMode === 'prev_last_frame') {
-      if (prev?.status !== 'done' || !prev.runId) throw new LabError('Render the previous shot first');
+    if (usesPrevLastFrame(s.continuityMode)) {
+      if (!prev?.runId) throw new LabError('Render the previous shot first');
+      videoSource(dir, runs.get(prev.runId));
       if (s.continuityStale || !s.continuityFramePath?.endsWith('-last-' + prev.runId + '.jpg')
         || !existsSync(join(dir, s.continuityFramePath))) {
         s.continuityFramePath = await extract(prev, s);
@@ -52,15 +53,19 @@ export function directorRender(dir: string, engine: Engine, store: ReturnType<ty
     signal.throwIfAborted();
     const files = shotReferences(dir, s);
     const tag = buildRef2vaManifest(files).find(a => a.id === 'prev_last_frame')?.refTag;
-    if (s.continuityMode === 'prev_last_frame' && !tag) throw new LabError('Missing continuity frame');
-    if (tag) {
+    if (usesPrevLastFrame(s.continuityMode) && !tag) throw new LabError('Missing continuity frame');
+    const locked = s.continuityMode === 'prev_last_frame_first';
+    if (tag && !locked) {
       s.ref2vaPrompt = applyContinuityTag(s.ref2vaPrompt, tag, false);
       if (s.ref2vaPromptZh) s.ref2vaPromptZh = applyContinuityTag(s.ref2vaPromptZh, tag, true);
     }
+    const triggers = s.includeTriggerWords ? s.customTriggerWords ?? item.triggerWords : '';
     let run = await engine.submit({
+      ...(locked && { h3Mode: 'fl2va' }),
       ...outputSize(s.qualityPreset), durationSec: s.durationSec, seed: s.seed ?? randomInt(2147483647),
       loraId: item.id, loraStrength: s.loraStrength, assetIds: files.map(a => a.id), jobType: s.jobType,
-      contentMode: 'sensitive', userDraft: s.shotScript, finalPrompt: s.ref2vaPrompt,
+      contentMode: 'sensitive', userDraft: s.shotScript,
+      finalPrompt: locked ? buildFl2vaPrompt(s.ref2vaPrompt, s.shotScript, triggers) : s.ref2vaPrompt,
       llmTraceId: s.polishTraceId ?? s.expandTraceId, reusedPromptFromRunId: null,
     }, files, item, signal);
     function cancel() {
@@ -82,7 +87,7 @@ export function directorRender(dir: string, engine: Engine, store: ReturnType<ty
       signal.throwIfAborted();
     }
     const shot = store.save({ ...s, error: null, continuityStale: false, runId: run.runId, status: 'rendering' });
-    if (next?.continuityMode === 'prev_last_frame' && (next.continuityFramePath || next.status === 'done')) {
+    if (next && usesPrevLastFrame(next.continuityMode) && (next.continuityFramePath || next.status === 'done')) {
       next.continuityStale = true;
       store.save(next);
     }

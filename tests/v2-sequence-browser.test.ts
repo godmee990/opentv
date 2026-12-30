@@ -77,6 +77,9 @@ test('screenwriter confirmation, serial rendering, playback, persistence and mod
       }
       return Response.json({ id: path.split('/').at(-1), prompt_id: 'mock', url: path + '/result.mp4' });
     });
+    await api.request('/loras/' + row.id + '/pipeline-fit', {
+      method: 'PUT', body: JSON.stringify({ pipelineFitOverride: 'ref2va' }),
+    });
     const page = await browser.newPage();
     page.setDefaultTimeout(15000);
     await page.setViewport({ width: locale === 'zh-CN' ? 960 : 1440, height: 900 });
@@ -217,6 +220,24 @@ test('screenwriter confirmation, serial rendering, playback, persistence and mod
     await page.keyboard.press('Escape');
     await click(first + '[data-director=en]');
     assert.ok(await page.$eval(first + '[data-director=prompt]', el => (el as HTMLTextAreaElement).value.includes('Walk slowly')));
+    assert.match(await page.$eval(first.trim(), el => el.textContent), /提示词就绪|Prompt ready/);
+    const second = '[data-shot="2"] ';
+    const selector = second + '[data-sequence=continuity]';
+    assert.equal(await page.$(first + '[data-sequence=continuity]'), null);
+    assert.deepEqual(await page.$$eval(selector + ' option', options => options.map(o => o.getAttribute('value'))),
+      ['none', 'prev_last_frame', 'prev_last_frame_first']);
+    await page.select(selector, 'prev_last_frame_first');
+    const body = await page.$eval(second.trim(), el => el.textContent);
+    assert.match(body, locale === 'zh-CN' ? /FL2VA · 首帧: prev_last_frame/ : /FL2VA · First frame: prev_last_frame/);
+    assert.match(body, locale === 'zh-CN' ? /硬锁为第 0 帧/ : /Locks previous last frame as frame 0/);
+    assert.match(body, locale === 'zh-CN' ? /该 LoRA 标记为 Ref2VA/ : /this LoRA is tagged Ref2VA/);
+    assert.doesNotMatch(body, /\?{2}|\uFFFD/);
+    assert.ok(await page.$(second + '[data-director=render]:enabled'));
+    assert.ok(await page.$(second + 'img[src*="continuity-frames"]'));
+    assert.equal(await page.$(second + '[data-sequence=polish]'), null);
+    assert.ok(await page.$$eval(second + 'button:enabled', buttons =>
+      buttons.some(b => /重抽尾帧|Extract again/.test(b.textContent))));
+    assert.deepEqual([...errors], []);
     invalidPlan = true;
     const before = page.url();
     await confirm('plan');

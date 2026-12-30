@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
-import { phases, sequenceImages, type DirectorDetail, type DirectorShot, type StoryBible } from '@shared/v2/director-studio';
+import { phases, sequenceImages, usesPrevLastFrame, type DirectorDetail, type DirectorShot, type StoryBible } from '@shared/v2/director-studio';
 import type { Lora, ReferenceAsset } from '@shared/v2/lab';
 import type { ActionPose } from '@shared/v2/actions';
 import { qualityKeys, qualityPresets, type QualityPreset } from '@shared/v2/quality';
@@ -196,7 +196,9 @@ export function SequenceStudio({ error, model, detail, assets, poses, loras, ope
         <a href={video} download="final.mp4">{d.download}</a></section>}
       {shots.map((s,i) => {
         const prev = shots[i - 1];
-        const linked = s.continuityMode === 'prev_last_frame';
+        const linked = usesPrevLastFrame(s.continuityMode);
+        const first = s.continuityMode === 'prev_last_frame_first';
+        const previousRun = prev && runsByShotId[prev.shotId];
         const count = sequenceImages(assets.filter(a => s.selectedAssetIds.includes(a.id)),
           assets.find(a => a.id === bible.sceneAssetId), Number(!!s.poseImageId) + Number(linked)).length;
         const frameTag = linked ? '<Picture ' + (count + 1) + '>' : '';
@@ -226,18 +228,26 @@ export function SequenceStudio({ error, model, detail, assets, poses, loras, ope
           </div>
           {s.error && s.error !== failure && <SequenceError message={s.error} openTrace={openTrace} />}
           {prev && <div className="v2-actions">
-            <label><input type="checkbox" checked={linked} onChange={e =>
-              patch({ continuityMode: e.target.checked ? 'prev_last_frame' : 'none' })} /> {d.inherit} {frameTag}</label>
+            <label>{d.continuity}
+              <select data-sequence="continuity" value={s.continuityMode}
+                onChange={e => patch({ continuityMode: e.target.value as DirectorShot['continuityMode'] })}>
+                <option value="none">{d.independent}</option>
+                <option value="prev_last_frame">{d.softFrame}</option>
+                <option value="prev_last_frame_first">{d.lockedFrame}</option>
+              </select>
+            </label>
+            {first ? <small>{d.lockedHint}</small> : frameTag}
+            {first && loras.find(a => a.id === s.loraId)?.quality?.pipelineFit === 'ref2va' && <small>{d.lockedWarning}</small>}
             {linked && <>
               {s.continuityFramePath && <DirectorImage src={director.frame(s.continuityFramePath) + '?v=' + s.continuityFrameOffsetSec} alt={d.inherit} />}
               <select value={s.continuityFrameOffsetSec} onChange={e => patch({ continuityFrameOffsetSec: Number(e.target.value) })}>
                 {[0.15,0.5,1].map(n => <option key={n} value={n}>{n}s</option>)}
               </select>
-              <Button variant="secondary" disabled={prev.status !== 'done'} onClick={() =>
+              <Button variant="secondary" disabled={previousRun?.status !== 'succeeded' || !previousRun.outputVideoPath} onClick={() =>
                 action('shots/' + prev.shotId + '/extract-last-frame', { offsetFromEndSec: s.continuityFrameOffsetSec })}>{d.extract}</Button>
               {s.continuityStale && <strong className="v2-fail">{d.stale}</strong>}
-              <Button data-sequence="polish" disabled={!s.continuityFramePath || !s.ref2vaPrompt || !s.ref2vaPromptZh} onClick={() =>
-                action('shots/' + s.shotId + '/continuity-polish', {}, d.confirmPolish)}>{d.polish}</Button>
+              {!first && <Button data-sequence="polish" disabled={!s.continuityFramePath || !s.ref2vaPrompt || !s.ref2vaPromptZh} onClick={() =>
+                action('shots/' + s.shotId + '/continuity-polish', {}, d.confirmPolish)}>{d.polish}</Button>}
               {s.polishTraceId && <Button variant="ghost" onClick={() => openTrace(s.polishTraceId!)}>{t.logs}</Button>}
             </>}
           </div>}

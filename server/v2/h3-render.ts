@@ -81,6 +81,7 @@ function approval(configDir: string, config: H3, name: string, item?: Lora) {
 export function h3Summary(input: Render, assets: ReferenceAsset[], name: string) {
   const { width, height, durationSec: duration, seed } = input;
   return {
+    ...(input.h3Mode === 'fl2va' && { mode: input.h3Mode }),
     prompt_provider: 'none', prompt: input.finalPrompt,
     settings: { width, height, duration, seed, steps: input.steps, cfg: input.cfg },
     loras: name ? [{ name, strength: input.loraStrength }] : [],
@@ -94,6 +95,9 @@ export function h3Summary(input: Render, assets: ReferenceAsset[], name: string)
 export async function submission(config: H3, configDir: string, dir: string, send: typeof fetch,
   payload: ReturnType<typeof h3Summary>, assets: ReferenceAsset[], item?: Lora) {
   const info = await bridge(config, send);
+  if (payload.mode === 'fl2va' && info.capabilities?.fl2va !== true) {
+    throw new LabError('Local 8199 bridge does not support FL2VA yet; restart 8199 bridge', 502);
+  }
   const form = new FormData();
   const loras = payload.loras.map(lora => info.digestReview
     ? { ...lora, ...approval(configDir, config, lora.name, item) } : lora);

@@ -9,11 +9,25 @@ import { resolveMediaBinaries } from '../server/media/ffmpeg.ts';
 import { actionStore } from '../server/v2/action-store.ts';
 import { directorStore } from '../server/v2/director-store.ts';
 import { applyContinuityTag, shotReferences } from '../server/v2/director-references.ts';
+import { submission } from '../server/v2/h3-render.ts';
 import { labStore } from '../server/v2/lab-store.ts';
 import { auditStore } from '../server/v2/llm-audit-store.ts';
 import { v2Routes } from '../server/v2/routes.ts';
 import { settingsStore } from '../server/v2/settings.ts';
-import type { DirectorDetail } from '../shared/v2/director-studio.ts';
+import { buildFl2vaPrompt, type DirectorDetail } from '../shared/v2/director-studio.ts';
+
+test('FL2VA keeps motion, camera, sound and missing triggers only', () => {
+  const prompt = [
+    '[reference generation from <Picture 1>]', 'subject_definitions: fully_preserved',
+    'summary: Skip this.', 'retention_analysis: attribute_transfer',
+    'DETAILED_DESCRIPTION :', '[Shot 2] <Subject 1> turns. Camera tracks left.',
+    'prev_last_frame <Picture 2> attribute_transfer fully_preserved',
+    'overall_soundscape: [Shot 2] Footsteps.', 'non_diegetic_music: Skip this too.',
+  ].join('\n');
+  assert.equal(buildFl2vaPrompt(prompt, 'Skip', 'Camera, dolly'), 'dolly\nturns. Camera tracks left.\nFootsteps.');
+  assert.equal(buildFl2vaPrompt('summary: [Shot 1] Walk.', 'Skip', ''), 'Walk.');
+  assert.equal(buildFl2vaPrompt('summary: <Picture 1>', 'Turn.', ''), 'Turn.');
+});
 
 test('legacy session survives repeat additive migration', t => {
   const dir = mkdtempSync(join(tmpdir(), 'legacy-'));
@@ -90,7 +104,7 @@ test('ordered storyboard, audited expansion, H3 handoff, JPEG polish and mixed a
       assert.deepEqual(request.response_format, { type: 'json_object' });
       return Response.json({ choices: [{ message: { content: '```json\n' + content + '\n```' } }] });
     }
-    if (path === '/api/ref2va') return Response.json({ origin: config.localH3.comfyUrl });
+    if (path === '/api/ref2va') return Response.json({ origin: config.localH3.comfyUrl, capabilities: { fl2va: true } });
     if (path.endsWith('/result.mp4')) return new Response(readFileSync(join(dir, forms.length === 1 || forms.length === 3 ? 'audio.mp4' : 'silent.mp4')));
     if (path === '/interrupt' && init?.method === 'POST') {
       interrupt++;
@@ -206,6 +220,39 @@ test('ordered storyboard, audited expansion, H3 handoff, JPEG polish and mixed a
   await settled();
   const edited = await request('/director/shots/' + a.shotId, 'PUT', { shotScript: 'Edited after rendering' });
   assert.equal(edited.status, 'ref2va_ready');
+  const onlySecond = { shotIds: [b.shotId], skipDone: false };
+  await post('shots/' + a.shotId + '/extract-last-frame');
+  await post('sequence/render', onlySecond, 202);
+  const soft = await settled();
+  assert.equal(soft.shots[0].continuityMode, 'none');
+  assert.equal(soft.shots[0].status, 'ref2va_ready');
+  assert.equal(forms.at(-1)!.has('mode'), false);
+  assert.equal(soft.shots[1].status, 'done');
+  assert.match(String(forms.at(-1)!.get('prompt')), /<Picture 4>/);
+  await post('shots');
+  const locked = await request('/director/shots/' + b.shotId, 'PUT', {
+    continuityMode: 'prev_last_frame_first', customTriggerWords: 'dolly',
+    ref2vaPrompt: prompt('[Shot 2] <Subject 1> Turn.'),
+  });
+  store.save({ ...locked, status: 'done', continuityStale: false });
+  await post('sequence/render', { shotIds: [b.shotId] }, 202);
+  const result = await settled();
+  const shot = result.shots[1];
+  const run = result.runsByShotId[b.shotId];
+  await assert.rejects(submission(config.localH3, dir, dir, async () => Response.json({ origin: config.localH3.comfyUrl }),
+    JSON.parse(run.h3PayloadSummaryJson), []), /restart 8199 bridge/);
+  assert.equal(run.h3Mode, 'fl2va');
+  assert.equal(JSON.parse(run.h3PayloadSummaryJson).mode, 'fl2va');
+  assert.deepEqual(run.assetIds, ['prev_last_frame']);
+  assert.equal(shot.status, 'done');
+  assert.ok(result.shots[2].continuityFramePath?.endsWith(shot.runId + '.jpg'));
+  const form = forms.at(-1)!;
+  assert.equal(form.get('mode'), 'fl2va');
+  assert.equal(form.get('prompt_provider'), 'none');
+  assert.equal(form.get('prompt'), 'dolly\nTurn.\nTurn.');
+  assert.deepEqual(JSON.parse(String(form.get('references_json'))).references, [{ kind: 'image', file: 'ref-0.jpg' }]);
+  assert.deepEqual(Buffer.from(await (form.get('ref-0.jpg') as File).arrayBuffer()), readFileSync(join(dir, shot.continuityFramePath!)));
+  await request(path + '/shots/' + result.shots[2].shotId, 'DELETE');
   const stitched = await post('sequence/stitch', { audioCrossfadeSec: 0.15 });
   assert.equal(stitched.runsByShotId[a.shotId].status, 'succeeded');
   const video = await api.request(path + '/video');

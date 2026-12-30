@@ -1,7 +1,7 @@
 import copy from './prompt-copy.json' with { type: 'json' };
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
-import { sequenceImages, type DirectorShot } from '../../shared/v2/director-studio.ts';
+import { sequenceImages, usesPrevLastFrame, type DirectorShot } from '../../shared/v2/director-studio.ts';
 import type { ReferenceAsset } from '../../shared/v2/lab.ts';
 import { auditStore } from './llm-audit-store.ts';
 import { labStore, LabError } from './lab-store.ts';
@@ -16,7 +16,7 @@ export function shotReferences(dir: string, s: References, reserve = false) {
   const session = s.sessionId && audit.run(db => db.prepare(
     "SELECT json_extract(story_bible_json,'$.sceneAssetId') AS scene FROM v2_director_sessions WHERE session_id=? AND mode='sequence'"
   ).get(s.sessionId!));
-  if (session && s.continuityMode === 'prev_last_frame') {
+  if (session && s.continuityMode && usesPrevLastFrame(s.continuityMode)) {
     const storagePath = s.continuityFramePath || '';
     const file = storagePath && lstatSync(join(dir, storagePath), { throwIfNoEntry: false });
     if (reserve || file && file.isFile() && file.size) extra.push({
@@ -25,6 +25,7 @@ export function shotReferences(dir: string, s: References, reserve = false) {
       enabledByDefault: false, sortOrder: 0, createdAt: s.createdAt,
     });
   }
+  if (!reserve && s.continuityMode === 'prev_last_frame_first') return extra;
   if (s.poseImageId) {
     const row = audit.run(db => db.prepare(`SELECT local_orig_path FROM v2_action_pose_images
       WHERE image_id=? AND pose_id=? AND download_status='downloaded'`).get(s.poseImageId!, s.poseId));
