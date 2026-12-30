@@ -335,8 +335,8 @@ export function formatUserError(
   }
 
   // 5. Local FFmpeg / H3 / ComfyUI / SGLang (checked BEFORE cloud 502/503 so local server errors stay accurate)
-  if (/ffmpeg/i.test(raw)) {
-    if (/not\s+found|ENOENT/i.test(raw)) {
+  if (/ffmpeg|ffprobe/i.test(raw)) {
+    if (/\bffmpeg(?: binary)? (?:was )?not found\b|\bspawn .*ffmpeg(?:\.exe)? ENOENT\b/i.test(raw)) {
       return isZh
         ? '未检测到本地 FFmpeg，请先安装 FFmpeg 后再导出'
         : 'FFmpeg was not found locally. Install FFmpeg to export videos.';

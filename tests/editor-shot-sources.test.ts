@@ -1,3 +1,4 @@
+import { resolveMediaBinaries } from '../server/media/ffmpeg.ts';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -10,6 +11,7 @@ import { WorkflowExecutor } from '../server/workflows/executor.ts';
 import type { CanvasNode, ScriptShot } from '../shared/types.ts';
 
 const exec = promisify(execFile);
+const { ffmpeg, ffprobe } = await resolveMediaBinaries();
 
 function shot(dialogue: string, videoNodeId?: string): ScriptShot {
   return { id: dialogue, index: 1, title: dialogue, scene: '', visualPrompt: '', durationSec: 1, dialogue, videoNodeId };
@@ -26,7 +28,7 @@ test('OPEND-7224: only selected script lines and shots bound to the rendered cli
   });
 
   const media = 'assets/videos/clip.mp4';
-  await exec('ffmpeg', [
+  await exec(ffmpeg!, [
     '-f', 'lavfi', '-i', 'color=c=blue:s=160x90:d=1:r=24', '-c:v', 'libx264',
     '-pix_fmt', 'yuv420p', path.join(project.rootDir, media),
   ]);
@@ -54,7 +56,7 @@ test('OPEND-7224: only selected script lines and shots bound to the rendered cli
   };
 
   await save();
-  const { stdout } = await exec('ffprobe', [
+  const { stdout } = await exec(ffprobe!, [
     '-v', 'error', '-select_streams', 's', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', await render(),
   ]);
   assert.equal(stdout.trim(), '', 'An unrelated script must not create a subtitle track');
@@ -94,7 +96,7 @@ test('OPEND-7224: only selected script lines and shots bound to the rendered cli
   });
   const resolved = await resolve();
   assert.deepEqual(resolved.shots.map(s => s.dialogue), [undefined, 'Second line']);
-  const { stdout: srt } = await exec('ffmpeg', ['-v', 'error', '-i', await render(), '-map', '0:s:0', '-f', 'srt', '-']);
+  const { stdout: srt } = await exec(ffmpeg!, ['-v', 'error', '-i', await render(), '-map', '0:s:0', '-c:s', 'text', '-f', 'srt', '-']);
   assert.match(srt, /00:00:01,000 --> .*\r?\nSecond line/);
   assert.doesNotMatch(srt, /Private draft|Other branch|Unbound/);
 

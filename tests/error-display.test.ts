@@ -163,6 +163,10 @@ describe('formatUserError', () => {
       formatUserError('WaveSpeed HTTP 402: insufficient balance', 'zh-CN'),
       'WaveSpeed 账户余额不足，请前往对应平台充值或切换其他模型',
     );
+    for (const error of ["FFmpeg failed: Option 'whole_dur' not found", 'FFmpeg failed: input.mp4 ENOENT']) {
+      assert.doesNotMatch(formatUserError(error, 'zh-CN'), /未检测到/);
+      assert.doesNotMatch(formatUserError(error, 'en-US'), /Install FFmpeg/);
+    }
     assert.equal(
       formatUserError('ffmpeg binary not found', 'zh-CN'),
       '未检测到本地 FFmpeg，请先安装 FFmpeg 后再导出',

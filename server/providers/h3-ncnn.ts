@@ -346,7 +346,7 @@ export async function generateViaH3NcnnCli(
 
     const weightTmpDir = cfg.weightTmpDir || path.join(cfg.modelDir, '.opentv-weight-tmp');
     await mkdir(weightTmpDir, { recursive: true });
-    const env = bundledMediaEnv({ H3_WEIGHT_TMPDIR: weightTmpDir });
+    const env = await bundledMediaEnv({ H3_WEIGHT_TMPDIR: weightTmpDir });
 
     await opts.onProgress?.(`Running h3-ncnn-vulkan (${workflow}, ${width}x${height}, ${frames} frames)...`);
 

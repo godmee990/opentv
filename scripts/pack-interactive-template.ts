@@ -1,3 +1,4 @@
+import { resolveMediaBinaries } from '../server/media/ffmpeg.ts';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -38,6 +39,12 @@ import { PROJECT_SCHEMA_VERSION } from '../server/projects/schema.ts';
 import { buildDeterministicZip } from './template-publication.ts';
 
 const execFileAsync = promisify(execFile);
+
+async function runFfmpeg(args: string[], options: { maxBuffer: number }) {
+  const { ffmpeg } = await resolveMediaBinaries();
+  if (!ffmpeg) throw new Error('ffmpeg binary not found; set FFMPEG_PATH or install ffmpeg');
+  await execFileAsync(ffmpeg, args, options);
+}
 const FIXED_ISO = '2026-01-01T00:00:00.000Z';
 const LOCAL_PATH_LEAK = /\/(?:Users|home|Volumes|private\/var|tmp)\/|[A-Za-z]:\\/;
 
@@ -137,7 +144,7 @@ async function transcodeVideo(
   const scaleExpr = aspectRatio === '9:16'
     ? `scale='min(${maxShortSide},iw)':-2`
     : `scale=-2:'min(${maxShortSide},ih)'`;
-  await execFileAsync('ffmpeg', [
+  await runFfmpeg([
     '-y',
     '-v', 'error',
     '-i', inputPath,
@@ -167,7 +174,7 @@ async function encodeStillImage(
   const webpPath = `${outputBasePath}.webp`;
   const jpgPath = `${outputBasePath}.jpg`;
   try {
-    await execFileAsync('ffmpeg', [
+    await runFfmpeg([
       '-y',
       '-v', 'error',
       '-i', inputPath,
@@ -189,7 +196,7 @@ async function encodeStillImage(
     }
 
     try {
-      await execFileAsync('ffmpeg', [
+      await runFfmpeg([
         '-y',
         '-v', 'error',
         '-i', tmpPng,
@@ -203,7 +210,7 @@ async function encodeStillImage(
       // fail-open: minimal ffmpeg builds without libwebp fall back to high-quality JPEG.
     }
 
-    await execFileAsync('ffmpeg', [
+    await runFfmpeg([
       '-y',
       '-v', 'error',
       '-i', tmpPng,

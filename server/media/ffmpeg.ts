@@ -1,3 +1,4 @@
+import { transitionGraph } from './stitch-transitions.ts';
 import { mkdir, mkdtemp, rm, writeFile } from '../projects/project-files.ts';
 import { publishStitch, sidecarMetadata, SubtitleRestoreError } from './stitch-output.ts';
 import { renderCaptions } from './appkit-captions.ts';
@@ -644,8 +645,9 @@ export async function stitchClips(options: StitchOptions): Promise<StitchResult>
         );
       }
 
-      if (trimSourceDur === undefined && clip.durationSec !== undefined && clip.durationSec > 0) {
-        args.push('-t', String(clip.durationSec));
+      const outputDuration = trimSourceDur === undefined ? clip.durationSec : trimSourceDur / speed;
+      if (outputDuration !== undefined && outputDuration > 0) {
+        args.push('-t', String(outputDuration));
       }
 
       args.push('-vf', vf);
@@ -670,7 +672,7 @@ export async function stitchClips(options: StitchOptions): Promise<StitchResult>
         const fadeOut = hasTransitions ? '' : fadeOutFilter(i, seconds);
         if (fadeOut) afParts.push(fadeOut);
         // Sound that ends before its picture would pull later clips' sound forward across transitions.
-        afParts.push(`apad=whole_dur=${seconds.toFixed(6)}`);
+        afParts.push(`aresample=44100,apad=whole_len=${Math.ceil(seconds * 44100)}`);
         args.push('-af', afParts.join(','));
         args.push('-map', '0:v:0', '-map', '0:a:0');
       } else {
@@ -703,10 +705,9 @@ export async function stitchClips(options: StitchOptions): Promise<StitchResult>
 
     if (hasTransitions) {
       try {
+        const filters = await runFfmpeg(ffmpeg, ['-hide_banner', '-filters'], 15_000, options.signal);
+        const nativeTransitions = /\bxfade\b/.test(filters) && /\btpad\b/.test(filters);
         const xfadeArgs = ['-y'];
-        const filterSteps: string[] = [];
-        const videos: string[] = [];
-        const audios: string[] = [];
         const durations: number[] = [];
         for (const file of normalizedPaths) {
           xfadeArgs.push('-i', file);
@@ -715,35 +716,9 @@ export async function stitchClips(options: StitchOptions): Promise<StitchResult>
         }
         const cuts = transitions.map((type, i) =>
           type ? transitionDurationSec(durations[i - 1], durations[i], options.clips[i].transitionDurationSec) : 0);
-        for (const [i, seconds] of durations.entries()) {
-          let video = `[${i}:v]`;
-          // Only the outgoing frame overlaps the next clip, just as in the preview.
-          if (cuts[i + 1]) {
-            const lastFrame = Math.max(0, Math.round(seconds * fps) - 1);
-            filterSteps.push(`${video}split[base${i}][tail${i}]`);
-            filterSteps.push(`[tail${i}]trim=start_frame=${lastFrame},setpts=PTS-STARTPTS[still${i}]`);
-            video = `[base${i}]`;
-          }
-          const type = transitions[i];
-          const duration = cuts[i];
-          if (duration) {
-            const effect = type === 'fade' ? 'fadeblack' : type === 'dissolve' ? 'fade' : type;
-            filterSteps.push(`[still${i - 1}]tpad=stop_mode=clone:stop=${Math.ceil(duration * fps)}[hold${i}]`);
-            filterSteps.push(`[hold${i}]${video}xfade=transition=${effect}:duration=${duration.toFixed(6)}:offset=0[v${i}]`);
-            video = `[v${i}]`;
-          }
-          videos.push(video);
-          // AAC padding must not accumulate across cuts or move a later clip's sound.
-          const fadeOut = fadeOutFilter(i, seconds);
-          filterSteps.push(`[${i}:a]apad,atrim=duration=${seconds.toFixed(6)},asetpts=PTS-STARTPTS${fadeOut ? ',' + fadeOut : ''}[a${i}]`);
-          audios.push(`[a${i}]`);
-        }
-        filterSteps.push(`${videos.join('')}concat=n=${videos.length}:v=1:a=0[vout]`);
-        filterSteps.push(`${audios.join('')}concat=n=${audios.length}:v=0:a=1[aout]`);
-
         xfadeArgs.push(
           '-filter_complex',
-          filterSteps.join(';'),
+          transitionGraph(durations, cuts, transitions, fps, nativeTransitions, fadeOutFilter),
           '-map',
           '[vout]',
           '-map',
@@ -773,9 +748,13 @@ export async function stitchClips(options: StitchOptions): Promise<StitchResult>
 
     if (!xfadeSucceeded) {
       const concatListPath = path.join(tempDir, 'concat.txt');
-      const concatContent = normalizedPaths
-        .map((p) => `file '${p.replace(/'/g, "'\\''")}'`)
-        .join('\n');
+      const entries: string[] = [];
+      for (const file of normalizedPaths) {
+        const { videoDurationSec } = await probeMedia(file, options.signal);
+        entries.push(`file '${file.replace(/'/g, "'\\''")}'`);
+        if (videoDurationSec) entries.push(`duration ${videoDurationSec}`);
+      }
+      const concatContent = entries.join('\n');
       await writeFile(concatListPath, concatContent, 'utf8');
 
       await encode([
@@ -786,8 +765,11 @@ export async function stitchClips(options: StitchOptions): Promise<StitchResult>
         '0',
         '-i',
         concatListPath,
-        '-c',
-        'copy',
+        '-c:v', 'copy',
+        // Drop overlapping AAC priming samples at the declared video cuts.
+        ...(normalizedPaths.length > 1
+          ? ['-af', 'aresample=async=1:min_hard_comp=0.01:first_pts=0', '-c:a', 'aac', '-b:a', '192k']
+          : ['-c:a', 'copy']),
         '-movflags',
         '+faststart',
         stitchedVideoPath,
@@ -850,13 +832,15 @@ export async function stitchClips(options: StitchOptions): Promise<StitchResult>
         if (track.loop) {
           chain.push(`atrim=0:${totalVideoDur}`);
         }
+        // Keep amix's divisor constant even on FFmpeg 4.1, which lacks normalize=0.
+        chain.push('apad');
         filterParts.push(`[${inputIndex}:a]${chain.join(',')}${label}`);
         audioInputsForMix.push(label);
       }
 
       // End the sound with the picture here. An output limit such as -shortest also drops copied video frames.
       filterParts.push(
-        `${audioInputsForMix.join('')}amix=inputs=${audioInputsForMix.length}:duration=first:dropout_transition=2:normalize=0,atrim=end=${stitchedProbe?.videoDurationSec ?? totalVideoDur}[aout]`,
+        `${audioInputsForMix.join('')}amix=inputs=${audioInputsForMix.length}:duration=first,volume=${audioInputsForMix.length},atrim=end=${stitchedProbe?.videoDurationSec ?? totalVideoDur}[aout]`,
       );
 
       mixArgs.push(

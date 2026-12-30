@@ -1,3 +1,4 @@
+import { resolveMediaBinaries } from '../media/ffmpeg.ts';
 import { BRAND } from '../../shared/brand.ts';
 import { fixedImageRatios } from '../../shared/image-ratios.ts';
 import { execFile } from 'node:child_process';
@@ -19,11 +20,12 @@ export async function verifyBundledH3(signal?: AbortSignal) {
     `=anchor apple generic and certificate leaf[subject.OU] = "${team}"`, bundledH3], options);
 }
 
-export function bundledMediaEnv(extra?: Record<string, string>) {
+export async function bundledMediaEnv(extra?: Record<string, string>) {
+  const { ffmpeg, ffprobe } = await resolveMediaBinaries();
   return {
     ...process.env,
-    H3_FFMPEG: path.join(REPO_ROOT, 'media', 'ffmpeg'),
-    H3_FFPROBE: path.join(REPO_ROOT, 'media', 'ffprobe'),
+    ...(ffmpeg && { H3_FFMPEG: ffmpeg }),
+    ...(ffprobe && { H3_FFPROBE: ffprobe }),
     ...extra,
   };
 }

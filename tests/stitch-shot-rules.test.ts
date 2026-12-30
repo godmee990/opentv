@@ -7,13 +7,14 @@ import { test, type TestContext } from 'node:test';
 import { promisify } from 'node:util';
 import { canvasSources, matchStitchAssets, resolveStitchShots, stitchSources } from '../shared/stitch-sources.ts';
 import type { AssetRef, CanvasDocument } from '../shared/types.ts';
-import { ffmpegMedia, type StitchAudioInput } from '../server/media/ffmpeg.ts';
+import { resolveMediaBinaries, ffmpegMedia, type StitchAudioInput } from '../server/media/ffmpeg.ts';
 import { WorkflowExecutor } from '../server/workflows/executor.ts';
 import { createServer } from './fixtures/server.ts';
 import { makeValidPng, makeValidWav, VALID_MP4_BUFFER } from './fixtures/media.ts';
 import { stitchCase, stitchCases } from './helpers/stitch-cases.ts';
 
 const exec = promisify(execFile);
+const { ffmpeg } = await resolveMediaBinaries();
 const tones = 'ABCXY';
 
 async function fixture(t: TestContext, render = false) {
@@ -24,7 +25,7 @@ async function fixture(t: TestContext, render = false) {
   const { project, canvas } = await server.store.createProject({ name: 'Stitch' });
   const media: Record<string, AssetRef> = {};
   const file = path.join(root, 'clip.mp4');
-  if (render) await exec('ffmpeg', ['-f', 'lavfi', '-i', 'color=c=blue:s=160x90:d=1:r=24',
+  if (render) await exec(ffmpeg!, ['-f', 'lavfi', '-i', 'color=c=blue:s=160x90:d=1:r=24',
     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', file]);
   const video = render ? await readFile(file) : VALID_MP4_BUFFER;
   const image = makeValidPng(640, 360);
@@ -105,8 +106,8 @@ async function renderCase(server: Awaited<ReturnType<typeof createServer>>, doc:
   const result = await res.json() as { asset: AssetRef };
   assert.equal(res.status, 200, JSON.stringify(result));
   const file = path.join(root, result.asset.relativePath);
-  const { stdout: srt } = await exec('ffmpeg', ['-v', 'error', '-i', file, '-map', '0:s:0', '-f', 'srt', '-']);
-  const { stdout: pcm } = await exec('ffmpeg', ['-v', 'error', '-i', file, '-vn', '-ar', '8000',
+  const { stdout: srt } = await exec(ffmpeg!, ['-v', 'error', '-i', file, '-map', '0:s:0', '-c:s', 'text', '-f', 'srt', '-']);
+  const { stdout: pcm } = await exec(ffmpeg!, ['-v', 'error', '-i', file, '-vn', '-ar', '8000',
     '-ac', '1', '-f', 's16le', '-'], { encoding: 'buffer' });
   const cues = new Map([...srt.matchAll(/00:00:(\d+),\d+ --> [^\n]+\n([^\r\n]+)/g)].map(m => [Number(m[1]), m[2]]));
   const sub: string[] = [], voice: string[] = [];

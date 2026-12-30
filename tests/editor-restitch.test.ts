@@ -7,14 +7,15 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { createServer } from './fixtures/server.ts';
-import { buildEditorSrt, ffmpegMedia, type MediaProbeResult } from '../server/media/ffmpeg.ts';
+import { resolveMediaBinaries, buildEditorSrt, ffmpegMedia, type MediaProbeResult } from '../server/media/ffmpeg.ts';
 import { editorRenderSettings } from '../server/workflows/editor-render.ts';
 import type { AssetRef, CanvasNode, CanvasNodeData, ScriptShot } from '../shared/types.ts';
 
 const exec = promisify(execFile);
+const { ffmpeg, ffprobe } = await resolveMediaBinaries();
 
 async function inspectMovie(file: string, burned = false) {
-  const { stdout } = await exec('ffprobe', [
+  const { stdout } = await exec(ffprobe!, [
     '-v', 'error', '-show_entries', 'stream=codec_name,width,height,r_frame_rate', '-of', 'json', file,
   ]);
   const { streams } = JSON.parse(stdout) as {
@@ -30,12 +31,12 @@ async function inspectMovie(file: string, burned = false) {
     assert.equal(hasTrack, false, 'Burned captions must not create a second selectable track');
     subtitles = await readFile(sidecar, 'utf8');
     // The fixture is solid red. Bright pixels in the first cue must come from its white text.
-    const { stdout: pixels } = await exec('ffmpeg', [
+    const { stdout: pixels } = await exec(ffmpeg!, [
       '-v', 'error', '-ss', '0.5', '-i', file, '-frames:v', '1', '-pix_fmt', 'gray', '-f', 'rawvideo', '-',
     ], { encoding: 'buffer', maxBuffer: 4 * 1024 * 1024 });
     assert.ok(pixels.some(value => value > 180), 'Expected visible captions in the rendered frame');
   } else if (hasTrack) {
-    subtitles = (await exec('ffmpeg', ['-v', 'error', '-i', file, '-map', '0:s:0', '-f', 'srt', '-'])).stdout;
+    subtitles = (await exec(ffmpeg!, ['-v', 'error', '-i', file, '-map', '0:s:0', '-c:s', 'text', '-f', 'srt', '-'])).stdout;
     assert.ok(subtitles.trim(), 'Subtitle track must contain captions');
   }
   return { width: video.width, height: video.height, fps: video.r_frame_rate, subtitles };
@@ -73,7 +74,7 @@ test('OPEND-7206: card re-stitch preserves node output settings and timed captio
   const { project, canvas } = await store.createProject({ name: 'Re-stitch', aspectRatio: '16:9' });
   const clipPaths = [1, 2, 3].map(i => `assets/videos/shot-${i}.mp4`);
   const first = path.join(project.rootDir, clipPaths[0]);
-  await exec('ffmpeg', [
+  await exec(ffmpeg!, [
     '-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=160x90:d=2:r=24', '-c:v', 'libx264', first,
   ]);
   const nodes: CanvasNode[] = [];
@@ -206,7 +207,7 @@ test('editor runs and quick stitches use video duration when metadata is missing
   const { app, executor, store } = handle;
   const { project, canvas } = await store.createProject({ name: 'Caption timing' });
   const relativePath = 'assets/videos/clip.mp4';
-  await exec('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=s=160x120:d=3:r=25',
+  await exec(ffmpeg!, ['-v', 'error', '-f', 'lavfi', '-i', 'color=s=160x120:d=3:r=25',
     '-c:v', 'libx264', path.join(project.rootDir, relativePath)]);
   const asset: AssetRef = { id: 'clip', name: 'clip.mp4', kind: 'video', relativePath, createdAt: project.createdAt };
   await store.updateCanvas(project.id, canvas.id, {
@@ -242,7 +243,7 @@ test('editor runs and quick stitches use video duration when metadata is missing
     { startSec: 4, endSec: 6, text: 'Past the cut' },
   ] });
   const file = path.join(project.rootDir, manual.relativePath);
-  const { stdout } = await exec('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,duration', '-of', 'json', file]);
+  const { stdout } = await exec(ffprobe!, ['-v', 'error', '-show_entries', 'stream=codec_type,duration', '-of', 'json', file]);
   const { streams } = JSON.parse(stdout) as { streams: { codec_type: string; duration: string }[] };
   const duration = (type: string) => Number(streams.find(s => s.codec_type === type)?.duration);
   assert.ok(duration('subtitle') <= duration('video'), stdout);
@@ -264,7 +265,7 @@ test('storyboard captions follow exported video order and measured durations ins
   const { app, store } = handle;
   const { project, canvas } = await store.createProject({ name: 'Storyboard timing' });
   const paths = ['assets/videos/a.mp4', 'assets/videos/b.mp4'];
-  await exec('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=s=160x120:d=3:r=25',
+  await exec(ffmpeg!, ['-v', 'error', '-f', 'lavfi', '-i', 'color=s=160x120:d=3:r=25',
     '-c:v', 'libx264', path.join(project.rootDir, paths[0])]);
   await copyFile(path.join(project.rootDir, paths[0]), path.join(project.rootDir, paths[1]));
   const nodes: CanvasNode[] = paths.map((relativePath, i) => ({
@@ -313,8 +314,8 @@ test('timeline export resolves video and audio in their source projects and reje
   const audio = { track: 'audio-bgm', assetPath: 'assets/music.wav', sourceProjectId: music.id, startSec: 0, durationSec: 1 };
   const videoPath = path.join(footage.rootDir, video.assetPath);
   const audioPath = path.join(music.rootDir, audio.assetPath);
-  await exec('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=s=160x90:d=1', '-c:v', 'libx264', videoPath]);
-  await exec('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=duration=1', audioPath]);
+  await exec(ffmpeg!, ['-v', 'error', '-f', 'lavfi', '-i', 'color=s=160x90:d=1', '-c:v', 'libx264', videoPath]);
+  await exec(ffmpeg!, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=duration=1', audioPath]);
 
   const stitch = (clips: typeof video[], hidden = '') => app.request(`/api/projects/${project.id}/canvases/${canvas.id}/stitch?wait=1`, {
     method: 'POST',
@@ -330,7 +331,7 @@ test('timeline export resolves video and audio in their source projects and reje
   const response = await stitch([video, audio]);
   assert.equal(response.status, 200);
   const { asset } = await response.json() as { asset: AssetRef };
-  const { stdout } = await exec('ffprobe', [
+  const { stdout } = await exec(ffprobe!, [
     '-v', 'error', '-show_entries', 'stream=codec_type', '-of', 'csv=p=0', path.join(project.rootDir, asset.relativePath),
   ]);
   assert.deepEqual(stdout.trim().split(/\s+/).sort(), ['audio', 'video']);
@@ -357,7 +358,7 @@ for (const prefix of ['/api', '/api/opentv']) {
     });
     const { app, store } = handle;
     const { project } = await store.createProject({ name: 'Footage' });
-    await exec('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=duration=2', path.join(project.rootDir, 'assets/clip.wav')]);
+    await exec(ffmpeg!, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=duration=2', path.join(project.rootDir, 'assets/clip.wav')]);
     const resolve = t.mock.method(store, 'resolveAssetAbsolutePath');
     const url = `${prefix}/projects/${project.id}/media/probe?path=assets/clip.wav`;
     assert.equal((await app.request(url)).status, 404);

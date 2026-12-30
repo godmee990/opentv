@@ -1,3 +1,4 @@
+import { resolveMediaBinaries } from '../server/media/ffmpeg.ts';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -11,10 +12,11 @@ import { manageOpenDesignFixture } from './opendesign-fixture.ts';
 test('OPEND-7409: paused editor paints the current frame on entry and across project boundaries', async t => {
   const executablePath = process.env.CHROME_PATH;
   if (!executablePath || !existsSync('web/dist/index.html')) return t.skip('Requires npm run build and CHROME_PATH');
-  const ffmpeg = process.env.FFMPEG_PATH || 'ffmpeg';
+  const { ffmpeg, ffprobe } = await resolveMediaBinaries();
+  assert.ok(ffmpeg);
   const home = await mkdtemp(path.join(os.tmpdir(), 'opentv-editor-preview-'));
   const fixture = manageOpenDesignFixture(t, home);
-  fixture.setEnvironment({ HOME: home, TMPDIR: process.env.TMPDIR, PATH: process.env.PATH, OPENTV_TELEMETRY: '0' });
+  fixture.setEnvironment({ HOME: home, USERPROFILE: home, TMP: home, TEMP: home, TMPDIR: home, FFMPEG_PATH: ffmpeg, FFPROBE_PATH: ffprobe, OPENTV_TELEMETRY: '0' });
   const studio = await createServer({
     projectsDir: path.join(home, 'projects'), configPath: path.join(home, 'config.json'),
     templatesPath: path.join(home, 'templates.json'), enableWatcher: false, writeRuntimeState: false,
@@ -24,9 +26,9 @@ test('OPEND-7409: paused editor paints the current frame on entry and across pro
   const { project: source } = await studio.store.createProject({ name: 'Footage' });
 
   function makeClip(file: string, first: string, second: string) {
-    execFileSync(ffmpeg, [
+    execFileSync(ffmpeg!, [
       '-v', 'error', '-f', 'lavfi', '-i', `color=c=${first}:d=5:s=320x180:r=24`,
-      '-vf', `drawbox=color=${second}:t=fill:enable='gte(t,2)'`, '-c:v', 'libx264', file,
+      '-vf', `drawbox=color=${second}:t=fill:enable='gte(t,2)'`, '-c:v', 'libx264', '-colorspace', 'smpte170m', file,
     ]);
   }
   makeClip(path.join(source.rootDir, 'assets/source.mp4'), 'red', 'lime');
@@ -58,7 +60,7 @@ test('OPEND-7409: paused editor paints the current frame on entry and across pro
   });
 
   const { url } = await studio.listen(0, '127.0.0.1');
-  const browser = await fixture.launchBrowser({ executablePath, args: ['--no-sandbox'] });
+  const browser = await fixture.launchBrowser({ executablePath, args: ['--no-sandbox', '--force-color-profile=srgb', '--disable-gpu'] });
   const page = await browser.newPage();
   await page.setViewport({ width: 1280, height: 800 });
   await page.goto(`${url}/projects/${project.id}/canvas/${canvas.id}`);
@@ -90,7 +92,7 @@ test('OPEND-7409: paused editor paints the current frame on entry and across pro
     const frame = await page.$('.otv-ve-stage-frame');
     assert.ok(frame);
     const png = await frame.screenshot();
-    const pixel = execFileSync(ffmpeg, [
+    const pixel = execFileSync(ffmpeg!, [
       '-v', 'error', '-i', 'pipe:0', '-vf', 'crop=2:2', '-pix_fmt', 'rgb24', '-f', 'rawvideo', 'pipe:1',
     ], { input: png }).subarray(0, 3);
     assert.ok(rgb.every((channel, i) => Math.abs(pixel[i] - channel) < 20),
