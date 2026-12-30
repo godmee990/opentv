@@ -1,13 +1,14 @@
+import { canvasField, ImeSafeTextarea, ImeSafeInput } from './CanvasField';
 import { syncAdultScript } from '@shared/v2/canvas-adult-script';
 import { useEffect, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import { Badge } from 'open-design-ui/badge';
 import { Tabs, TabsIndicator, TabsList, TabsTrigger } from 'open-design-ui/tabs';
 import type { CanvasNodeData, ScriptShot } from '@shared/types';
-import { defaultAdultDirectorConfig } from '@shared/v2/canvas-adult';
+import { adultInputs, defaultAdultDirectorConfig } from '@shared/v2/canvas-adult';
 import { groupDirectorLoras, type StoryBible } from '@shared/v2/director-studio';
 import type { Lora } from '@shared/v2/lab';
-import { qualityKeys, qualityPresets } from '@shared/v2/quality';
+import { projectQuality, qualityPresets } from '@shared/v2/quality';
 import { actions } from '@/api/actions';
 import { v2 } from '@/api/v2';
 import { lab } from '@/api/lab';
@@ -23,11 +24,12 @@ type Props = { id: string; data: CanvasNodeData };
 export function Rating({ id, data }: Props) {
   const t = useI18n().canvasAdult;
   const update = useAppStore(s => s.updateNode);
+  const aspect = useAppStore(s => s.getActiveProject()?.aspectRatio);
   const video = data.nodeType === 'video';
   return <div className="nodrag">
     <Tabs variant="pill" size="mini" value={data.contentRating ?? 'normal'}
       onValueChange={value => update(id, video ? { contentRating: value === 'adult' ? 'adult' : 'normal' } : value === 'adult'
-        ? { contentRating: 'adult', adultDirector: data.adultDirector ?? defaultAdultDirectorConfig() }
+        ? { contentRating: 'adult', adultDirector: data.adultDirector ?? defaultAdultDirectorConfig(aspect) }
         : { contentRating: 'normal' }, true, true, value === 'adult' && data.nodeType === 'script' ? syncAdultScript : undefined)}>
       <TabsList aria-label={video ? t.mode : data.nodeType === 'director' ? t.director : t.script}>
         <TabsIndicator />
@@ -40,7 +42,13 @@ export function Rating({ id, data }: Props) {
 
 export function DirectorSettings({ id, data }: Props) {
   const { canvasAdult: t, v2: { qualities } } = useI18n();
-  const config = data.adultDirector ?? defaultAdultDirectorConfig();
+  const aspect = useAppStore(s => s.getActiveProject()?.aspectRatio);
+  const projectId = useAppStore(s => s.activeProjectId);
+  const canvas = useAppStore(s => s.getActiveCanvas());
+  const connected = canvas && adultInputs(canvas, id);
+  const saved = data.adultDirector ?? defaultAdultDirectorConfig();
+  const { keys: qualityKeys, qualityPreset } = projectQuality(aspect, saved.qualityPreset);
+  const config = { ...saved, qualityPreset };
   const { storyBible: bible, references, planTraceId } = config;
   const [picker, show] = useState(false);
   const [trace, open] = useState('');
@@ -50,7 +58,7 @@ export function DirectorSettings({ id, data }: Props) {
   return <div className="otv-h3 nodrag nowheel">
     <LazyStyle id="dock-adult" css={adultCss} />
     {data.nodeType === 'director' ? <div className="otv-h3-row">
-      <label>{t.target}<input type="number" min={10} max={180} value={bible.targetDurationSec}
+      <label>{t.target}<input {...canvasField()} type="number" min={10} max={180} value={bible.targetDurationSec}
         onChange={e => story({ targetDurationSec: +e.target.value })}
         onBlur={() => story({ targetDurationSec: Math.max(10, Math.min(180, Math.round(bible.targetDurationSec))) })} /></label>
       <label>{t.loraPool}<select value={bible.loraPoolPolicy}
@@ -59,7 +67,7 @@ export function DirectorSettings({ id, data }: Props) {
       </select></label>
     </div> : <details><summary>{t.bible} · {bible.targetDurationSec}s</summary>
       {(['premise', 'castNotes', 'wardrobeProgression', 'sceneDescription', 'lightingStyle', 'cameraStyle', 'soundscapeTone'] as const)
-        .map(k => <label key={k}>{t[k]}<textarea rows={2} value={bible[k]} onChange={e => story({ [k]: e.target.value })} /></label>)}
+        .map(k => <label key={k}>{t[k]}<ImeSafeTextarea rows={2} value={bible[k]} onCommit={text => story({ [k]: text })} /></label>)}
     </details>}
     <div className="otv-h3-row">
       <label>{t.quality}<select value={config.qualityPreset}
@@ -69,9 +77,12 @@ export function DirectorSettings({ id, data }: Props) {
       <Button size="xs" onClick={() => show(true)}>{t.add}</Button>
       {planTraceId && <Button size="xs" title={planTraceId} onClick={() => open(planTraceId)}>{t.trace} · {planTraceId.slice(0, 8)}</Button>}
     </div>
+    {data.nodeType === 'director' && !connected?.images.length && !connected?.video &&
+      !references.some(r => ['male', 'female', 'character', 'prev_last_frame'].includes(r.role)) &&
+      <small role="status">{t.missingSubjects}</small>}
     <div className="otv-h3-strip">{references.map(ref => <Button key={ref.id} size="xs" title={t.remove}
       onClick={() => patch({ references: references.filter(r => r !== ref) })}>
-      <img src={thumbnail(ref)} alt="" />{ref.label} ×
+      <img src={thumbnail(ref, projectId)} alt="" />{ref.label} ×
     </Button>)}</div>
     {picker && <ReferencePicker close={() => show(false)} add={ref => {
       if (!references.some(r => r.id === ref.id)) patch({ references: [...references, ref] });
@@ -155,11 +166,11 @@ export function ShotFields({ shot, change }: { shot: ScriptShot; change: (shot: 
       <option value="">{t.none}</option>
       {loras.map(l => <option key={l.id} value={l.id}>{l.displayName || l.fileName} · {l.installStatus === 'installed' ? t.installed : t.missingInstall}</option>)}
     </select></label>
-    <label>{t.strength}<input className="otv-input" type="number" min={0} max={2} step={0.05} value={shot.loraStrength ?? 0.8}
+    <label>{t.strength}<input {...canvasField('otv-input')} type="number" min={0} max={2} step={0.05} value={shot.loraStrength ?? 0.8}
       onChange={e => patch({ loraStrength: +e.target.value })} /></label>
-    <label>{t.triggers}<input type="checkbox" checked={shot.includeTriggerWords !== false}
+    <label>{t.triggers}<input {...canvasField()} type="checkbox" checked={shot.includeTriggerWords !== false}
       onChange={e => patch({ includeTriggerWords: e.target.checked })} />
-      <input className="otv-input" value={shot.customTriggerWords ?? ''} onChange={e => patch({ customTriggerWords: e.target.value })} /></label>
+      <ImeSafeInput className="otv-input" value={shot.customTriggerWords ?? ''} onCommit={text => patch({ customTriggerWords: text })} /></label>
     <label>{t.poses}<select className="otv-input" value={shot.poseImageId ?? ''} onChange={e => {
       const pose = poses.find(p => p.images.some(i => i.imageId === e.target.value));
       patch({ poseId: pose?.poseId ?? null, poseImageId: e.target.value || null });
@@ -174,6 +185,6 @@ export function ShotFields({ shot, change }: { shot: ScriptShot; change: (shot: 
       <option value="none">{t.independent}</option><option value="prev_last_frame">{t.soft}</option>
       <option value="prev_last_frame_first">{t.hard}</option>
     </select></label>
-    <label>{t.transition}<input className="otv-input" value={shot.transitionNote ?? ''} onChange={e => patch({ transitionNote: e.target.value })} /></label>
+    <label>{t.transition}<ImeSafeInput className="otv-input" value={shot.transitionNote ?? ''} onCommit={text => patch({ transitionNote: text })} /></label>
   </>;
 }

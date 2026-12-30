@@ -9,7 +9,7 @@ export function syncAdultScript(canvas: CanvasDocument, script: CanvasNode, prev
   const linked = new Set(links.filter(e => e.source === script.id).map(e => e.target));
   const existing = new Map(nodes.filter(n => n.type === 'video' && n.data.contentRating === 'adult' && linked.has(n.id))
     .map(n => [n.id, n]));
-  const images = adultInputs(canvas, owner).images;
+  const { images, video: prior } = adultInputs(canvas, owner);
   let editor = nodes.find(n => n.type === 'editor' && n.data.adultDirectorId === owner);
   const shots = (script.data.scriptShots ?? []).map((shot, index) => {
     if (shot.videoNodeId && existing.has(shot.videoNodeId)) return shot;
@@ -51,6 +51,8 @@ export function syncAdultScript(canvas: CanvasDocument, script: CanvasNode, prev
     const unchanged = !changed && !invalidateNext && !reordered && original?.before === prev?.id;
     invalidateNext = changed;
     const references = [...config.references];
+    if (prior) references.push({ id: prior.id, source: 'upstream_video_last_frame', refId: prior.id,
+      role: 'prev_last_frame', label: prior.data.label });
     if (shot.poseImageId && shot.poseId) references.push({ id: shot.poseImageId, source: 'pose_image',
       refId: shot.poseImageId, poseId: shot.poseId, role: 'pose', label: shot.poseId });
     const adultVideo = { ...defaultAdultVideoConfig(), ...video.data.adultVideo, references,

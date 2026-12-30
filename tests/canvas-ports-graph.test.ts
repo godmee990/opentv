@@ -109,6 +109,7 @@ describe('shared/canvas-ports', () => {
       [
         ['prompt', 'text'],
         ['ref_image', 'image'],
+        ['video', 'video'],
       ],
     );
 

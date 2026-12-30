@@ -1,6 +1,7 @@
+import { projectQuality } from '../../shared/v2/quality.ts';
 import { getNodeDimensions } from '../../shared/canvas-graph.ts';
 import { randomUUID } from 'node:crypto';
-import type { CanvasDocument, CanvasNode, ScriptShot } from '../../shared/types.ts';
+import type { CanvasDocument, CanvasNode, ProjectMetadata, ScriptShot } from '../../shared/types.ts';
 import { adultInputs, compileCanvasAdultManifest, defaultAdultDirectorConfig } from '../../shared/v2/canvas-adult.ts';
 import { syncAdultScript } from '../../shared/v2/canvas-adult-script.ts';
 import type { ProjectStore } from '../projects/store.ts';
@@ -9,13 +10,26 @@ import { bibleSchema, directorWriter, newShot } from './director-writer.ts';
 import { LabError } from './lab-store.ts';
 
 export async function runCanvasAdultDirectorNode({ dir, send = fetch }: CanvasH3, canvas: CanvasDocument,
-  director: CanvasNode, premise: string, build: boolean) {
-  const config = director.data.adultDirector ?? defaultAdultDirectorConfig();
+  director: CanvasNode, premise: string, build: boolean, project: ProjectMetadata, presets: string[]) {
+  const saved = director.data.adultDirector ?? defaultAdultDirectorConfig();
+  const { qualityPreset } = projectQuality(project.aspectRatio, saved.qualityPreset);
+  const config = { ...saved, qualityPreset };
+  const selected = new Set([...(director.data.presets?.characterIds ?? []), ...(canvas.consistencyLock?.characterIds ?? [])]);
+  const entities = (project.entities ?? []).filter(e => e.kind !== 'prop')
+    .map(({ id, name, kind, description, visualPrompt }) => ({
+      name, kind, description, visualPrompt, selected: selected.has(id) || premise.includes(name),
+    })).sort((a, b) => Number(b.selected) - Number(a.selected));
+  const styles = [canvas.consistencyLock?.stylePrompt, canvas.consistencyLock?.styleId, ...presets,
+    ...canvas.nodes.filter(n => n.type === 'image').flatMap(n => n.data.presets?.styleIds ?? [n.data.presets?.styleId])]
+    .filter((s): s is string => !!s);
+  const imagePrompts = canvas.nodes.filter(n => n.type === 'image' && n.data.outputAssets?.length)
+    .map(n => n.data.prompt?.trim().slice(0, 320)).filter((s): s is string => !!s);
+  const projectContext = { entities, styles: [...new Set(styles)], styleExamples: [...new Set(imagePrompts)].slice(0, 6) };
   const bible = bibleSchema.parse({ ...config.storyBible, premise: director.data.prompt?.trim() || config.storyBible.premise || premise });
-  const { images } = adultInputs(canvas, director.id);
-  const manifest = compileCanvasAdultManifest(images, null, config.references, 'none');
+  const { images, video } = adultInputs(canvas, director.id);
+  const manifest = compileCanvasAdultManifest(images, video, config.references, 'prev_last_frame');
   const plan = await directorWriter(dir, send).plan({ sessionId: director.id, selectedAssetIds: [] },
-    bible, config.qualityPreset, undefined, manifest);
+    bible, qualityPreset, undefined, manifest, projectContext);
   const adultDirector = { ...config, storyBible: plan.storyBible, planTraceId: plan.traceId };
   const scriptShots: ScriptShot[] = plan.shots.map(s => ({
     id: s.shotId, index: s.shotIndex, title: s.title, scene: s.shotScript, visualPrompt: s.shotScript,

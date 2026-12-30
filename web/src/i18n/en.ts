@@ -20,9 +20,9 @@ import { BRAND } from '../../../shared/brand.ts';
 import { labEn } from './lab.ts';
 export const en = {
   canvasAdult: {
-    director: 'Adult Director',
-    script: 'Adult Script',
-    bible: 'Story bible',
+    projectImages: 'Project and canvas images · Default role',
+    missingSubjects: 'No character reference attached. Use “+ Add asset” or connect an image node to keep characters and art style consistent.',
+    director: 'Adult Director', script: 'Adult Script', bible: 'Story bible',
     loraPool: 'LoRA Pool',
     curated_first: 'Curated first',
     installed_only: 'Installed only',

@@ -17,7 +17,7 @@ async function fixtureForDraft(t: TestContext) {
   }
   const home = await mkdtemp(path.join(os.tmpdir(), 'canvas drafts '));
   const fixture = manageOpenDesignFixture(t, home);
-  fixture.setEnvironment({ HOME: home, PATH: browserTestConfig.path, OPENTV_TELEMETRY: '0' });
+  fixture.setEnvironment({ HOME: home, USERPROFILE: home, TEMP: home, TMP: home, PATH: browserTestConfig.path, OPENTV_TELEMETRY: '0' });
   const studio = await createServer({
     projectsDir: path.join(home, 'projects'), configPath: path.join(home, 'config.json'),
     templatesPath: path.join(home, 'templates.json'), enableWatcher: false, tracking: { spmA: null },

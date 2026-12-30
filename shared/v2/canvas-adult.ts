@@ -1,6 +1,6 @@
 import type { CanvasDocument, CanvasNode } from '../types.ts';
 import { defaultBible, type StoryBible, type ContinuityMode } from './director-studio.ts';
-import type { QualityPreset } from './quality.ts';
+import { projectQuality, type QualityPreset } from './quality.ts';
 
 export type ContentRating = 'normal' | 'adult';
 export const referenceRoles = ['male', 'female', 'character', 'scene', 'prop', 'pose', 'prev_last_frame', 'other'] as const;
@@ -44,8 +44,8 @@ export interface AdultDirectorConfig {
   planTraceId?: string | null;
 }
 
-export function defaultAdultDirectorConfig(): AdultDirectorConfig {
-  return { storyBible: { ...defaultBible }, qualityPreset: 'fast', references: [] };
+export function defaultAdultDirectorConfig(aspectRatio?: string): AdultDirectorConfig {
+  return { storyBible: { ...defaultBible }, qualityPreset: projectQuality(aspectRatio).qualityPreset, references: [] };
 }
 
 export interface AdultVideoConfig {
@@ -92,11 +92,12 @@ export function compileCanvasAdultManifest(images: readonly Input[], video: Inpu
     return {
       id: n.id, refId: 'refId' in n ? n.refId : n.id,
       source: frame ? 'upstream_video_last_frame' : 'upstream_image_node',
-      role: frame ? 'prev_last_frame' : 'role' in n ? n.role : 'other',
+      role: frame ? 'prev_last_frame' : 'role' in n ? n.role : 'character',
       label: 'data' in n ? n.data.label : n.label,
     };
   }
-  const refs = [...images.map(n => upstream(n)), ...manual];
+  const refs = [...images.map(n => upstream(n)), ...manual.map(ref =>
+    ref.source === 'pose_image' ? { ...ref, role: 'pose' as const } : ref)];
   if (video && mode !== 'none') refs.push(upstream(video, true));
   const unique = new Map<string, CanvasAdultReference>();
   for (const ref of refs) {

@@ -48,17 +48,19 @@ test('signed-out adult director builds and edits a sequence in both languages', 
   for (const [locale, director, add, plan, batch, labels, options] of [
     ['en-US', 'Adult Director', '+ Add asset', 'Build Workflow', 'Generate 6-section prompts for all shots',
       ['LoRA Pool', 'Output Quality'], [
-        'Fast Test · 640×352', 'Standard Preview · 832×480', 'HD Final · 1280×736',
         'Portrait Fast · 352×640', 'Portrait Standard · 480×832', 'Portrait HD · 736×1280',
       ]],
     ['zh-CN', '成人导演', '+ 添加素材', '拆解分镜工作流', '批量生成全镜 6 段提示词',
       ['LoRA 选材', '出品质量'], [
-        '极速测试 · 640×352', '标准试片 · 832×480', '高清成片 · 1280×736',
         '竖屏极速 · 352×640', '竖屏标准 · 480×832', '竖屏高清 · 736×1280',
       ]],
   ] as const) {
     await server.providers.updateUserSettings({ locale });
-    const { project, canvas } = await server.store.createProject({ name: locale });
+    const { project, canvas } = await server.store.createProject({ name: locale, aspectRatio: '9:16' });
+    const asset = await server.store.saveAssetBuffer(project.id, { filename: 'actor.png', kind: 'image',
+      buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64') });
+    await server.store.addNode(project.id, canvas.id, { type: 'image', position: { x: 20, y: 40 },
+      data: { label: 'Anime cast', status: 'completed', outputAssets: [asset] } });
     const page = await browser.newPage();
     page.setDefaultTimeout(10000);
     await page.setViewport({ width: 1360, height: 940 });
@@ -72,19 +74,52 @@ test('signed-out adult director builds and edits a sequence in both languages', 
     try {
       await page.goto(url + '/projects/' + project.id + '/canvas/' + canvas.id, { waitUntil: 'networkidle2' });
       await page.waitForSelector('.react-flow__pane');
-      await page.mouse.click(500, 400, { button: 'right' });
+      await page.mouse.click(185, 220, { button: 'right' });
       await click(director);
       const selector = '.react-flow__node-director';
       await page.waitForSelector(selector);
       await page.$eval(selector, el => (el as HTMLElement).click());
-      await page.type(selector + ' textarea', 'Walk');
+      const field = selector + ' textarea';
+      await page.type(field, 'Walk');
+      const point = await page.$eval(field, element => {
+        const el = element as HTMLTextAreaElement;
+        const rect = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        ctx.font = style.fontSize + ' ' + style.fontFamily;
+        return { x: rect.x + (el.clientLeft + parseFloat(style.paddingLeft) + ctx.measureText('Wa').width) * rect.width / el.offsetWidth,
+          y: rect.y + 18 * rect.height / el.offsetHeight };
+      });
+      await page.mouse.click(point.x, point.y);
+      const selection = () => page.$eval(field, element => {
+        const el = element as HTMLTextAreaElement;
+        return [el.value, el.selectionStart, el.selectionEnd, document.activeElement === el];
+      });
+      assert.deepEqual(await selection(), ['Walk', 2, 2, true]);
+      await page.keyboard.type('X');
+      assert.deepEqual(await selection(), ['WaXlk', 3, 3, true]);
+      await page.keyboard.press('Backspace');
+      const session = await page.createCDPSession();
+      for (const text of ['z', 'zhong']) {
+        await session.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+      }
+      assert.deepEqual(await selection(), ['Wazhonglk', 7, 7, true]);
+      await session.send('Input.insertText', { text: '中' });
+      assert.deepEqual(await selection(), ['Wa中lk', 3, 3, true]);
+      await session.detach();
       const controls = await page.$$eval('.otv-h3-row label select', selects => selects.map(select => ({
         label: select.labels?.[0].firstChild?.textContent,
+        value: select.value,
         options: Array.from(select.options, option => option.text),
       })));
       assert.deepEqual(controls.map(control => control.label), labels);
       assert.deepEqual(controls[1].options, options);
       assert.doesNotMatch(await page.$eval('.otv-h3', el => el.textContent), /[?\uFFFD]/);
+      assert.equal(controls[1].value, 'portrait_fast');
+      await page.waitForSelector('.otv-h3 small[role=status]');
+      await click(add);
+      await click('Anime cast');
+      await page.waitForSelector('.otv-h3 small[role=status]', { hidden: true });
       await click(add);
       await click('Suitcase');
       await page.waitForSelector('.otv-h3-strip img');
@@ -92,7 +127,12 @@ test('signed-out adult director builds and edits a sequence in both languages', 
       assert.match(await answerAppConfirmation(page, 'confirm'), /OpenRouter/);
       await page.waitForSelector('.otv-shot-mini');
       const graph = await server.store.getCanvas(project.id, canvas.id);
-      assert.deepEqual(graph.nodes.map(n => n.type).sort(), ['director', 'editor', 'script', 'video', 'video']);
+      assert.deepEqual(graph.nodes.map(n => n.type).sort(), ['director', 'editor', 'image', 'script', 'video', 'video']);
+      assert.equal(graph.nodes.find(n => n.type === 'director')?.data.prompt, 'Wa中lk');
+      for (const video of graph.nodes.filter(n => n.type === 'video')) {
+        assert.equal(video.data.adultVideo?.qualityPreset, 'portrait_fast');
+        assert.deepEqual(video.data.adultVideo?.references.map(r => [r.role, r.refId]), [['character', asset.relativePath], ['prop', 'prop']]);
+      }
       await page.$$eval('.otv-shot-mini', els => (els[1] as HTMLElement).click());
       await page.waitForSelector('select[name=lora] option[value="' + other.id + '"]');
       await page.select('select[name=lora]', other.id);

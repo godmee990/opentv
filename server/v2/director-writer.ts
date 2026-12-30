@@ -1,3 +1,4 @@
+import { referenceGuidance, rolePolicy } from './reference-guidance.ts';
 import type { compileCanvasAdultManifest } from '../../shared/v2/canvas-adult.ts';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -48,6 +49,12 @@ function parseJsonObject(text: string): unknown {
 }
 
 type Base = Pick<DirectorShot, 'sessionId' | 'selectedAssetIds'>;
+type ProjectContext = {
+  entities: { name: string; kind: string; description: string; visualPrompt: string; selected: boolean }[];
+  styles: string[];
+  styleExamples: string[];
+};
+
 type Manifest = ReturnType<typeof compileCanvasAdultManifest>;
 
 export function newShot(base: Base, index: number, preset: QualityPreset): DirectorShot {
@@ -95,7 +102,7 @@ export function directorWriter(dir: string, send: typeof fetch) {
     }
   }
 
-  async function plan(base: Base, storyBible: StoryBible, preset: QualityPreset, shotCountHint?: number, manifest?: Manifest) {
+  async function plan(base: Base, storyBible: StoryBible, preset: QualityPreset, shotCountHint?: number, manifest?: Manifest, projectContext?: ProjectContext) {
     const pool = candidates(dir, storyBible);
     if (!pool.length) throw new LabError('No eligible LoRA');
     const poses = actionStore(dir).list(true);
@@ -107,7 +114,10 @@ export function directorWriter(dir: string, send: typeof fetch) {
     const actions = poses.map(p => ({ poseId: p.poseId, name: p.nameZh, angles: p.images
       .filter(i => i.downloadStatus === 'downloaded').map(i => [i.imageId, i.angleEn]),
       loras: p.bindings.filter(b => pool.some(a => a.id === b.loraId)).map(b => b.loraId) }));
-    const { data, traceId } = await ask('sequence_plan', { storyBible, shotCountHint, catalog, actions, manifest });
+    const { data, traceId } = await ask('sequence_plan', { storyBible, shotCountHint, catalog, actions, manifest,
+      projectContext, referenceRules: manifest?.map(referenceGuidance),
+      continuity: projectContext && 'Use the exact project characters, prioritizing selected entities. Keep their names, appearance, wardrobe, scene and art style in castNotes, wardrobeProgression, sceneDescription and every shot. Use image prompt examples only as art style cues. Never substitute generic actors or change illustrated styles to live action.',
+    });
     const result = planSchema.safeParse(data);
     if (!result.success) throw new LabError('Invalid shot plan · ' + traceId, 502);
     const shots = result.data.shots.sort((a,b) => phases.indexOf(a.phase) - phases.indexOf(b.phase)).map((row, i) => {
@@ -131,7 +141,19 @@ export function directorWriter(dir: string, send: typeof fetch) {
         if (!remaining) break;
       }
     }
-    return { shots, storyBible: { ...storyBible, ...result.data.storyBible }, traceId };
+    const bible = { ...storyBible, ...result.data.storyBible };
+    if (projectContext) {
+      const { entities, styles } = projectContext;
+      for (const entity of entities) {
+        const field = entity.kind === 'character' ? 'castNotes' : 'sceneDescription';
+        const details = [entity.name, entity.description, entity.visualPrompt].filter(Boolean).join(' · ');
+        if (!bible[field].includes(details)) bible[field] = [details, bible[field]].filter(Boolean).join('\n');
+      }
+      for (const style of styles) {
+        if (!bible.sceneDescription.includes(style)) bible.sceneDescription = [style, bible.sceneDescription].filter(Boolean).join('\n');
+      }
+    }
+    return { shots, storyBible: bible, traceId };
   }
 
   async function expand(storyBible: StoryBible, s: DirectorShot, prev?: DirectorShot, polish = false, canvasManifest?: Manifest) {
@@ -148,6 +170,7 @@ export function directorWriter(dir: string, send: typeof fetch) {
       title: s.title, phase: s.phase, durationSec: s.durationSec, shotScript: s.shotScript, transitionNote: s.transitionNote,
       loraId: item.id, card: s.useLoraCard ? readCard(dir, item.id) : undefined,
       triggers: s.includeTriggerWords ? s.customTriggerWords ?? item.triggerWords : '', manifest,
+      rolePolicy, referenceRules: manifest.map(referenceGuidance),
       prompts: polish ? { ref2vaPromptZh: s.ref2vaPromptZh, ref2vaPromptEn: s.ref2vaPrompt } : undefined,
     }, polish && frame ? { path: s.continuityFramePath!, refTag: frame.refTag } : undefined);
     const parsed = z.object({ ref2vaPromptZh: section, ref2vaPromptEn: section }).safeParse(data);

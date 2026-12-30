@@ -9,7 +9,7 @@ export const NODE_CONNECTION_WHITELIST: Record<NodeType, readonly NodeType[]> = 
   director: ['text', 'image', 'video', 'stage3d', 'audio', 'script'],
   image: ['text', 'image', 'video', 'editor', 'stage3d', 'script', 'director'],
   stage3d: ['text', 'image', 'video', 'editor', 'stage3d', 'script', 'director'],
-  video: ['text', 'video', 'editor', 'audio', 'script'],
+  video: ['text', 'video', 'editor', 'audio', 'script', 'director'],
   editor: ['text', 'video', 'editor', 'audio', 'script'],
   audio: ['video', 'editor', 'audio'],
 };
@@ -42,6 +42,7 @@ export function getNodeInputPorts(nodeType: NodeType, mode?: string): PortSpec[]
       return [
         { id: 'prompt', channel: 'text', labelZh: '故事/指令', labelEn: 'Brief', multiple: true },
         { id: 'ref_image', channel: 'image', labelZh: '参考图', labelEn: 'Reference Image', multiple: true },
+        { id: 'video', channel: 'video', ...referenceLabels.video },
       ];
     case 'image':
       if (

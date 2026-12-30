@@ -1,0 +1,17 @@
+.otv-node-clean-textarea.otv-director-prompt {
+  box-sizing: border-box;
+  min-height: 112px;
+  padding: var(--od-space-8);
+  border: 1px solid var(--otv-border-subtle);
+  border-radius: var(--od-radius-md);
+}
+
+.otv-director-prompt:focus {
+  outline: 2px solid var(--otv-text-2);
+  outline-offset: 1px;
+}
+
+.nodrag.select-text.cursor-text {
+  user-select: text;
+  cursor: text;
+}

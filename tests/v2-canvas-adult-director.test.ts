@@ -1,3 +1,5 @@
+import { projectQuality, outputSize } from '../shared/v2/quality.ts';
+import { directorWriter, newShot } from '../server/v2/director-writer.ts';
 import { getDirectorBranches } from '../shared/canvas-graph.ts';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -39,7 +41,10 @@ test('adult plan, edit, expand and render a mixed canvas in dependency order', a
   const { ffmpeg, ffprobe } = await resolveMediaBinaries();
   const clip = join(dir, 'clip.mp4');
   const store = new ProjectStore(join(dir, 'projects'));
-  const { project, canvas } = await store.createProject({ name: 'Test' });
+  const { project, canvas } = await store.createProject({ name: 'Test', aspectRatio: '9:16' });
+  await store.updateProject(project.id, { entities: ['陆远', '林舒'].map(name => ({
+    id: name, kind: 'character', name, description: 'Traveler', visualPrompt: 'anime style',
+  })) });
   const ids = [project.id, canvas.id] as const;
   const forms: FormData[] = [];
   const payloads: string[] = [];
@@ -74,6 +79,12 @@ test('adult plan, edit, expand and render a mixed canvas in dependency order', a
   assert.equal(plan.node.data.status, 'completed', plan.node.data.errorMessage);
   assert.deepEqual(plan.canvas.nodes.find(n => n.id === normal.id), normal);
   assert.match(payloads[0], /<Picture 2>/);
+  const context = JSON.parse(payloads[0]);
+  assert.deepEqual(context.projectContext.entities.map((e: { name: string }) => e.name), ['陆远', '林舒']);
+  assert.equal(context.manifest[0].role, 'character');
+  assert.match(plan.node.data.adultDirector!.storyBible.castNotes, /陆远/);
+  assert.match(plan.node.data.adultDirector!.storyBible.castNotes, /林舒/);
+  assert.equal(plan.node.data.adultDirector!.qualityPreset, 'portrait_fast');
   const scriptNode = plan.canvas.nodes.find(n => n.type === 'script')!;
   const shots = scriptNode.data.scriptShots!;
   const [a, b] = shots.map(s => s.videoNodeId!);
@@ -103,6 +114,7 @@ test('adult plan, edit, expand and render a mixed canvas in dependency order', a
   assert.equal(result.status, 200, await result.text());
   assert.match(payloads[2], /<Picture 3>/);
   assert.match(payloads[2], /dusk/);
+  assert.match(payloads[2], /anime style/);
   assert.match(payloads[2], /turn left/);
   const saved = await store.getCanvas(...ids);
   for (const shot of saved.nodes.find(n => n.id === scriptNode.id)!.data.scriptShots!) {
@@ -137,6 +149,7 @@ test('plan-only and replanning preserve a normal branch and shared editor inputs
   const { node: video } = await store.addNode(...ids, { type: 'video' });
   const { node: director } = await store.addNode(...ids, { type: 'director',
     data: { contentRating: 'adult', prompt: 'Walk', autoCreateWorkflow: false } });
+  await store.connectNodes(...ids, { source: video.id, target: director.id });
   const send: typeof fetch = async () => Response.json({ choices: [{ message: { content: JSON.stringify({
     storyBible: {}, shots: ['warmup', 'setup'].map(phase => ({ phase, title: phase, loraId: lora.id,
       shotScript: 'Walk', durationSec: 5 })),
@@ -153,8 +166,39 @@ test('plan-only and replanning preserve a normal branch and shared editor inputs
   await store.connectNodes(...ids, { source: video.id, target: editor.id });
   const next = await build();
   assert.equal(next.canvas.nodes.length, 8);
+  for (const node of next.canvas.nodes.filter(n => n.data.adultVideo)) {
+    assert.deepEqual(node.data.adultVideo!.references.map(r => [r.source, r.refId, r.role]),
+      [['upstream_video_last_frame', video.id, 'prev_last_frame']]);
+  }
   assert.ok(next.canvas.edges.some(e => e.source === video.id && e.target === editor.id));
   assert.ok(next.canvas.edges.some(e => e.source === normal.id && e.target === script.id));
   assert.deepEqual(next.canvas.nodes.find(n => n.id === normal.id), normal);
   assert.equal(next.canvas.nodes.find(n => n.id === script.id)?.data.contentRating, 'normal');
+});
+
+test('canvas project quality preserves tier and filters by orientation', () => {
+  for (const ratio of ['9:16', '3:4', '4:5']) {
+    assert.deepEqual(projectQuality(ratio).keys, ['portrait_fast', 'portrait_standard', 'portrait_hd']);
+    assert.deepEqual(outputSize(projectQuality(ratio).qualityPreset), { qualityPreset: 'portrait_fast', width: 352, height: 640 });
+    assert.equal(projectQuality(ratio, 'hd').qualityPreset, 'portrait_hd');
+  }
+  assert.deepEqual(projectQuality('16:9').keys, ['fast', 'standard', 'hd']);
+  assert.deepEqual(outputSize(projectQuality('16:9').qualityPreset), { qualityPreset: 'fast', width: 640, height: 352 });
+  assert.equal(projectQuality('16:9', 'portrait_standard').qualityPreset, 'standard');
+});
+
+test('a pose-only manifest transfers geometry without preserving mannequin identity', async t => {
+  const { dir, lora } = setup(t);
+  const payloads: string[] = [];
+  const writer = directorWriter(dir, async (_, init) => {
+    payloads.push(JSON.parse(String(init?.body)).messages.at(-1).content);
+    return Response.json({ choices: [{ message: { content: JSON.stringify({
+      ref2vaPromptEn: script('Walk'), ref2vaPromptZh: script('Walk'),
+    }) } }] });
+  });
+  const shot = newShot({ sessionId: 'test', selectedAssetIds: [] }, 1, 'fast');
+  await writer.expand(defaultAdultDirectorConfig().storyBible, { ...shot, loraId: lora.id, shotScript: 'Walk' },
+    undefined, false, [{ id: 'pose', refId: 'pose', label: 'Diagram', role: 'pose', source: 'pose_image', refTag: '<Picture 1>' }]);
+  assert.match(payloads[0], /<Picture 1>.*attribute_transfer.*camera geometry/);
+  assert.doesNotMatch(payloads[0], /fully_preserved/);
 });

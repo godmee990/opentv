@@ -1,3 +1,4 @@
+import { canvasField } from '../CanvasField';
 import { ShotFields } from '../AdultDirectorControls';
 import { use, useState } from 'react';
 import { Dialog } from '@base-ui/react/dialog';
@@ -58,28 +59,28 @@ export function ScriptShotDialog({ shot, adult, count, adding, conflict, story, 
               <div className="otv-modal-body otv-confirm-body">
                 {story && <details><summary>{copy.story}</summary><p>{story}</p></details>}
                 <label>{copy.title}
-                  <input className="otv-input" name="title" value={title} onChange={e => setTitle(e.target.value)} />
+                  <input {...canvasField('otv-input')} name="title" value={title} onChange={e => setTitle(e.target.value)} />
                 </label>
                 <label>{copy.scene}
-                  <textarea className="otv-textarea" name="scene" rows={3} value={scene} onChange={e => setScene(e.target.value)} />
+                  <textarea {...canvasField("otv-textarea")} name="scene" rows={3} value={scene} onChange={e => setScene(e.target.value)} />
                 </label>
                 <div className="otv-shot-specs">
                   <label>{copy.camera}
-                    <input className="otv-input" name="camera" value={camera} onChange={e => setCamera(e.target.value)} />
+                    <input {...canvasField('otv-input')} name="camera" value={camera} onChange={e => setCamera(e.target.value)} />
                   </label>
                   <label>{copy.duration}
-                    <input className="otv-input" name="durationSec" type="number" {...(adult ? { min: 5, max: 15 } : shotDurationBounds(durationSec, originalSec))}
+                    <input {...canvasField('otv-input')} name="durationSec" type="number" {...(adult ? { min: 5, max: 15 } : shotDurationBounds(durationSec, originalSec))}
                       step="any" required value={duration}
                       onChange={e => { setDuration(e.target.value); setTimingError(false); }} />
                   </label>
                 </div>
                 {adult && !adding && <label>#
-                  <input className="otv-input" type="number" name="position" min={1} max={count} required
+                  <input {...canvasField('otv-input')} type="number" name="position" min={1} max={count} required
                     value={draft.index} onChange={e => setDraft({ ...draft, index: +e.target.value })} />
                 </label>}
                 {adult && <ShotFields shot={draft} change={setDraft} />}
                 <label>{copy.dialogue}
-                  <textarea className="otv-textarea" name="dialogue" rows={2} value={dialogue}
+                  <textarea {...canvasField("otv-textarea")} name="dialogue" rows={2} value={dialogue}
                     onChange={e => { setDialogue(e.target.value); setTimingError(false); }} />
                 </label>
                 {(conflict || timingError) && (

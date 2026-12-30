@@ -20,7 +20,7 @@ export function shotReferences(dir: string, s: References, reserve = false) {
     const storagePath = s.continuityFramePath || '';
     const file = storagePath && lstatSync(join(dir, storagePath), { throwIfNoEntry: false });
     if (reserve || file && file.isFile() && file.size) extra.push({
-      id: 'prev_last_frame', fileName: 'prev_last_frame.jpg', storagePath, byteSize: file ? file.size : 0,
+      id: 'prev_last_frame', referenceRole: 'prev_last_frame', fileName: 'prev_last_frame.jpg', storagePath, byteSize: file ? file.size : 0,
       slotRole: 'other', mediaKind: 'image', label: 'prev_last_frame', mimeType: 'image/jpeg',
       enabledByDefault: false, sortOrder: 0, createdAt: s.createdAt,
     });
@@ -34,7 +34,7 @@ export function shotReferences(dir: string, s: References, reserve = false) {
     const file = lstatSync(join(dir, storagePath), { throwIfNoEntry: false });
     if (!file?.isFile()) throw new LabError('Missing pose image');
     extra.push({
-      id: s.poseImageId, fileName: s.poseImageId + '.png', storagePath, byteSize: file.size,
+      id: s.poseImageId, referenceRole: 'pose', fileName: s.poseImageId + '.png', storagePath, byteSize: file.size,
       slotRole: 'other', mediaKind: 'image', label: s.poseImageId, mimeType: 'image/png',
       enabledByDefault: false, sortOrder: Number.MAX_SAFE_INTEGER, createdAt: s.createdAt,
     });

@@ -20,9 +20,9 @@ import { BRAND } from '../../../shared/brand.ts';
 import { labZh } from './lab.ts';
 export const zh = {
   canvasAdult: {
-    director: '成人导演',
-    script: '成人分镜',
-    bible: '故事设定',
+    projectImages: '项目与画布图片 · 默认用途',
+    missingSubjects: '提示：当前未绑定人物参考图。点击「+ 添加素材」选择角色图，或连线图片节点，减少人物与画风偏移。',
+    director: '成人导演', script: '成人分镜', bible: '故事设定',
     loraPool: 'LoRA 选材',
     curated_first: '优秀/良好精选优先',
     installed_only: '仅已安装',

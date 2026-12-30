@@ -1,3 +1,4 @@
+import { canvasField, ImeSafeTextarea } from '../CanvasField';
 import { Rating } from '../AdultDirectorControls';
 import { useI18n } from '@/store/useI18n';
 import React, { useMemo, useState } from 'react';
@@ -89,11 +90,11 @@ export const DirectorNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       eyebrowRight={nodeData.contentRating === 'adult' ? t.director : shotCount > 0 ? (isZh ? `${shotCount} 镜` : `${shotCount} shots`) : undefined}
     >
       <Rating id={id} data={nodeData} />
-      <textarea
-        className="otv-node-clean-textarea nodrag nowheel"
+      <ImeSafeTextarea
+        className="otv-node-clean-textarea otv-director-prompt"
         rows={3}
         value={nodeData.prompt ?? ''}
-        onChange={(e) => updateNode(id, { prompt: e.target.value })}
+        onCommit={text => updateNode(id, { prompt: text })}
         placeholder={
           isZh
             ? '输入故事创意或剧本大纲，自动拆解分镜…'
@@ -102,7 +103,7 @@ export const DirectorNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       />
 
       <label className="nodrag" style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--od-space-6)', fontSize: 'var(--od-text-xs)', cursor: 'pointer' }}>
-        <input
+        <input {...canvasField()}
           type="checkbox"
           checked={nodeData.autoCreateWorkflow !== false}
           onChange={(e) => updateNode(id, { autoCreateWorkflow: e.target.checked })}

@@ -48,6 +48,7 @@ export function needsCard(item: Lora, scope = 'curated', force = false) {
 }
 
 export interface ReferenceAsset {
+  referenceRole?: import('./canvas-adult.ts').CanvasAdultRefRole;
   id: string; slotRole: typeof roles[number]; notes?: string; mediaKind: 'image' | 'video'; label: string;
   fileName: string; mimeType: string; byteSize: number; storagePath: string;
   enabledByDefault: boolean; sortOrder: number; createdAt: string;
@@ -60,8 +61,8 @@ export function orderAssets(assets: ReferenceAsset[]) {
 
 export function buildRef2vaManifest(assets: ReferenceAsset[]) {
   let pictures = 0, videos = 0;
-  return orderAssets(assets).map(({ id, fileName, slotRole, label, mediaKind, mimeType, byteSize }) => ({
-    id, slotRole, label, kind: mediaKind, name: fileName, mimeType, byteSize,
+  return orderAssets(assets).map(({ id, fileName, slotRole, referenceRole, label, mediaKind, mimeType, byteSize }) => ({
+    id, slotRole, ...(referenceRole && { role: referenceRole }), label, kind: mediaKind, name: fileName, mimeType, byteSize,
     refTag: mediaKind === 'image' ? '<Picture ' + ++pictures + '>' : '<Video ' + ++videos + '>',
   }));
 }

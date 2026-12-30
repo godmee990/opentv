@@ -1,3 +1,4 @@
+import { canvasField } from '../CanvasField';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from 'open-design-ui/button';
 import { isExternalAssetUrl, localAssetLocation } from '@shared/asset-urls';
@@ -176,7 +177,7 @@ export function RecoverableMedia({ projectId, canvasId, asset, previewKey, onRea
           </Button>
           {(state === 'missing' || state === 'wrong') && (
             <>
-              <input hidden type="file" ref={input} accept={asset.kind + '/*'} onChange={event => {
+              <input {...canvasField()} hidden type="file" ref={input} accept={asset.kind + '/*'} onChange={event => {
                 setCandidate(event.target.files?.[0]);
                 event.target.value = '';
               }} />

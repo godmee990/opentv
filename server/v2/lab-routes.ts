@@ -1,3 +1,4 @@
+import { referenceGuidance, rolePolicy } from './reference-guidance.ts';
 import { batchRoutes } from './batch-eval.ts';
 import { cardCatalog } from './card-store.ts';
 import { cardRoutes } from './lora-cards.ts';
@@ -171,7 +172,7 @@ export function labEngine(dir: string, configDir: string, send: typeof fetch) {
     const system = activeSlotIds.map(id => resolvePromptSlot(id, {}, dir).effectivePrompt).join('\n\n');
     const text = ['USER DIRECTION', input.userDraft,
       ...(input.includeTriggerWords && lora?.triggerWords.trim() ? ['LoRA trigger words: ' + lora.triggerWords] : []),
-      'LoRA notes: ' + (lora?.notes ?? ''), 'Reference manifest:', ...assetManifest.map(a => a.refTag + ': ' + a.name)].join('\n');
+      'LoRA notes: ' + (lora?.notes ?? ''), 'Reference manifest:', ...assetManifest.map(a => referenceGuidance(a) + ' ' + a.name)].join('\n');
     const attachments = assetManifest.map(({ kind, name, refTag, mimeType, byteSize }) => ({ kind, name, refTag, mimeType, byteSize }));
     const media = await Promise.all(files.map(async file =>
       'data:' + file.mimeType + ';base64,' + await readFile(join(dir, file.storagePath), 'base64')));
@@ -179,7 +180,7 @@ export function labEngine(dir: string, configDir: string, send: typeof fetch) {
     const result = await callOpenRouter(config, audit, {
       entryPoint: 'lora-test.expand', model: model.modelUsed, promptSlotId, activeSlotIds,
       params: { temperature: 0.3, maxTokens: 4096 },
-      messages: [{ role: 'system', text: system }, { role: 'user', text, attachments }],
+      messages: [{ role: 'system', text: assetManifest.some(a => a.role === 'pose') ? system + '\n' + rolePolicy : system }, { role: 'user', text, attachments }],
     }, send, media).finally(() => { if (requestId) expanding.delete(requestId); });
     const { traceId, status, httpStatus, upstreamError } = result;
     return { traceId, status, httpStatus, upstreamError, ...model, promptSlotId, activeSlotIds, assetManifest,

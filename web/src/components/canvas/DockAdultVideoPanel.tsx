@@ -1,11 +1,12 @@
+import { canvasField, ImeSafeTextarea, ImeSafeInput } from './CanvasField';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import { Badge } from 'open-design-ui/badge';
 import { Tabs, TabsIndicator, TabsList, TabsTrigger } from 'open-design-ui/tabs';
-import type { CanvasDocument, CanvasNode } from '@shared/types';
+import type { AssetItem, CanvasDocument, CanvasNode } from '@shared/types';
 import { adultInputs, compileCanvasAdultManifest, defaultAdultVideoConfig,
   type AdultVideoConfig, type CanvasAdultReference } from '@shared/v2/canvas-adult';
-import { qualityKeys, qualityPresets } from '@shared/v2/quality';
+import { projectQuality, qualityPresets } from '@shared/v2/quality';
 import type { Lora, Transfer } from '@shared/v2/lab';
 import { actions } from '@/api/actions';
 import { api } from '@/api/client';
@@ -18,18 +19,44 @@ import '@/v2/studio.css';
 import { LazyStyle } from '../common/LazyStyle';
 import adultCss from './dock-adult.css?inline';
 
-export function thumbnail(ref: CanvasAdultReference) {
+export function thumbnail(ref: CanvasAdultReference, projectId?: string | null) {
+  if (ref.source === 'project_asset' && projectId) return api.getAssetFileUrl(projectId, ref.refId);
   if (ref.source === 'pose_image') return actions.image(ref.refId, true);
   if (ref.source === 'v2_asset') return lab.file(ref.refId);
 }
 
 export function ReferencePicker({ add, close }: { add: (ref: CanvasAdultReference) => void; close: () => void }) {
+  const project = useAppStore(s => s.getActiveProject());
+  const projectId = project?.id;
+  const canvas = useAppStore(s => s.getActiveCanvas());
+  const [assets, setAssets] = useState<AssetItem[]>([]);
+  const [role, setRole] = useState<CanvasAdultReference['role']>('character');
+  const local = new Map<string, CanvasAdultReference>();
+  function include(path: string | undefined, label: string, kind = role) {
+    if (!path || !/\.(png|jpe?g|webp)$/i.test(path)) return;
+    local.set(path, { source: 'project_asset', id: path, refId: path, role: kind, label });
+  }
+  for (const asset of assets) include(asset.relativePath, asset.name);
+  for (const node of canvas?.nodes ?? []) {
+    if (node.type !== 'image') continue;
+    for (const asset of node.data.outputAssets ?? []) {
+      if (asset.kind === 'image') include(asset.relativePath, node.data.label || asset.name);
+    }
+  }
+  for (const entity of project?.entities ?? []) include(entity.refAssetPath, entity.name, entity.kind);
   const dialog = useRef<HTMLDialogElement>(null);
   const t = useI18n().canvasAdult;
   const [poses, setPoses] = useState(false);
   const [query, search] = useState('');
   const [items, setItems] = useState<CanvasAdultReference[]>([]);
   const [error, setError] = useState('');
+  useEffect(() => {
+    let active = true;
+    if (projectId) void api.listAssets(projectId, 'image')
+      .then(rows => { if (active) setAssets(rows); })
+      .catch(err => { if (active) setError(err.message); });
+    return () => { active = false; };
+  }, [projectId]);
   useEffect(() => {
     dialog.current?.showModal();
     let active = true;
@@ -51,10 +78,24 @@ export function ReferencePicker({ add, close }: { add: (ref: CanvasAdultReferenc
     <div className="otv-h3-row">
       <Button size="xs" variant={poses ? 'secondary' : 'primary'} onClick={() => setPoses(false)}>{t.assets}</Button>
       <Button size="xs" variant={poses ? 'primary' : 'secondary'} onClick={() => setPoses(true)}>{t.poses}</Button>
-      <input placeholder={t.search} value={query} onChange={e => search(e.target.value)} />
+      <input {...canvasField()} placeholder={t.search} value={query} onChange={e => search(e.target.value)} />
       <Button size="xs" variant="plain" onClick={close}>{t.close}</Button>
     </div>
     {error && <p role="alert">{error}</p>}
+    {!poses && local.size > 0 && <>
+      <label className="otv-h3-row">{t.projectImages}
+        <select value={role} onChange={e => setRole(e.target.value as typeof role)}>
+          {(['character', 'male', 'female', 'scene', 'prop'] as const).map(k => <option key={k} value={k}>{t[k]}</option>)}
+        </select>
+      </label>
+      <div className="otv-h3-grid">
+        {[...local.values()].filter(i => i.label.toLowerCase().includes(query.toLowerCase())).map(i =>
+          <Button key={i.id} variant="plain" onClick={() => { add(i); close(); }}>
+            <img loading="lazy" src={thumbnail(i, project?.id)} alt="" />{i.label}
+          </Button>)}
+      </div>
+      <strong>{t.assets}</strong>
+    </>}
     <div className="otv-h3-grid">
       {items.filter(i => i.label.toLowerCase().includes(query.toLowerCase())).map(i =>
         <Button key={i.id} variant="plain" onClick={() => { add(i); close(); }}>
@@ -74,12 +115,15 @@ export function DockAdultVideoPanel({ node, canvas, running }: { node: CanvasNod
   const update = useAppStore(s => s.updateNode);
   const run = useAppStore(s => s.runNode);
   const config = { ...defaultAdultVideoConfig(), ...node.data.adultVideo };
+  const aspect = useAppStore(s => s.getActiveProject()?.aspectRatio);
+  const { keys: qualityKeys, qualityPreset } = projectQuality(aspect, config.qualityPreset);
+  config.qualityPreset = qualityPreset;
   const { references, continuityMode, loraId } = config;
   function patch(data: Partial<AdultVideoConfig>) {
     const active = useAppStore.getState().getActiveCanvas();
     if (active?.id !== canvas.id) return;
     const current = active.nodes.find(n => n.id === node.id);
-    if (current) update(node.id, { adultVideo: { ...config, ...current.data.adultVideo, ...data } });
+    if (current) update(node.id, { adultVideo: { ...config, ...current.data.adultVideo, qualityPreset, ...data } });
   }
   const [picker, setPicker] = useState(false);
   const [loras, setLoras] = useState<Lora[]>([]);
@@ -168,7 +212,7 @@ export function DockAdultVideoPanel({ node, canvas, running }: { node: CanvasNod
           const i = references.findIndex(r => r.source === ref.source && r.refId === ref.refId);
           const upstream = canvas.nodes.find(n => n.id === ref.refId);
           const file = upstream?.data.outputAssets?.[0] ?? upstream?.data.inputAssets?.[0];
-          const url = thumbnail(ref) || (file && api.getAssetFileUrl(projectId, file));
+          const url = thumbnail(ref, projectId) || (file && api.getAssetFileUrl(projectId, file));
           return <div key={ref.source + ref.refId} title={ref.label}>
             {url && (file?.kind === 'video' ? <video muted preload="metadata" src={url} /> : <img src={url} alt={ref.label} />)}
             <span>{t[ref.role]} {ref.refTag}</span>
@@ -181,7 +225,7 @@ export function DockAdultVideoPanel({ node, canvas, running }: { node: CanvasNod
         })}
       </div>
       <div className="otv-h3-row">
-        <input placeholder={t.search + ' LoRA'} value={query} onChange={e => search(e.target.value)} />
+        <input {...canvasField()} placeholder={t.search + ' LoRA'} value={query} onChange={e => search(e.target.value)} />
         <select aria-label="LoRA" disabled={transfer?.status === 'downloading'} value={loraId ?? ''} onChange={e => {
           const item = loras.find(l => l.id === e.target.value);
           setTransfer(undefined);
@@ -197,12 +241,12 @@ export function DockAdultVideoPanel({ node, canvas, running }: { node: CanvasNod
       </div>
       {transfer?.status === 'downloading' && <progress max={100} value={transfer.percent} />}
       {lora && <div className="otv-h3-row">
-        <label>{t.strength}<input type="number" min={0} max={2} step={0.1} value={config.loraStrength}
+        <label>{t.strength}<input {...canvasField()} type="number" min={0} max={2} step={0.1} value={config.loraStrength}
           onChange={e => patch({ loraStrength: Math.max(0, Math.min(2, +e.target.value)) })} /></label>
-        <label><input type="checkbox" checked={config.useLoraCard} onChange={e => patch({ useLoraCard: e.target.checked })} />{t.card}</label>
-        <label><input type="checkbox" checked={config.includeTriggerWords} onChange={e => patch({ includeTriggerWords: e.target.checked })} />{t.triggers}</label>
-        <input aria-label={t.triggers} disabled={!config.includeTriggerWords} value={config.customTriggerWords ?? lora.triggerWords}
-          onChange={e => patch({ customTriggerWords: e.target.value })} />
+        <label><input {...canvasField()} type="checkbox" checked={config.useLoraCard} onChange={e => patch({ useLoraCard: e.target.checked })} />{t.card}</label>
+        <label><input {...canvasField()} type="checkbox" checked={config.includeTriggerWords} onChange={e => patch({ includeTriggerWords: e.target.checked })} />{t.triggers}</label>
+        <ImeSafeInput aria-label={t.triggers} disabled={!config.includeTriggerWords} value={config.customTriggerWords ?? lora.triggerWords}
+          onCommit={text => patch({ customTriggerWords: text })} />
       </div>}
       <div className="otv-h3-row">
         <select aria-label={t.quality} value={config.qualityPreset} onChange={e => patch({ qualityPreset: e.target.value as AdultVideoConfig['qualityPreset'] })}>
@@ -211,7 +255,7 @@ export function DockAdultVideoPanel({ node, canvas, running }: { node: CanvasNod
         <select aria-label={t.duration} value={config.durationSec} onChange={e => patch({ durationSec: +e.target.value })}>
           {Array.from({ length: 11 }, (_, i) => <option key={i} value={5 + i}>{5 + i}s</option>)}
         </select>
-        <input type="number" min={0} placeholder={t.seed} value={node.data.seed ?? ''}
+        <input {...canvasField()} type="number" min={0} placeholder={t.seed} value={node.data.seed ?? ''}
           onChange={e => update(node.id, { seed: e.target.value ? Math.max(0, Math.floor(+e.target.value)) : undefined })} />
         <select value={config.jobType} onChange={e => patch({ jobType: e.target.value === 'replacement' ? 'replacement' : 'standard' })}>
           <option value="standard">{t.standard}</option><option value="replacement">{t.replacement}</option>
@@ -222,11 +266,11 @@ export function DockAdultVideoPanel({ node, canvas, running }: { node: CanvasNod
           <option value="none">{t.independent}</option><option value="prev_last_frame">{t.soft}</option>
           <option value="prev_last_frame_first">{t.hard}</option>
         </select></label>
-        {continuityMode !== 'none' && <label>{t.offset}<input type="number" min={0} max={15} step={0.05}
+        {continuityMode !== 'none' && <label>{t.offset}<input {...canvasField()} type="number" min={0} max={15} step={0.05}
           value={config.continuityFrameOffsetSec} onChange={e => patch({ continuityFrameOffsetSec: Math.min(15, Math.max(0, +e.target.value)) })} /></label>}
         <small>{locked ? t.hardHint : t.hint}</small>
       </div>}
-      <textarea rows={2} placeholder={t.draft} value={node.data.prompt ?? ''} onChange={e => update(node.id, { prompt: e.target.value })} />
+      <ImeSafeTextarea rows={2} placeholder={t.draft} value={node.data.prompt ?? ''} onCommit={text => update(node.id, { prompt: text })} />
       <div className="otv-h3-row">
         <Button size="xs" variant="secondary" disabled={overflow || !node.data.prompt?.trim()} onClick={() => void generate(false)}>{t.expand}</Button>
         <Button size="xs" variant="secondary" disabled={!config.ref2vaPromptZh.trim()} onClick={() => void generate(true)}>{t.translate}</Button>
@@ -234,8 +278,8 @@ export function DockAdultVideoPanel({ node, canvas, running }: { node: CanvasNod
       <Tabs value={english ? 'en' : 'zh'} variant="pill" size="mini" onValueChange={v => setEnglish(v === 'en')}>
         <TabsList><TabsIndicator /><TabsTrigger value="zh">{t.zh}</TabsTrigger><TabsTrigger value="en">{t.en}</TabsTrigger></TabsList>
       </Tabs>
-      <textarea rows={5} aria-label={english ? t.en : t.zh} value={english ? config.ref2vaPromptEn : config.ref2vaPromptZh}
-        onChange={e => patch(english ? { ref2vaPromptEn: e.target.value } : { ref2vaPromptZh: e.target.value, ref2vaZhDirty: true })} />
+      <ImeSafeTextarea rows={5} aria-label={english ? t.en : t.zh} value={english ? config.ref2vaPromptEn : config.ref2vaPromptZh}
+        onCommit={text => patch(english ? { ref2vaPromptEn: text } : { ref2vaPromptZh: text, ref2vaZhDirty: true })} />
     </fieldset>
     {busy && <span role="status">{t.waiting} · {elapsed}s</span>}
     {config.ref2vaZhDirty && <small>{t.dirty}</small>}

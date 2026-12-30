@@ -1,3 +1,4 @@
+import { ImeSafeTextarea } from '../CanvasField';
 import React, { useEffect, useRef, useState } from 'react';
 import type { NodeProps } from '@xyflow/react';
 import RiAlignLeft from 'open-design-ui/icons/align-left';
@@ -135,12 +136,12 @@ export const TextNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         </div>
       ) : (
         <>
-          <textarea
+          <ImeSafeTextarea
             ref={textareaRef}
-            className="otv-node-clean-textarea nodrag nowheel"
+            className="otv-node-clean-textarea"
             rows={5}
             value={nodeData.prompt ?? ''}
-            onChange={(e) => updateNode(id, { prompt: e.target.value })}
+            onCommit={text => updateNode(id, { prompt: text })}
             onBlur={() => {
               if (!nodeData.prompt?.trim() && !nodeData.outputText?.trim()) {
                 setEditing(false);

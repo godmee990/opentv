@@ -2292,7 +2292,7 @@ export class WorkflowExecutor {
         if (effectiveNode.type === 'director') {
           const { runCanvasAdultDirectorNode } = await import('../v2/canvas-adult-director.ts');
           const result = await runCanvasAdultDirectorNode(this.canvasH3, canvas, effectiveNode, combinedPrompt,
-            options.autoCreateWorkflow ?? effectiveNode.data.autoCreateWorkflow ?? true);
+            options.autoCreateWorkflow ?? effectiveNode.data.autoCreateWorkflow ?? true, project, await this.resolvePresetSnippets(effectiveNode));
           await checkCurrent();
           Object.assign(updatePatch, result.patch);
           const graph = result.graph;

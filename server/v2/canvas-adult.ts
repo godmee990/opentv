@@ -8,7 +8,7 @@ import type { CanvasDocument, CanvasNode } from '../../shared/types.ts';
 import { adultInputs, compileCanvasAdultManifest, defaultAdultVideoConfig, referenceRoles } from '../../shared/v2/canvas-adult.ts';
 import { buildFl2vaPrompt, continuityModes } from '../../shared/v2/director-studio.ts';
 import type { ReferenceAsset } from '../../shared/v2/lab.ts';
-import { outputSize, qualityKeys } from '../../shared/v2/quality.ts';
+import { outputSize, projectQuality, qualityKeys } from '../../shared/v2/quality.ts';
 import type { ProjectStore } from '../projects/store.ts';
 import { cardContext, readCard } from './card-store.ts';
 import { lastFrame } from './director-media.ts';
@@ -49,7 +49,7 @@ function prepare(dir: string, input: z.infer<typeof request>, canvas?: CanvasDoc
   const userDraft = input.prompt ?? node?.data.prompt ?? '';
   const shot = { userDraft, loraId: item?.id ?? '', jobType: options.jobType, contentMode: 'sensitive' as const,
     includeTriggerWords: options.includeTriggerWords, assetIds: manifest.map(m => m.refId) };
-  return { options, manifest, shot, lora, triggers };
+  return { options, manifest, shot, lora, triggers, previousId: video?.id };
 }
 
 async function resolveFiles(dir: string, scratch: string, prepared: ReturnType<typeof prepare>,
@@ -58,7 +58,7 @@ async function resolveFiles(dir: string, scratch: string, prepared: ReturnType<t
   await mkdir(join(dir, scratch), { recursive: true });
   for (const ref of prepared.manifest) {
     const frame = ref.source === 'upstream_video_last_frame';
-    if (locked && !frame) continue;
+    if (locked && ref.refId !== prepared.previousId) continue;
     let storagePath: string;
     if (ref.source === 'v2_asset') {
       const asset = labStore(dir).assets.get(ref.refId);
@@ -87,8 +87,8 @@ async function resolveFiles(dir: string, scratch: string, prepared: ReturnType<t
     const ext = extname(storagePath).toLowerCase();
     if (!['.jpg', '.jpeg', '.png', '.webp'].includes(ext)) throw new LabError('Unsupported reference image');
     files.push({
-      id: frame ? 'prev_last_frame' : ref.refId, fileName: ref.role + ' ' + ref.label + ext,
-      slotRole: 'other', sortOrder: files.length, storagePath, label: ref.label, mediaKind: 'image',
+      id: frame && ref.refId === prepared.previousId ? 'prev_last_frame' : ref.refId, fileName: ref.role + ' ' + ref.label + ext,
+      referenceRole: ref.role, slotRole: 'other', sortOrder: files.length, storagePath, label: ref.label, mediaKind: 'image',
       mimeType: 'image/' + (ext === '.jpg' ? 'jpeg' : ext.slice(1)), enabledByDefault: false,
       byteSize: (await stat(join(dir, storagePath))).size, createdAt: '',
     });
@@ -150,14 +150,14 @@ export async function runCanvasAdultVideoNode({ dir, configDir = dir, send = fet
   const { options, manifest, shot, lora, triggers } = prepared;
   if (lora && lora.installStatus !== 'installed') throw new LabError('Install the selected LoRA');
   const locked = options.continuityMode === 'prev_last_frame_first';
-  const tag = manifest.find(ref => ref.source === 'upstream_video_last_frame')?.refTag;
+  const tag = manifest.find(ref => ref.source === 'upstream_video_last_frame' && ref.refId === prepared.previousId)?.refTag;
   const en = options.ref2vaPromptEn.trim();
   let finalPrompt = en;
   if (locked) finalPrompt = buildFl2vaPrompt(en, shot.userDraft, triggers);
   else if (tag && en) finalPrompt = applyContinuityTag(en, tag, false);
   if (!finalPrompt) throw new LabError('Missing H3 prompt');
   const scratch = 'canvas-' + randomUUID();
-  const size = outputSize(options.qualityPreset);
+  const size = outputSize(projectQuality((await store.getProject(projectId)).aspectRatio, options.qualityPreset).qualityPreset);
   const engine = labEngine(dir, configDir, (url, init) => send(url, { ...init,
     signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal }));
   try {

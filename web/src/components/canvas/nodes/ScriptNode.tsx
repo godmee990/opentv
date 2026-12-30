@@ -1,3 +1,4 @@
+import { ImeSafeTextarea } from '../CanvasField';
 import { syncAdultScript } from '@shared/v2/canvas-adult-script';
 import { Rating, BatchPrompts, ShotBadges, useShotLoras } from '../AdultDirectorControls';
 import React, { useState } from 'react';
@@ -229,11 +230,11 @@ export const ScriptNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         </div>
       ) : (
         <>
-          <textarea
-            className="otv-node-clean-textarea nodrag nowheel"
+          <ImeSafeTextarea
+            className="otv-node-clean-textarea"
             rows={4}
             value={nodeData.prompt ?? ''}
-            onChange={(e) => updateNode(id, { prompt: e.target.value })}
+            onCommit={text => updateNode(id, { prompt: text })}
             placeholder={
               isZh
                 ? '描述剧情片段、故事，为你生成分镜脚本…'
