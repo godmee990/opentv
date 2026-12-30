@@ -39,7 +39,7 @@ export function Rating({ id, data }: Props) {
 }
 
 export function DirectorSettings({ id, data }: Props) {
-  const t = useI18n().canvasAdult;
+  const { canvasAdult: t, v2: { qualities } } = useI18n();
   const config = data.adultDirector ?? defaultAdultDirectorConfig();
   const { storyBible: bible, references, planTraceId } = config;
   const [picker, show] = useState(false);
@@ -53,25 +53,25 @@ export function DirectorSettings({ id, data }: Props) {
       <label>{t.target}<input type="number" min={10} max={180} value={bible.targetDurationSec}
         onChange={e => story({ targetDurationSec: +e.target.value })}
         onBlur={() => story({ targetDurationSec: Math.max(10, Math.min(180, Math.round(bible.targetDurationSec))) })} /></label>
-      <select aria-label="LoRA" value={bible.loraPoolPolicy}
+      <label>{t.loraPool}<select value={bible.loraPoolPolicy}
         onChange={e => story({ loraPoolPolicy: e.target.value as StoryBible['loraPoolPolicy'] })}>
         {(['curated_first', 'installed_only', 'all_active'] as const).map(k => <option key={k} value={k}>{t[k]}</option>)}
-      </select>
-    </div> : <details><summary>{t.bible} ? {bible.targetDurationSec}s</summary>
+      </select></label>
+    </div> : <details><summary>{t.bible} · {bible.targetDurationSec}s</summary>
       {(['premise', 'castNotes', 'wardrobeProgression', 'sceneDescription', 'lightingStyle', 'cameraStyle', 'soundscapeTone'] as const)
         .map(k => <label key={k}>{t[k]}<textarea rows={2} value={bible[k]} onChange={e => story({ [k]: e.target.value })} /></label>)}
     </details>}
     <div className="otv-h3-row">
-      <select aria-label={t.quality} value={config.qualityPreset}
+      <label>{t.quality}<select value={config.qualityPreset}
         onChange={e => patch({ qualityPreset: e.target.value as typeof config.qualityPreset })}>
-        {qualityKeys.map(k => <option key={k} value={k}>{qualityPresets[k].width}?{qualityPresets[k].height}</option>)}
-      </select>
+        {qualityKeys.map(k => <option key={k} value={k}>{qualities[k]} · {qualityPresets[k].width}×{qualityPresets[k].height}</option>)}
+      </select></label>
       <Button size="xs" onClick={() => show(true)}>{t.add}</Button>
-      {planTraceId && <Button size="xs" title={planTraceId} onClick={() => open(planTraceId)}>{t.trace} ? {planTraceId.slice(0, 8)}</Button>}
+      {planTraceId && <Button size="xs" title={planTraceId} onClick={() => open(planTraceId)}>{t.trace} · {planTraceId.slice(0, 8)}</Button>}
     </div>
     <div className="otv-h3-strip">{references.map(ref => <Button key={ref.id} size="xs" title={t.remove}
       onClick={() => patch({ references: references.filter(r => r !== ref) })}>
-      <img src={thumbnail(ref)} alt="" />{ref.label} ?
+      <img src={thumbnail(ref)} alt="" />{ref.label} ×
     </Button>)}</div>
     {picker && <ReferencePicker close={() => show(false)} add={ref => {
       if (!references.some(r => r.id === ref.id)) patch({ references: [...references, ref] });
@@ -112,7 +112,7 @@ export function BatchPrompts({ id, data }: Props) {
   }
   return <div className="nodrag">
     <Button variant="primary" size="sm" disabled={!!progress || !shots.length} onClick={() => void expand()}>
-      {progress ? t.waiting + ' ' + progress + '/' + shots.length + ' ? ' + elapsed + 's' : t.batch}
+      {progress ? t.waiting + ' ' + progress + '/' + shots.length + ' · ' + elapsed + 's' : t.batch}
     </Button>
     {shots.map(s => s.expandTraceId && <Button key={s.id} size="xs" title={s.expandTraceId}
       onClick={() => open(s.expandTraceId!)}>{t.trace} #{s.index}</Button>)}
@@ -134,7 +134,7 @@ export function ShotBadges({ shot, loras }: { shot: ScriptShot; loras: Lora[] })
   const t = useI18n().canvasAdult;
   const item = loras.find(l => l.id === shot.loraId);
   return <span className="otv-shot-badges">
-    <Badge>{item ? (item.displayName || item.fileName) + ' ? ' + (item.installStatus === 'installed' ? t.installed : t.missingInstall) : shot.loraId || t.none}</Badge>
+    <Badge>{item ? (item.displayName || item.fileName) + ' · ' + (item.installStatus === 'installed' ? t.installed : t.missingInstall) : shot.loraId || t.none}</Badge>
     <Badge>{shot.continuityMode === 'prev_last_frame_first' ? t.hard : shot.continuityMode === 'prev_last_frame' ? t.soft : t.independent}</Badge>
     <Badge>{shot.ref2vaPromptEn && shot.ref2vaPromptZh ? t.ready : t.draftStatus}</Badge>
   </span>;
@@ -153,7 +153,7 @@ export function ShotFields({ shot, change }: { shot: ScriptShot; change: (shot: 
       patch({ loraId: item?.id ?? null, customTriggerWords: item?.triggerWords ?? null, loraStrength: item?.defaultStrength ?? 0.8 });
     }}>
       <option value="">{t.none}</option>
-      {loras.map(l => <option key={l.id} value={l.id}>{l.displayName || l.fileName} ? {l.installStatus === 'installed' ? t.installed : t.missingInstall}</option>)}
+      {loras.map(l => <option key={l.id} value={l.id}>{l.displayName || l.fileName} · {l.installStatus === 'installed' ? t.installed : t.missingInstall}</option>)}
     </select></label>
     <label>{t.strength}<input className="otv-input" type="number" min={0} max={2} step={0.05} value={shot.loraStrength ?? 0.8}
       onChange={e => patch({ loraStrength: +e.target.value })} /></label>
@@ -164,9 +164,9 @@ export function ShotFields({ shot, change }: { shot: ScriptShot; change: (shot: 
       const pose = poses.find(p => p.images.some(i => i.imageId === e.target.value));
       patch({ poseId: pose?.poseId ?? null, poseImageId: e.target.value || null });
     }}>
-      <option value="">?</option>
+      <option value="">—</option>
       {poses.flatMap(p => p.images.filter(i => i.downloadStatus === 'downloaded').map(i =>
-        <option key={i.imageId} value={i.imageId}>{p.nameZh} {p.englishTitle} ? {i.angleZh} {i.angleEn}</option>))}
+        <option key={i.imageId} value={i.imageId}>{p.nameZh} {p.englishTitle} · {i.angleZh} {i.angleEn}</option>))}
     </select></label>
     {error && <p role="alert">{error}</p>}
     <label>{t.continuity}<select className="otv-input" name="continuity" disabled={shot.index === 1}

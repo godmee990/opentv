@@ -69,7 +69,7 @@ function rank(l: Lora) {
 }
 
 export function DockAdultVideoPanel({ node, canvas, running }: { node: CanvasNode; canvas: CanvasDocument; running: boolean }) {
-  const t = useI18n().canvasAdult;
+  const { canvasAdult: t, v2: { qualities } } = useI18n();
   const projectId = useAppStore(s => s.activeProjectId);
   const update = useAppStore(s => s.updateNode);
   const run = useAppStore(s => s.runNode);
@@ -206,7 +206,7 @@ export function DockAdultVideoPanel({ node, canvas, running }: { node: CanvasNod
       </div>}
       <div className="otv-h3-row">
         <select aria-label={t.quality} value={config.qualityPreset} onChange={e => patch({ qualityPreset: e.target.value as AdultVideoConfig['qualityPreset'] })}>
-          {qualityKeys.map(key => <option key={key} value={key}>{qualityPresets[key].width}×{qualityPresets[key].height}</option>)}
+          {qualityKeys.map(key => <option key={key} value={key}>{qualities[key]} · {qualityPresets[key].width}×{qualityPresets[key].height}</option>)}
         </select>
         <select aria-label={t.duration} value={config.durationSec} onChange={e => patch({ durationSec: +e.target.value })}>
           {Array.from({ length: 11 }, (_, i) => <option key={i} value={5 + i}>{5 + i}s</option>)}

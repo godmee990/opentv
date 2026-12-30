@@ -45,9 +45,17 @@ test('signed-out adult director builds and edits a sequence in both languages', 
   fixture.trackStudio(server);
   const { url } = await server.listen(0, '127.0.0.1');
   const browser = await fixture.launchBrowser({ executablePath, headless: true, args: ['--disable-gpu'] });
-  for (const [locale, director, add, plan, batch] of [
-    ['en-US', 'Adult Director', '+ Add asset', 'Build Workflow', 'Generate 6-section prompts for all shots'],
-    ['zh-CN', '成人导演', '+ 添加素材', '拆解分镜工作流', '批量生成全镜 6 段提示词'],
+  for (const [locale, director, add, plan, batch, labels, options] of [
+    ['en-US', 'Adult Director', '+ Add asset', 'Build Workflow', 'Generate 6-section prompts for all shots',
+      ['LoRA Pool', 'Output Quality'], [
+        'Fast Test · 640×352', 'Standard Preview · 832×480', 'HD Final · 1280×736',
+        'Portrait Fast · 352×640', 'Portrait Standard · 480×832', 'Portrait HD · 736×1280',
+      ]],
+    ['zh-CN', '成人导演', '+ 添加素材', '拆解分镜工作流', '批量生成全镜 6 段提示词',
+      ['LoRA 选材', '出品质量'], [
+        '极速测试 · 640×352', '标准试片 · 832×480', '高清成片 · 1280×736',
+        '竖屏极速 · 352×640', '竖屏标准 · 480×832', '竖屏高清 · 736×1280',
+      ]],
   ] as const) {
     await server.providers.updateUserSettings({ locale });
     const { project, canvas } = await server.store.createProject({ name: locale });
@@ -70,6 +78,13 @@ test('signed-out adult director builds and edits a sequence in both languages', 
       await page.waitForSelector(selector);
       await page.$eval(selector, el => (el as HTMLElement).click());
       await page.type(selector + ' textarea', 'Walk');
+      const controls = await page.$$eval('.otv-h3-row label select', selects => selects.map(select => ({
+        label: select.labels?.[0].firstChild?.textContent,
+        options: Array.from(select.options, option => option.text),
+      })));
+      assert.deepEqual(controls.map(control => control.label), labels);
+      assert.deepEqual(controls[1].options, options);
+      assert.doesNotMatch(await page.$eval('.otv-h3', el => el.textContent), /[?\uFFFD]/);
       await click(add);
       await click('Suitcase');
       await page.waitForSelector('.otv-h3-strip img');
