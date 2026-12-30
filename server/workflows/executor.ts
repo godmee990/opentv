@@ -43,36 +43,16 @@ import { getAllSelectedPresetIds, hasDelimitedPresetSnippet } from '../../shared
 import { computeEstimatedCostUsd } from '../../shared/model-presets.ts';
 import { applyImageScenarioToPrompt } from '../../shared/image-scenarios.ts';
 import {
-  applyNodeOverrides,
-  audioGenerationPrompt,
-  canvasMediaInputs, connectedImageAssets, getOrderedIncomingEntries,
-  explicitFrameIssue,
-  formatWorkflowValidationIssue,
-  isWorkflowSource,
-  referenceRoleConflict, lipsyncInputConflict,
-  NodeValidationError,
-  normalizeAudioMode,
-  normalizeImageMode,
-  resolveCanvasVideoMode,
-  resolveFirstLastFrameEntries,
-  upstreamTextParts,
-  validateResolvedNodeInputs,
+  applyNodeOverrides, audioGenerationPrompt, canvasMediaInputs, connectedImageAssets, getOrderedIncomingEntries,
+  explicitFrameIssue, formatWorkflowValidationIssue, isWorkflowSource,
+  referenceRoleConflict, lipsyncInputConflict, NodeValidationError, normalizeAudioMode,
+  normalizeImageMode, resolveCanvasVideoMode, resolveFirstLastFrameEntries,
+  upstreamTextParts, validateResolvedNodeInputs,
 } from '../../shared/node-validation.ts';
 import type {
-  AspectRatio,
-  AssetRef,
-  CanvasDocument,
-  CanvasEdge,
-  CanvasNode,
-  CanvasNodeData,
-  MaterialPreset,
-  NodeStatus,
-  NodeTake,
-  ProjectMetadata,
-  ModelDescriptor,
-  ScriptShot,
-  WorkflowJob,
-  VideoOrder,
+  AspectRatio, AssetRef, CanvasDocument, CanvasEdge, CanvasNode,
+  CanvasNodeData, MaterialPreset, NodeStatus, NodeTake, ProjectMetadata,
+  ModelDescriptor, ScriptShot, WorkflowJob, VideoOrder,
 } from '../../shared/types.ts';
 import { LinkError } from '../providers/link.ts';
 import {
@@ -356,6 +336,7 @@ export class WorkflowExecutor {
   onForget?: (id: string) => void;
 
   private store: ProjectStore;
+  private canvasH3: import('../v2/canvas-adult.ts').CanvasH3;
   private providers: ProviderGatewayLike;
   private tracker?: OpenTvTracker;
   private readonly onFailure?: (error: unknown) => void;
@@ -374,7 +355,9 @@ export class WorkflowExecutor {
     retention: JobRetention = {},
     tracker?: OpenTvTracker,
     onFailure?: (error: unknown) => void,
+    canvasH3?: import('../v2/canvas-adult.ts').CanvasH3,
   ) {
+    this.canvasH3 = canvasH3 ?? { dir: store.projectsRoot + '/v2-state' };
     this.onFailure = onFailure;
     this.retention = retention;
     this.store = store;
@@ -1944,8 +1927,10 @@ export class WorkflowExecutor {
     const accepted = !lookup && switched && (!isVideoEditOrder(outstanding) || replace) ? undefined : outstanding;
     let { node: effectiveNode, requiredProviderId } = !guarded && isVideoEditOrder(accepted)
       ? { node: requestedNode, requiredProviderId: undefined } : bindExecutionProvider(requestedNode, options);
-    if (!accepted && !pending) requireUpscaleReview(effectiveNode, options);
-    const requestedCount = !(replace && switched) && (effectiveNode.type === 'image' || effectiveNode.type === 'video')
+    const localH3 = effectiveNode.type === 'video' && effectiveNode.data.contentRating === 'adult';
+    if (localH3 && outstanding) throw new MediaNodeBusyError();
+    if (!localH3 && !accepted && !pending) requireUpscaleReview(effectiveNode, options);
+    const requestedCount = !localH3 && !(replace && switched) && (effectiveNode.type === 'image' || effectiveNode.type === 'video')
       ? Math.max(1, Math.min(4, Math.round(effectiveNode.data.batchCount ?? 1))) : 1;
     let succeededCount = 0;
     const startGeneration = () => trace.start({
@@ -1973,13 +1958,13 @@ export class WorkflowExecutor {
       throw terminalError;
     };
     let invalidInputs: unknown;
-    let inputs = accepted || pending ? undefined : await this.prepareAndValidateNodeInputs(
+    let inputs = localH3 || accepted || pending ? undefined : await this.prepareAndValidateNodeInputs(
       project, canvas, effectiveNode, undefined, options.signal, options.canAccessProject, options.referenceReviews?.get(nodeId), { trace },
     ).catch(error => { // Changed settings still check the original order. Only a new order needs valid inputs.
       if (!switched) return preflightFailure(error);
       invalidInputs = error;
     });
-    const reader: TakeReviewer | undefined = !pending && !accepted && !guarded && project.adaptationMeta && project.tags?.includes('adaptation') &&
+    const reader: TakeReviewer | undefined = !localH3 && !pending && !accepted && !guarded && project.adaptationMeta && project.tags?.includes('adaptation') &&
       !options.overrides?.model && !options.overrides?.mode && this.providers.reviewVideo
       ? input => this.providers.reviewVideo!({ ...input, checkAccount: options.checkAccount }) : undefined;
     const state = reader && (effectiveNode.type === 'video' || effectiveNode.type === 'image')
@@ -2085,7 +2070,7 @@ export class WorkflowExecutor {
       }
     }
 
-    const deferVideoRunning = targetNode.type === 'video' && Boolean(this.providers.checksDispatch);
+    const deferVideoRunning = !localH3 && targetNode.type === 'video' && Boolean(this.providers.checksDispatch);
     let job: WorkflowJob = existingPreJob && deferVideoRunning
       ? existingPreJob
       : this.upsertJob({
@@ -2131,7 +2116,7 @@ export class WorkflowExecutor {
     let usedModel = effectiveNode.data.model;
     let usedProviderId = effectiveNode.data.providerId;
     const checkCurrent = async () => {
-      await options.checkLogin?.();
+      if (!localH3) await options.checkLogin?.();
       await revision.check(readCanvas);
       controller.signal.throwIfAborted();
     };
@@ -2240,7 +2225,7 @@ export class WorkflowExecutor {
         throw new MediaNodeBusyError();
       }
       if (!inputs && invalidInputs) throw invalidInputs;
-      if (!inputs && !pending) throw new NodeValidationError('Video order unavailable / 视频订单不可用');
+      if (!inputs && !pending && !localH3) throw new NodeValidationError('Video order unavailable / 视频订单不可用');
       const videoMode = inputs?.videoMode;
       if (sameImageInputs(rejectedImage, imageInputs)) {
         throw new OpenDesignMediaError(effectiveNode.type === 'video' ? 'video' : 'image', 400, inputImageMessage);
@@ -2570,6 +2555,18 @@ export class WorkflowExecutor {
           }
         }
         updatePatch.outputAssets = savedRefs;
+      } else if (localH3) {
+        const { runCanvasAdultVideoNode } = await import('../v2/canvas-adult.ts');
+        const result = await runCanvasAdultVideoNode(this.canvasH3, this.store, project.id, canvas, effectiveNode,
+          controller.signal, progress => { job = this.upsertJob({ ...job, progress, status: 'running' }); });
+        usedModel = result.model;
+        usedProviderId = 'local-minimax-h3';
+        combinedPrompt = result.prompt;
+        resolvedTakeResolution = result.resolution;
+        resolvedTakeDurationSec = result.durationSec;
+        costUsd = 0;
+        updatePatch.outputAssets = [toAssetRef(result.asset)];
+        emitEvent({ type: 'assets:updated', projectId: project.id, canvasId: canvas.id, payload: { asset: result.asset } });
       } else if (effectiveNode.type === 'video') {
         const videoReview = upscale && 'kind' in upscale ? upscale : undefined;
         const isLipsync = videoMode === 'lipsync';
@@ -3073,7 +3070,7 @@ export class WorkflowExecutor {
       };
       const appendTake = await prepareTakeHistory(this.store, project.id, take, videoOrder ? latestNode : currentNode,
         pending ? pending.inputFingerprint : reviewInputs ? reviewFingerprint(reviewInputs, submittedVideoSpec) : undefined, options.canAccessProject);
-      if (!pending && !latestNode.data.model && !options.overrides?.model && usedModel) {
+      if (!localH3 && !pending && !latestNode.data.model && !options.overrides?.model && usedModel) {
         updatePatch.model = usedModel;
         if (usedProviderId) {
           updatePatch.providerId = usedProviderId;

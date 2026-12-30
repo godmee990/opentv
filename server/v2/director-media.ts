@@ -13,7 +13,9 @@ async function binary() {
   return ffmpeg;
 }
 
-export function videoSource(dir: string, run: LoraRun) {
+type Clip = Pick<LoraRun, 'runId' | 'status' | 'durationSec' | 'outputVideoPath'>;
+
+export function videoSource(dir: string, run: Clip) {
   if (!run.outputVideoPath || run.status !== 'succeeded') throw new LabError('Missing completed video');
   const path = join(dir, run.outputVideoPath);
   if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) throw new LabError('Video file missing');
@@ -28,7 +30,7 @@ async function probe(ffmpeg: string, path: string, fallback: number) {
     duration: time ? Number(time[1]) * 3600 + Number(time[2]) * 60 + Number(time[3]) : fallback };
 }
 
-export async function lastFrame(dir: string, shotId: string, run: LoraRun, offset: number) {
+export async function lastFrame(dir: string, shotId: string, run: Clip, offset: number) {
   const ffmpeg = await binary();
   const input = videoSource(dir, run);
   const { duration } = await probe(ffmpeg, input, run.durationSec);

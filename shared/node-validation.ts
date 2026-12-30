@@ -6,9 +6,8 @@ import singleImage from './single-reference-image.json' with { type: 'json' };
 import referenceLinkCopy from './reference-link-copy.json' with { type: 'json' };
 import videoErrorCopy from './video-error-copy.json' with { type: 'json' };
 import { compatibleVideoModel, isCompatibleVideoEdit, matchMedia, missingCompatibleVideo } from './media-model.ts';
-import { explicitFrameIssue, resolveFirstLastFrameEntries } from './video-frames.ts';
+import { canvasFrameIssue, explicitFrameIssue, plannedInputPaths, resolveFirstLastFrameEntries } from './video-frames.ts';
 export { explicitFrameIssue, resolveFirstLastFrameEntries } from './video-frames.ts';
-import { canvasFrameIssue, plannedInputPaths } from './video-frames.ts';
 import { BRAND } from './brand.ts';
 import { canvasPortMode, getNodeOutputPorts } from './canvas-ports.ts';
 import { hasAnySelectedPreset } from './node-presets.ts';
@@ -1358,6 +1357,7 @@ export function validateCanvasNodeInputs(
   options: NodeValidationOptions = {},
 ): NodeValidationIssue | null {
   const effectiveNode = applyNodeOverrides(node, options.overrides);
+  if (effectiveNode.type === 'video' && effectiveNode.data.contentRating === 'adult') return null;
   const conflict = lipsyncInputConflict(canvas, effectiveNode, options.locale, options.plannedUpstreamNodeIds);
   if (conflict) return conflict;
 

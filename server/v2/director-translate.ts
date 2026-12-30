@@ -26,7 +26,7 @@ export function predominantlyChinese(text: string) {
   return (prose.match(/\p{Script=Han}/gu)?.length ?? 0) > (prose.match(/[a-z]+/gi)?.length ?? 0);
 }
 
-export async function translateScript(dir: string, send: typeof fetch, session: DirectorSession,
+export async function translateScript(dir: string, send: typeof fetch, session: Pick<DirectorSession, 'model' | 'mode'>,
   source: string, target: 'English' | 'Simplified Chinese') {
   const config = settingsStore(dir).read().openrouter;
   const sequence = session.mode === 'sequence';

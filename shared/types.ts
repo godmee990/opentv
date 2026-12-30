@@ -16,10 +16,7 @@ import type {
 import type { LinkBilling } from './link-billing.ts';
 import type { NodeStylePresets } from './node-presets.ts';
 import type {
-  UiCanvasInputMode,
-  UiCanvasScrollbarMode,
-  UiLocale,
-  UiThemeMode,
+  UiCanvasInputMode, UiCanvasScrollbarMode, UiLocale, UiThemeMode,
 } from './ui-preferences.ts';
 
 export * from './agent-types.ts';
@@ -357,6 +354,8 @@ export interface AdaptProductionSettings {
 }
 
 export interface CanvasNodeData extends Record<string, unknown> {
+  contentRating?: import('./v2/canvas-adult.ts').ContentRating;
+  adultVideo?: import('./v2/canvas-adult.ts').AdultVideoConfig;
   label: string;
   nodeType: NodeType;
   status: NodeStatus;

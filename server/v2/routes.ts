@@ -1,3 +1,5 @@
+import { canvasAdultRoutes } from './canvas-adult.ts';
+import type { ProjectStore } from '../projects/store.ts';
 import { actionRoutes } from './action-routes.ts';
 import { z } from 'zod';
 import { definitions, edges, promptStore, resolvePromptSlot, stages, withPromptDirectory } from './prompt-registry.ts';
@@ -8,14 +10,14 @@ import { callOpenRouter, routerModels } from './llm-gateway.ts';
 import { checkH3 } from './local-h3.ts';
 import { labRoutes } from './lab-routes.ts';
 
-export function studioApp(dir: string, configDir = dir, env: NodeJS.ProcessEnv = {}) {
+export function studioApp(dir: string, configDir = dir, env: NodeJS.ProcessEnv = {}, store?: ProjectStore) {
   const app = new Hono();
   app.use('*', (_, next) => withPromptDirectory(dir, next));
   const home = env.HOMEDRIVE && env.HOMEPATH ? env.HOMEDRIVE + env.HOMEPATH : env.HOME;
-  return { app, studio: v2Routes(dir, fetch, configDir, home) };
+  return { app, studio: v2Routes(dir, fetch, configDir, home, store) };
 }
 
-export function v2Routes(dir: string, send: typeof fetch = fetch, configDir = dir, home?: string) {
+export function v2Routes(dir: string, send: typeof fetch = fetch, configDir = dir, home?: string, store?: ProjectStore) {
   const api = new Hono();
   const settings = settingsStore(dir);
   const audit = auditStore(dir);
@@ -91,6 +93,7 @@ export function v2Routes(dir: string, send: typeof fetch = fetch, configDir = di
       return c.json({ traceId, status, httpStatus, preview: rawResponse?.text.slice(0, 500) ?? '' });
     });
   }
+  api.route('/canvas-adult', canvasAdultRoutes(dir, send, store));
   api.route('/actions', actionRoutes(dir, send));
   api.route('/', labRoutes(dir, configDir, send, home));
   return api;

@@ -358,9 +358,9 @@ export async function createServer(
   const diagnosticsRecorder = new DiagnosticsRecorder(150, desktopFailure);
   const failure = (scope: 'job' | 'mcp' | 'template_sync' | 'pricing_sync') =>
     (error: unknown) => diagnosticsRecorder.record({ scope, errorCategory: classifyDiagnosticError(error).category });
-  const executor = new WorkflowExecutor(
-    store, createWorkflowProviderAdapter(providers), options.jobLimits, tracker, failure('job'),
-  );
+  const v2Dir = env.OPENTV_V2_DATA_DIR || path.join(store.projectsRoot, 'v2-state');
+  const executor = new WorkflowExecutor(store, createWorkflowProviderAdapter(providers), options.jobLimits,
+    tracker, failure('job'), { dir: v2Dir, configDir: path.dirname(providers.configPath) });
 
   const jobs = new HttpJobs(executor, options.jobLimits);
   let currentBaseUrl = listenerOrigin(host, configuredPort || DEFAULT_OPENTV_PORT);
@@ -395,7 +395,7 @@ export async function createServer(
     repoRoot: REPO_ROOT,
   });
 
-  const { app, studio } = studioApp(env.OPENTV_V2_DATA_DIR || path.join(store.projectsRoot, 'v2-state'), path.dirname(providers.configPath), env);
+  const { app, studio } = studioApp(v2Dir, path.dirname(providers.configPath), env, store);
   const { server, mountStream } = await createVoiceHttpServer(app, env, !!options.canAccessProject);
   boot?.watch(server);
   const http = httpShutdown(server);
