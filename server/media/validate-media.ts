@@ -1,7 +1,7 @@
 import { mediaInputError } from './asset-access.ts';
 import { templateCacheInputs } from '../projects/asset-paths.ts';
 import { FileCache } from '../file-cache.ts';
-import { spawnManaged as spawn, stopChild } from '../child-processes.ts';
+import { runMediaCommand } from './validation-command.ts';
 import { open, stat } from 'node:fs/promises';
 import { withMediaBuffer } from './media-buffer.ts';
 import { hasLocalMpegHeader, hasValidMpegTsHeader, truncatedProgramPacket } from './mpeg-headers.ts';
@@ -30,7 +30,6 @@ const PROBE_TIMEOUT_MS = 10_000;
 const DECODE_STALL_MS = 30_000;
 const MAX_DECODE_MS = 10 * 60_000;
 const VALIDATION_CONCURRENCY = 4;
-const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
 
 const IMAGE_ONLY_FORMAT_RE =
   /\b(?:image2|gif|ico|webp|bmp|png|jpeg|mjpeg|tiff|svg|psd|dds|pcx|ppm|pgm|pbm|pam|xpm|xbm|qoi|jxl)\b|_pipe\b/i;
@@ -113,92 +112,6 @@ function isAudioOnlyFormat(formatName: string): boolean {
   return AUDIO_ONLY_FORMAT_RE.test(formatName) && !VIDEO_CONTAINER_FORMAT_RE.test(formatName);
 }
 
-function runMediaCommand(
-  binary: string,
-  args: string[],
-  timeoutMs: number,
-  signal?: AbortSignal,
-  stallMs?: number,
-  streamStdout?: boolean,
-): Promise<{ stdout: string; stderr: string; exitCode: number | null; stdoutBytes: number }> {
-  signal?.throwIfAborted();
-  return new Promise((resolve, reject) => {
-    const child = spawn(binary, args, {
-      stdio: ['ignore', 'pipe', 'pipe'],
-      windowsHide: true,
-    });
-    const stdoutChunks: Buffer[] = [];
-    const stderrChunks: Buffer[] = [];
-    let stdoutBytes = 0;
-    let stdoutStoredBytes = 0;
-    let stderrBytes = 0;
-    let timedOut = false;
-    let aborted = false;
-    const terminateChild = () => { void stopChild(child); };
-
-    const onTimeout = () => {
-      timedOut = true;
-      terminateChild();
-    };
-    const timer = setTimeout(onTimeout, timeoutMs);
-    timer.unref?.();
-    const stallTimer = stallMs ? setTimeout(onTimeout, stallMs) : undefined;
-
-    const onAbort = () => {
-      aborted = true;
-      terminateChild();
-    };
-    signal?.addEventListener('abort', onAbort, { once: true });
-
-    const cleanup = () => {
-      clearTimeout(timer);
-      if (stallTimer) clearTimeout(stallTimer);
-      signal?.removeEventListener('abort', onAbort);
-    };
-
-    child.stdout?.on('data', (chunk: Buffer) => {
-      stallTimer?.refresh();
-      stdoutBytes += chunk.length;
-      if (streamStdout || stdoutStoredBytes >= MAX_OUTPUT_BYTES) return;
-      const slice = chunk.subarray(0, MAX_OUTPUT_BYTES - stdoutStoredBytes);
-      stdoutChunks.push(slice);
-      stdoutStoredBytes += slice.length;
-    });
-    child.stderr?.on('data', (chunk: Buffer) => {
-      if (stderrBytes >= MAX_OUTPUT_BYTES) return;
-      const slice = chunk.subarray(0, MAX_OUTPUT_BYTES - stderrBytes);
-      stderrChunks.push(slice);
-      stderrBytes += slice.length;
-    });
-
-    child.once('error', (err) => {
-      cleanup();
-      reject(err);
-    });
-
-    child.once('close', (code) => {
-      cleanup();
-      if (aborted || signal?.aborted) {
-        const abortErr = signal?.reason instanceof Error
-          ? signal.reason
-          : Object.assign(new Error('Media validation aborted'), { name: 'AbortError' });
-        reject(abortErr);
-        return;
-      }
-      if (timedOut) {
-        reject(new Error(`Media validation command timed out after ${timeoutMs}ms`));
-        return;
-      }
-      resolve({
-        stdout: Buffer.concat(stdoutChunks).toString('utf8'),
-        stderr: Buffer.concat(stderrChunks).toString('utf8'),
-        exitCode: code,
-        stdoutBytes,
-      });
-    });
-  });
-}
-
 function localMediaArgs(header: Buffer, formats?: string) {
   if (!formats) return [];
   // Long APP segments can make FFmpeg guess image2. Keep the single-file demuxer.
@@ -256,7 +169,12 @@ async function decodeWithFfmpeg(
         '-f', 'null', '-',
       ];
   try {
-    const res = await runMediaCommand(ffmpeg, args, MAX_DECODE_MS, signal, DECODE_STALL_MS, flacAudio);
+    let res = await runMediaCommand(ffmpeg, args, MAX_DECODE_MS, signal, DECODE_STALL_MS, flacAudio);
+    if (res.exitCode !== 0 && /Failed to set value 'empty_output_stream' for option 'abort_on'/.test(res.stderr)) {
+      const legacy = args.map(arg => arg === 'empty_output_stream' ? 'empty_output' : arg);
+      res = await runMediaCommand(ffmpeg, legacy, MAX_DECODE_MS, signal, DECODE_STALL_MS, flacAudio);
+      if (kind === 'video' && !/^frame=\s*[1-9]/m.test(res.stdout)) return { ok: false };
+    }
     if (res.exitCode === 0 && !/\[(?:error|fatal|panic)\]|filesize and duration do not match/i.test(res.stderr)) {
       if (flacAudio) {
         const streamInfo = header.readBigUInt64BE(18);
