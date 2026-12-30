@@ -1,5 +1,5 @@
 import { MediaThumbnail } from '@/components/common/MediaThumbnail';
-import { use, useEffect, useState } from 'react';
+import { lazy, Suspense, use, useEffect, useState } from 'react';
 import { Dialog } from '@base-ui/react/dialog';
 import { isSubtitlePath } from '@shared/asset-urls';
 import type { AssetItem } from '@shared/types';
@@ -14,7 +14,8 @@ import { ModelAssetIcon } from '@/components/common/ToolIcons';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { Tabs, TabsIndicator, TabsList, TabsTrigger } from 'open-design-ui/tabs';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
+import { actions } from '../../api/actions';
 import { api } from '../../api/client';
 import { PortalContainer } from '../../productRoot';
 import { buildWorkspacePath } from '../../router/paths';
@@ -22,7 +23,11 @@ import { useAppStore } from '../../store/useAppStore';
 import { useI18n } from '../../store/useI18n';
 import { LazyStyle } from '../common/LazyStyle';
 import assetsViewCss from './assets-view.css?inline';
+import { ReferenceAssets } from './ReferenceAssets';
+import '../../v2/studio.css';
 
+const AssetStudio = lazy(() => import('./AssetStudio'));
+const tabs = ['all', 'image', 'video', 'audio', 'script', 'loras', 'actions'] as const;
 const PAGE_SIZE = 24;
 const WAVE_HEIGHTS = [12, 22, 16, 30, 20, 34, 18, 28, 14, 26, 20, 32, 16, 24, 12];
 
@@ -33,7 +38,31 @@ export function AssetsView() {
   const allAssets = useAppStore((s) => s.allAssets);
   const refreshAllAssets = useAppStore((s) => s.refreshAllAssets);
 
-  const [kindFilter, setKindFilter] = useState<'all' | 'image' | 'video' | 'audio' | 'script'>('all');
+  const [params, setParams] = useSearchParams();
+  const kindFilter = tabs.find(tab => tab === params.get('tab')) ?? 'all';
+  const studio = kindFilter === 'loras' || kindFilter === 'actions';
+  const [libraries, setLibraries] = useState<Awaited<ReturnType<typeof actions.counts>>>();
+  function selectTab(value: string) {
+    const next = new URLSearchParams(params);
+    if (value === kindFilter) return;
+    next.set('tab', value);
+    setParams(next);
+    setPage(0);
+  }
+  useEffect(() => {
+    let active = true;
+    const refresh = () => actions.counts().then(counts => {
+      if (active) setLibraries(counts);
+    }).catch(() => { if (active) setLibraries(undefined); });
+    void refresh();
+    window.addEventListener('focus', refresh);
+    const timer = studio ? setInterval(refresh, 15000) : undefined;
+    return () => {
+      active = false;
+      window.removeEventListener('focus', refresh);
+      clearInterval(timer);
+    };
+  }, [studio]);
   const [query, setQuery] = useState('');
   const [page, setPage] = useState(0);
   const [preview] = useState(() => Dialog.createHandle<AssetItem>());
@@ -107,7 +136,7 @@ export function AssetsView() {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--od-space-18)' }} data-testid="assets-view">
+    <div className="otv-assets-view" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--od-space-18)' }} data-testid="assets-view">
       <LazyStyle id="otv-assets-view" css={assetsViewCss} />
       <div className="otv-page-header">
         <div>
@@ -125,7 +154,7 @@ export function AssetsView() {
           variant="pill"
           size="sm"
           value={kindFilter}
-          onValueChange={(value) => { setKindFilter(value as typeof kindFilter); setPage(0); }}
+          onValueChange={value => selectTab(String(value))}
           className="otv-od-tabs-scroll"
         >
           <TabsList aria-label={t.app.assets}>
@@ -137,6 +166,8 @@ export function AssetsView() {
                 { id: 'video', label: t.assets.videos, count: counts.video },
                 { id: 'audio', label: t.assets.audio, count: counts.audio },
                 { id: 'script', label: t.assets.scripts, count: counts.script },
+                { id: 'loras', label: t.assets.loras, count: libraries?.loras ?? '—' },
+                { id: 'actions', label: t.assets.actions, count: libraries?.actions ?? '—' },
               ] as const
             ).map((tab) => (
               <TabsTrigger key={tab.id} value={tab.id}>
@@ -147,7 +178,7 @@ export function AssetsView() {
           </TabsList>
         </Tabs>
 
-        <div className="otv-search-wrap" style={{ width: 'min(240px, 100%)', maxWidth: '100%' }}>
+        {!studio && <div className="otv-search-wrap" style={{ width: 'min(240px, 100%)', maxWidth: '100%' }}>
           <RiSearchLine size={14} className="otv-subtle" />
           <input
             type="text"
@@ -155,9 +186,13 @@ export function AssetsView() {
             value={query}
             onChange={(e) => { setQuery(e.target.value); setPage(0); }}
           />
-        </div>
+        </div>}
       </div>
 
+      {studio ? <Suspense fallback={<p>{t.v2.loading}</p>}>
+        <AssetStudio tab={kindFilter} openLab={() => selectTab('loras')} />
+      </Suspense> : <>
+      {kindFilter === 'image' && <ReferenceAssets query={query} />}
       {pages > 1 && (
         <div className="otv-form-row">
           <Button size="sm" variant="secondary" disabled={current === 0} onClick={() => setPage(current - 1)}>
@@ -289,6 +324,7 @@ export function AssetsView() {
           </Dialog.Portal>
         )}
       </Dialog.Root>
+      </>}
     </div>
   );
 }

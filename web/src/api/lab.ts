@@ -38,10 +38,13 @@ export const lab = {
   save: (item: Partial<Lora>) => item.id ? request<Lora>('/v2/loras/' + item.id, put(item))
     : request<Lora>('/v2/loras', post(item)),
   assets: () => request<ReferenceAsset[]>('/v2/assets'),
-  upload: (slotRole: string, file: File) => {
+  updateAsset: (id: string, patch: Pick<ReferenceAsset, 'label' | 'notes' | 'slotRole' | 'enabledByDefault'>) =>
+    request<ReferenceAsset>('/v2/lora-test/assets/' + id, put(patch)),
+  upload: (slotRole: ReferenceAsset['slotRole'], file: File, enabledByDefault = true) => {
     const body = new FormData();
     body.set('slotRole', slotRole);
     body.set('file', file);
+    body.set('enabledByDefault', String(enabledByDefault));
     return request<ReferenceAsset>('/v2/assets', { method: 'POST', body });
   },
   file: (id: string) => apiUrl('/v2/assets/' + id + '/file'),

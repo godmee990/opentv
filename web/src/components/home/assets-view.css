@@ -49,3 +49,25 @@
   object-fit: contain;
   background: var(--otv-inset);
 }
+
+.otv-assets-view :is(.v2-studio, .otv-filter-bar, .otv-od-tabs-scroll) { min-width: 0; max-width: 100%; }
+.otv-assets-view .v2-studio { overflow-wrap: anywhere; }
+.otv-references { border: 0; min-width: 0; margin: 0; padding: 0; }
+.otv-references h2, .otv-references + h2 { font-size: var(--od-text-md); margin: 0; }
+.otv-reference-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+  gap: var(--od-space-12);
+  margin-top: var(--od-space-12);
+}
+.otv-reference-grid form { display: grid; gap: var(--od-space-8); min-width: 0; }
+.otv-reference-grid img { width: 100%; height: 128px; object-fit: contain; }
+.otv-reference-grid span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.otv-references :is(input, select) { min-width: 0; max-width: 100%; }
+.otv-references :is(input:not([type]), select) {
+  padding: var(--od-space-6) var(--od-space-8);
+  color: inherit;
+  background: var(--otv-shell-bg);
+  border: 1px solid var(--otv-border-subtle);
+  border-radius: var(--od-radius-md);
+}

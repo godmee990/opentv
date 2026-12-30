@@ -8,6 +8,7 @@ const root = '/v2/actions/';
 const pose = (id: string) => root + 'poses/' + encodeURIComponent(id);
 const post = (data = {}) => ({ method: 'POST', body: JSON.stringify(data) });
 export const actions = {
+  counts: () => apiRequest<{ loras: number; actions: number }>(root + 'library-counts'),
   status: () => apiRequest<JobStatus>(root + 'rerank-status'),
   rerank: (poseId?: string) => apiRequest<JobStatus>(root + 'rerank-loras', post({ poseId })),
   gaps: () => apiRequest<ActionPose[]>(root + 'gaps'),
