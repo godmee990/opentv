@@ -15,6 +15,13 @@ button.otv-shot-mini {
   min-width: 0;
 }
 
+button.otv-shot-mini > .otv-shot-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--od-space-4);
+  white-space: normal;
+}
+
 .otv-shot-header {
   display: flex;
   align-items: center;

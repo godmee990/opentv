@@ -1,3 +1,4 @@
+import { isFieldEqual, patchChangesStaleKeys } from './nodeStaleness';
 import type { ProjectListIssue } from '@shared/project-list';
 import { initializeUpscale, upscalePatch } from './upscalePatch';
 import { createConfirmationRequest, type ConfirmationState } from './appConfirmation';
@@ -285,59 +286,6 @@ const STORAGE_CANVAS_INPUT = 'canvasInputMode';
 const STORAGE_CANVAS_SCROLLBARS = 'canvasScrollbarMode';
 const STORAGE_CANVAS_MINIMAP = 'canvasMinimapVisible';
 export const STORAGE_DRAWER_PINNED = 'drawerPinned';
-
-const STALE_TRIGGER_KEYS: ReadonlyArray<keyof CanvasNodeData> = [
-  'prompt',
-  'negativePrompt',
-  'dialogueText',
-  'model',
-  'providerId',
-  'mode',
-  'aspectRatio',
-  'resolution',
-  'outscale', 'videoUpscaleUrl',
-  'durationSec',
-  'generateAudio',
-  'voiceId',
-  'speakerVoice',
-  'audioTrackKind',
-  'seed',
-  'presets',
-  'inputAssets', 'imageMask', 'imageExpand', 'referenceLinks',
-  'scriptShots',
-  'outputAssets',
-  'outputText',
-];
-
-function isFieldEqual(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true;
-  if (a && b && typeof a === 'object' && typeof b === 'object') {
-    try {
-      return JSON.stringify(a) === JSON.stringify(b);
-    } catch {
-      return false;
-    }
-  }
-  return false;
-}
-
-function patchChangesStaleKeys(
-  prevData: CanvasNodeData,
-  patch: Partial<CanvasNodeData>,
-): { changed: boolean; isInputEdit: boolean } {
-  let changed = false;
-  let isInputEdit = false;
-  for (const key of STALE_TRIGGER_KEYS) {
-    if (!Object.prototype.hasOwnProperty.call(patch, key)) continue;
-    if (!isFieldEqual(prevData[key], patch[key])) {
-      changed = true;
-      if (key !== 'outputAssets' && key !== 'outputText') {
-        isInputEdit = true;
-      }
-    }
-  }
-  return { changed, isInputEdit };
-}
 
 function isSameAgentMessage(a: AgentMessage, b: AgentMessage): boolean {
   if (a === b) return true;
@@ -942,7 +890,8 @@ export interface AppState extends ConfirmationState {
       targetHandle?: string | null;
     },
   ) => CanvasNode | undefined;
-  updateNode: (nodeId: string, dataPatch: Partial<CanvasNodeData>, persist?: boolean, recordHistory?: boolean) => void;
+  updateNode: (nodeId: string, dataPatch: Partial<CanvasNodeData>, persist?: boolean, recordHistory?: boolean,
+    sync?: typeof import('@shared/v2/canvas-adult-script').syncAdultScript) => void;
   deleteNode: (nodeId: string) => void;
   deleteNodes: (nodeIds: string[]) => void;
   deleteEdges: (edgeIds: string[]) => void;
@@ -962,6 +911,8 @@ export interface AppState extends ConfirmationState {
   setSelectedEdgeIds: (ids: string[]) => void;
   toggleMinimap: () => void;
   consumeStagePrompt: (projectId: string, canvasId: string, nodeId: string, prompt: string) => void;
+  flushBeforeMutation: (projectId: string, canvasId: string) => Promise<boolean>;
+  applyRemoteCanvas: (projectId: string, canvasId: string, canvas: CanvasDocument) => void;
   saveCanvas: (projectId: string, canvasId: string, immediate?: boolean) => Promise<void>;
   saveActiveCanvas: (immediate?: boolean) => Promise<void>;
 
@@ -2621,7 +2572,7 @@ function createAppStore(
     return newNode;
   },
 
-  updateNode: (nodeId, dataPatch, persist = true, recordHistory = false) => {
+  updateNode: (nodeId, dataPatch, persist = true, recordHistory = false, sync) => {
     const { activeProjectId, activeCanvasId, canvases, locale } = get();
     if (!activeProjectId || !activeCanvasId) return;
     const key = canvasKey(activeProjectId, activeCanvasId);
@@ -2677,6 +2628,13 @@ function createAppStore(
     });
 
     let nextEdges = current.edges;
+    const script = nextNodes.find(n => n.id === nodeId);
+    if (script && sync) {
+      const graph = sync({ ...current, nodes: nextNodes }, script,
+        dataPatch.adultDirector ? [] : existingNode.data.scriptShots);
+      nextNodes = graph.nodes;
+      nextEdges = graph.edges;
+    }
     let removedIncompatible = 0;
     if (modeChanged) {
       const updatedTarget = nextNodes.find((n) => n.id === nodeId)!;
@@ -3182,6 +3140,7 @@ function createAppStore(
 
   ...canvasPersistence({ get, set, signal, canvasSaves, clientSaveId, deletingCanvases, acknowledged, hosted: Boolean(host), canvasKey }),
 
+  applyRemoteCanvas, flushBeforeMutation,
   runNode: async (nodeId, overrides, supersedeOrderId, mediaChoice) => {
     const { activeProjectId, activeCanvasId } = get();
     if (!activeProjectId || !activeCanvasId) return;

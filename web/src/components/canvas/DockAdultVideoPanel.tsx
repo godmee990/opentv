@@ -18,12 +18,12 @@ import '@/v2/studio.css';
 import { LazyStyle } from '../common/LazyStyle';
 import adultCss from './dock-adult.css?inline';
 
-function thumbnail(ref: CanvasAdultReference) {
+export function thumbnail(ref: CanvasAdultReference) {
   if (ref.source === 'pose_image') return actions.image(ref.refId, true);
   if (ref.source === 'v2_asset') return lab.file(ref.refId);
 }
 
-function ReferencePicker({ add, close }: { add: (ref: CanvasAdultReference) => void; close: () => void }) {
+export function ReferencePicker({ add, close }: { add: (ref: CanvasAdultReference) => void; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const t = useI18n().canvasAdult;
   const [poses, setPoses] = useState(false);

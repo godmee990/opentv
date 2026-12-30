@@ -1,3 +1,4 @@
+import { DirectorSettings, Rating } from './AdultDirectorControls';
 import { compatibleVideoModel } from '@shared/media-model';
 import { videoUpscaleProtocol } from '@shared/video-upscale';
 import { LipsyncService, lipsyncServicePatch } from './LipsyncService';
@@ -2445,15 +2446,10 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
     >
       {embedded && <LazyStyle id="dock-semantics" css={dockSemanticsCss} />}
       <div className={cn('otv-param-dock otv-param-dock-slim', isVisualNode && 'otv-visual-dock', sync && 'otv-sync-dock')} data-catalog-state={nodeModelCheck.catalogState}>
-        {node.type === 'video' && <Tabs variant="pill" size="mini" value={node.data.contentRating ?? 'normal'}
-          onValueChange={value => updateNode(node.id, { contentRating: value === 'adult' ? 'adult' : 'normal' })}>
-          <TabsList aria-label={translations.canvasAdult.mode}>
-            <TabsIndicator />
-            <TabsTrigger value="normal">{translations.canvasAdult.normal}</TabsTrigger>
-            <TabsTrigger value="adult">{translations.canvasAdult.adult}</TabsTrigger>
-          </TabsList>
-        </Tabs>}
-        {node.type === 'video' && node.data.contentRating === 'adult' && canvas
+        {node.type === 'video' && <Rating id={node.id} data={node.data} />}
+        {(node.type === 'director' || node.type === 'script') && node.data.contentRating === 'adult'
+          ? <DirectorSettings key={node.id} id={node.id} data={node.data} />
+          : node.type === 'video' && node.data.contentRating === 'adult' && canvas
           ? <DockAdultVideoPanel key={node.id} node={node} canvas={canvas} running={isRunning} />
           : <>
         <input

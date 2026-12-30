@@ -1,3 +1,4 @@
+import { directorPeers } from './adultDirectorMenu';
 import { useI18n } from '@/store/useI18n';
 import React, { useEffect, useRef } from 'react';
 import RiClipboardLine from 'open-design-ui/icons/clipboard-line';
@@ -46,7 +47,7 @@ export interface CanvasContextMenuProps {
   isZh: boolean;
   hasClipboard: boolean;
   staleCount: number;
-  onAddNode: (type: NodeType, flowX: number, flowY: number) => void;
+  onAddNode: (type: NodeType, flowX: number, flowY: number, adult?: boolean) => void;
   onPaste: (flowX: number, flowY: number) => void;
   onAutoLayout: () => void;
   onFitView: () => void;
@@ -95,7 +96,7 @@ export const CanvasContextMenu: React.FC<CanvasContextMenuProps> = ({
   onDeleteEdge,
   onClose,
 }) => {
-  const { canvasGroup, app } = useI18n();
+  const { canvasGroup, app, canvasAdult } = useI18n();
   const { workspace } = getTranslations(isZh ? 'zh-CN' : 'en-US');
   const showBatchRegenerate = staleCount > 1;
   const menuRef = useRef<HTMLDivElement>(null);
@@ -174,14 +175,14 @@ export const CanvasContextMenu: React.FC<CanvasContextMenuProps> = ({
             <span>{isZh ? '在此位置创建节点' : 'Add Node Here'}</span>
           </div>
 
-          {PANE_CREATE_NODES.map((item) => (
+          {directorPeers(PANE_CREATE_NODES, canvasAdult.director).map((item) => (
             <Button
-              key={item.type}
+              key={item.adult ? 'adult-director' : item.type}
               type="button"
               role="menuitem"
               variant="plain"
               className="otv-ctx-item"
-              onClick={() => runAndClose(() => onAddNode(item.type, target.flowX, target.flowY))}
+              onClick={() => runAndClose(() => onAddNode(item.type, target.flowX, target.flowY, item.adult))}
             >
               <span className="otv-ctx-item-main">
                 <span className="otv-ctx-item-icon" aria-hidden="true">

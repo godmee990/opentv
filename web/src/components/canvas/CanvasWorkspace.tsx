@@ -1,3 +1,5 @@
+import { useI18n } from '@/store/useI18n';
+import { adultDirectorData, directorPeers } from '@/components/canvas/adultDirectorMenu';
 import { CanvasGroups } from './CanvasGroups';
 import { layoutCanvasGroups } from '@shared/group-layout';
 import { applyCanvasSelection, useCanvasGroups } from './useCanvasGroups';
@@ -194,16 +196,10 @@ function oppositeHandlePosition(pos: Position): Position {
 
 function defaultDataForQuickOption(opt: UniversalQuickSpawnItem): Partial<CanvasNodeData> {
   const patch: Partial<CanvasNodeData> = {};
-  if (opt.mode) {
-    patch.mode = opt.mode;
-    if (opt.mode === 'text-to-music') {
-      patch.audioTrackKind = 'bgm';
-    } else if (opt.mode === 'text-to-sfx') {
-      patch.audioTrackKind = 'sfx';
-    } else if (opt.mode === 'text-to-speech') {
-      patch.audioTrackKind = 'voiceover';
-    }
-  }
+  if (opt.mode) patch.mode = opt.mode;
+  if (opt.mode === 'text-to-music') patch.audioTrackKind = 'bgm';
+  if (opt.mode === 'text-to-sfx') patch.audioTrackKind = 'sfx';
+  if (opt.mode === 'text-to-speech') patch.audioTrackKind = 'voiceover';
   return patch;
 }
 
@@ -370,10 +366,12 @@ const CanvasInner: React.FC = () => {
     };
   }, [spawnPicker]);
 
+  const adultLabel = useI18n().canvasAdult.director;
   const filteredSpawnNodes = useMemo(() => {
     const q = spawnQuery.trim().toLowerCase();
-    if (!q) return LIBTV_NODE_MENU;
-    return LIBTV_NODE_MENU.filter(
+    const items = directorPeers(LIBTV_NODE_MENU, adultLabel);
+    if (!q) return items;
+    return items.filter(
       (item) =>
         item.labelZh.toLowerCase().includes(q) ||
         item.labelEn.toLowerCase().includes(q) ||
@@ -381,7 +379,7 @@ const CanvasInner: React.FC = () => {
         item.descEn.toLowerCase().includes(q) ||
         item.type.toLowerCase().includes(q),
     );
-  }, [spawnQuery]);
+  }, [spawnQuery, adultLabel]);
 
   const handleSpawnUploadChange = useCallback(
     async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -497,7 +495,7 @@ const CanvasInner: React.FC = () => {
   );
 
   const spawnNodeAtCenter = useCallback(
-    (nodeType: NodeType) => {
+    (nodeType: NodeType, adult?: boolean) => {
       const ar = previewDefaultNodeAspectRatio(nodeType);
       const dim = getDefaultNodeDimensions(nodeType, ar);
       const rect = stageRef.current?.getBoundingClientRect();
@@ -524,7 +522,7 @@ const CanvasInner: React.FC = () => {
         measuredRef.current,
         ar,
       );
-      const created = addNode(nodeType, { position: pos });
+      const created = addNode(nodeType, { position: pos, data: adultDirectorData(adult) });
       if (created) {
         schedule(() => centerOnNode(created, { duration: 260 }), 40);
       }
@@ -1067,7 +1065,7 @@ const CanvasInner: React.FC = () => {
   const handleQuickConnectSelect = useCallback(
     (opt: UniversalQuickSpawnItem) => {
       if (!quickConnect || opt.disabled) return;
-      const dataPatch = defaultDataForQuickOption(opt);
+      const dataPatch: Partial<CanvasNodeData> = adultDirectorData(opt.id === 'adult-director') ?? defaultDataForQuickOption(opt);
       const targetAspectRatio =
         dataPatch.aspectRatio ?? previewDefaultNodeAspectRatio(opt.nodeType, opt.mode);
       const anchor = nodesById.get(quickConnect.anchorNodeId);
@@ -1348,7 +1346,7 @@ const CanvasInner: React.FC = () => {
       const rawNodeType = e.dataTransfer.getData(OPENTV_NODE_TYPE_MIME) as NodeType | '';
       if (rawNodeType) {
         const position = computeDropPositions(flowPos, 1)[0];
-        addNode(rawNodeType, { position });
+        addNode(rawNodeType, { position, data: adultDirectorData(rawNodeType === 'director' && !!e.dataTransfer.getData('application/x-opentv-adult')) });
         return;
       }
 
@@ -1419,9 +1417,9 @@ const CanvasInner: React.FC = () => {
     };
 
     const onAddCenter = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ nodeType?: NodeType }>).detail;
+      const detail = (ev as CustomEvent<{ nodeType?: NodeType; adult?: boolean }>).detail;
       if (!detail?.nodeType) return;
-      spawnNodeAtCenter(detail.nodeType);
+      spawnNodeAtCenter(detail.nodeType, detail.adult);
     };
 
     const onAutoLayoutEv = () => handleAutoLayout();
@@ -1701,13 +1699,13 @@ const CanvasInner: React.FC = () => {
 
   const quickConnectOptions = useMemo(() => {
     if (!quickConnect) return [];
-    return getUniversalQuickSpawnCatalog(
+    return directorPeers(getUniversalQuickSpawnCatalog(
       quickConnect.anchorType,
       quickConnect.direction,
       quickConnect.handleId,
       quickConnect.anchorMode,
-    );
-  }, [quickConnect]);
+    ), adultLabel);
+  }, [quickConnect, adultLabel]);
 
   const menuGroup = contextMenu?.kind === 'group' && groupSelected && contextMenu.nodeIds.length === selectedNodeIds.length &&
     contextMenu.nodeIds.every((id, i) => id === selectedNodeIds[i]) ? contextMenu : undefined;
@@ -2096,6 +2094,7 @@ const CanvasInner: React.FC = () => {
                   if (e.key === 'Enter' && filteredSpawnNodes.length > 0) {
                     e.preventDefault();
                     addNode(filteredSpawnNodes[0].type, {
+                      data: adultDirectorData(filteredSpawnNodes[0].adult),
                       position: { x: spawnPicker.flowX, y: spawnPicker.flowY },
                     });
                     setSpawnPicker(null);
@@ -2112,7 +2111,7 @@ const CanvasInner: React.FC = () => {
               {filteredSpawnNodes.length > 0 ? (
                 filteredSpawnNodes.map((item) => (
                   <Button
-                    key={item.type}
+                    key={item.adult ? 'adult-director' : item.type}
                     type="button"
                     variant="plain"
                     className="otv-mention-item"
@@ -2122,7 +2121,7 @@ const CanvasInner: React.FC = () => {
                         trigger: 'spawn_picker',
                         ...(activeProjectId ? { work_id: activeProjectId } : {}),
                       });
-                      addNode(item.type, { position: { x: spawnPicker.flowX, y: spawnPicker.flowY } });
+                      addNode(item.type, { data: adultDirectorData(item.adult), position: { x: spawnPicker.flowX, y: spawnPicker.flowY } });
                       setSpawnPicker(null);
                     }}
                   >
@@ -2229,13 +2228,13 @@ const CanvasInner: React.FC = () => {
             isZh={isZh}
             hasClipboard={Boolean(clipboard && clipboard.nodes.length > 0)}
             staleCount={staleIds.length}
-            onAddNode={(type, flowX, flowY) => {
+            onAddNode={(type, flowX, flowY, adult) => {
               trackUiClick('canvas_create', 'add_node', {
                 option_value: type,
                 trigger: 'context_menu',
                 ...(activeProjectId ? { work_id: activeProjectId } : {}),
               });
-              addNode(type, { position: { x: flowX, y: flowY } });
+              addNode(type, { data: adultDirectorData(adult), position: { x: flowX, y: flowY } });
             }}
             onPaste={(x, y) => grouping.paste({ x, y })}
             onAutoLayout={handleAutoLayout}

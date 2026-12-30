@@ -1,3 +1,4 @@
+import { ShotFields } from '../AdultDirectorControls';
 import { use, useState } from 'react';
 import { Dialog } from '@base-ui/react/dialog';
 import { Button } from 'open-design-ui/button';
@@ -8,6 +9,8 @@ import { useI18n } from '../../../store/useI18n';
 import { editShot, shotDialogue, shotDurationBounds, shotScene, validShot } from './scriptShotEdit';
 
 interface Props {
+  adult?: boolean;
+  count?: number;
   shot: ScriptShot;
   adding: boolean;
   conflict: boolean;
@@ -16,8 +19,9 @@ interface Props {
   onCancel: () => void;
 }
 
-export function ScriptShotDialog({ shot, adding, conflict, story, onSave, onCancel }: Props) {
+export function ScriptShotDialog({ shot, adult, count, adding, conflict, story, onSave, onCancel }: Props) {
   const { app, scriptShots: copy } = useI18n();
+  const [draft, setDraft] = useState(shot);
   const [title, setTitle] = useState(shot.title);
   const [scene, setScene] = useState(shotScene(shot));
   const [camera, setCamera] = useState(shot.camera ?? '');
@@ -26,7 +30,8 @@ export function ScriptShotDialog({ shot, adding, conflict, story, onSave, onCanc
   const [timingError, setTimingError] = useState(false);
   const durationSec = Number(duration);
   const originalSec = adding ? undefined : shot.durationSec;
-  const valid = validShot(scene, dialogue, durationSec, originalSec);
+  const valid = adult ? !!scene.trim() && Number.isInteger(durationSec) && durationSec >= 5 && durationSec <= 15
+    : validShot(scene, dialogue, durationSec, originalSec);
 
   return (
     <Dialog.Root open onOpenChange={open => { if (!open) onCancel(); }}>
@@ -43,7 +48,7 @@ export function ScriptShotDialog({ shot, adding, conflict, story, onSave, onCanc
               event.stopPropagation();
               let next;
               try {
-                next = editShot(shot, { title, scene, camera, durationSec, dialogue });
+                next = adult ? { ...draft, title, scene, visualPrompt: scene, camera, durationSec, dialogue } : editShot(shot, { title, scene, camera, durationSec, dialogue });
               } catch {
                 setTimingError(true);
                 return;
@@ -63,11 +68,16 @@ export function ScriptShotDialog({ shot, adding, conflict, story, onSave, onCanc
                     <input className="otv-input" name="camera" value={camera} onChange={e => setCamera(e.target.value)} />
                   </label>
                   <label>{copy.duration}
-                    <input className="otv-input" name="durationSec" type="number" {...shotDurationBounds(durationSec, originalSec)}
+                    <input className="otv-input" name="durationSec" type="number" {...(adult ? { min: 5, max: 15 } : shotDurationBounds(durationSec, originalSec))}
                       step="any" required value={duration}
                       onChange={e => { setDuration(e.target.value); setTimingError(false); }} />
                   </label>
                 </div>
+                {adult && !adding && <label>#
+                  <input className="otv-input" type="number" name="position" min={1} max={count} required
+                    value={draft.index} onChange={e => setDraft({ ...draft, index: +e.target.value })} />
+                </label>}
+                {adult && <ShotFields shot={draft} change={setDraft} />}
                 <label>{copy.dialogue}
                   <textarea className="otv-textarea" name="dialogue" rows={2} value={dialogue}
                     onChange={e => { setDialogue(e.target.value); setTimingError(false); }} />

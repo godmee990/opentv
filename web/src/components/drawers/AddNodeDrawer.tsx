@@ -1,3 +1,5 @@
+import { useI18n } from '@/store/useI18n';
+import { adultDirectorData, directorPeers } from '@/components/canvas/adultDirectorMenu';
 import React from 'react';
 import RiAddLine from 'open-design-ui/icons/add-line';
 import RiBox3Line from 'open-design-ui/icons/box-3-line';
@@ -102,16 +104,17 @@ export const AddNodeDrawer: React.FC = () => {
   const setActiveDrawer = useAppStore((s) => s.setActiveDrawer);
   const isZh = locale === 'zh-CN';
 
-  const handleAdd = (type: NodeType) => {
+  const label = useI18n().canvasAdult.director;
+  const handleAdd = (type: NodeType, adult?: boolean) => {
     const pid = useAppStore.getState().activeProjectId;
     trackUiClick('canvas_create', 'add_node', {
       option_value: type,
       trigger: 'left_rail',
       ...(pid ? { work_id: pid } : {}),
     });
-    useAppStore.getState().uiEvents.dispatchEvent(new CustomEvent('opentv:add-node-center', { detail: { nodeType: type } }));
+    useAppStore.getState().uiEvents.dispatchEvent(new CustomEvent('opentv:add-node-center', { detail: { nodeType: type, adult } }));
     if (document.querySelector('.otv-flow-wrap') === null) {
-      addNode(type);
+      addNode(type, { data: adultDirectorData(adult) });
     }
     if (!drawerPinned) {
       setActiveDrawer(null);
@@ -130,18 +133,19 @@ export const AddNodeDrawer: React.FC = () => {
       </div>
 
       <div className="otv-drawer-stack">
-        {LIBTV_NODE_MENU.map((item) => (
+        {directorPeers(LIBTV_NODE_MENU, label).map((item) => (
           <Button
-            key={item.type}
+            key={item.adult ? 'adult-director' : item.type}
             type="button"
             variant="plain"
             className="otv-menu-node-item"
             draggable
             onDragStart={(e) => {
               e.dataTransfer.setData(OPENTV_NODE_TYPE_MIME, item.type);
+              if (item.adult) e.dataTransfer.setData('application/x-opentv-adult', '1');
               e.dataTransfer.effectAllowed = 'copy';
             }}
-            onClick={() => handleAdd(item.type)}
+            onClick={() => handleAdd(item.type, item.adult)}
           >
             <div className="otv-menu-item-lead">
               <span className="otv-menu-node-icon">{item.icon}</span>

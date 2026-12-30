@@ -96,7 +96,8 @@ export async function runNode(
   const activeEntities = get().getActiveProject()?.entities;
   const mediaHealth = get().canvasMediaHealth[canvasKey(activeProjectId, activeCanvasId)];
   const requestedNode = targetNode ? applyNodeOverrides(targetNode, overrides) : targetNode;
-  const localH3 = requestedNode?.type === 'video' && requestedNode.data.contentRating === 'adult';
+  const localH3 = requestedNode?.data.contentRating === 'adult' && ['video', 'director', 'script'].includes(requestedNode.type);
+  if (localH3 && requestedNode.type === 'director' && !await get().requestConfirmation(getTranslations(locale).canvasAdult.planConfirm)) return;
   const needsReview = Boolean(!localH3 && !recoveringMedia && currentCanvas && targetNode && !Object.keys(overrides ?? {}).length &&
     reviewRow(currentCanvas, targetNode, models, new Set([nodeId]), activeProject?.aspectRatio).state !== 'run');
   if (targetNode && !recoveringMedia) {

@@ -19,6 +19,7 @@ export function isOpenDesignAccountEnabled(
 }
 
 export function isLocalOnlyNode(node: CanvasNode): boolean {
+  if (node.data.contentRating === 'adult' && ['director', 'script', 'video'].includes(node.type)) return true;
   if (LOCAL_ONLY_NODE_TYPES.has(node.type)) return true;
   if (
     node.type === 'text' &&

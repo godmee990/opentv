@@ -1,3 +1,5 @@
+import { syncAdultScript } from '@shared/v2/canvas-adult-script';
+import { Rating, BatchPrompts, ShotBadges, useShotLoras } from '../AdultDirectorControls';
 import React, { useState } from 'react';
 import type { NodeProps } from '@xyflow/react';
 import RiAddLine from 'open-design-ui/icons/add-line';
@@ -15,7 +17,7 @@ import { useAppStore } from '@/store/useAppStore';
 import shotNames from '@shared/shot-names.json';
 import { useI18n } from '@/store/useI18n';
 import { ScriptShotDialog } from './ScriptShotDialog';
-import { hasShotConflict, scriptShotPatch, shotDialogue, shotScene } from './scriptShotEdit';
+import { hasShotConflict, manualScript, scriptShotPatch, shotDialogue, shotScene } from './scriptShotEdit';
 import { NodeFrame } from './NodeFrame';
 
 const STARTER_SCRIPT_ZH =
@@ -42,7 +44,9 @@ export const ScriptNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [extracting, setExtracting] = useState(false);
   const isZh = locale === 'zh-CN';
 
-  const copy = useI18n().scriptShots;
+  const { scriptShots: copy, canvasAdult } = useI18n();
+  const adult = nodeData.contentRating === 'adult';
+  const loras = useShotLoras(adult);
   const [editor, setEditor] = useState<{ shot: ScriptShot; position?: number }>();
   const busy = nodeData.status === 'running' || nodeData.status === 'queued';
   React.useEffect(() => {
@@ -82,8 +86,14 @@ export const ScriptNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   const saveShot = (shot: ScriptShot) => {
     if (!editor || conflict) return;
-    const patch = scriptShotPatch(shots, editor, shot);
-    if (patch) updateNode(id, patch, true, true);
+    let patch = scriptShotPatch(shots, editor, shot);
+    if (adult && patch && editor.position !== undefined && shot.index !== editor.shot.index) {
+      const ordered = [...patch.scriptShots];
+      ordered.splice(editor.position, 1);
+      ordered.splice(shot.index - 1, 0, shot);
+      patch = manualScript(ordered.map((s, i) => ({ ...s, index: i + 1 })));
+    }
+    if (patch) updateNode(id, patch, true, true, adult ? syncAdultScript : undefined);
     setEditor(undefined);
   };
 
@@ -127,8 +137,10 @@ export const ScriptNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       mediaFrameless={showEmptyTry}
       widthOverride={showEmptyTry ? 292 : undefined}
       layoutSignature={showEmptyTry ? 'empty' : shots.length > 0 ? `shots-${shots.length}` : 'text'}
-      eyebrowRight={shots.length > 0 ? (isZh ? `${shots.length} 镜` : `${shots.length} shots`) : undefined}
+      eyebrowRight={adult ? canvasAdult.script : shots.length > 0 ? (isZh ? `${shots.length} 镜` : `${shots.length} shots`) : undefined}
     >
+      <Rating id={id} data={nodeData} />
+      {adult && <BatchPrompts id={id} data={nodeData} />}
       {shots.length > 0 ? (
         <div className="nodrag nowheel" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--od-space-6)', maxHeight: 224, overflowY: 'auto' }}>
           {shots.map((shot, position) => {
@@ -141,6 +153,7 @@ export const ScriptNode: React.FC<NodeProps> = ({ id, data, selected }) => {
                   <span>{shot.durationSec}s</span>
                   <RiEditLine size={13} aria-hidden="true" />
                 </span>
+                {adult && <ShotBadges shot={shot} loras={loras} />}
                 {shot.camera && <span className="otv-subtle">{shot.camera}</span>}
                 <span className="otv-muted">{shotScene(shot)}</span>
                 {dialogue && <span className="otv-subtle">{dialogue}</span>}
@@ -309,7 +322,7 @@ export const ScriptNode: React.FC<NodeProps> = ({ id, data, selected }) => {
         </div>
       )}
       {editor && !busy && (
-        <ScriptShotDialog shot={editor.shot} adding={editor.position === undefined} story={promptTrim}
+        <ScriptShotDialog adult={adult} count={shots.length} shot={editor.shot} adding={editor.position === undefined} story={promptTrim}
           conflict={conflict} onSave={saveShot} onCancel={() => setEditor(undefined)} />
       )}
     </NodeFrame>

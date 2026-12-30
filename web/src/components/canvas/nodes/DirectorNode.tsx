@@ -1,3 +1,5 @@
+import { Rating } from '../AdultDirectorControls';
+import { useI18n } from '@/store/useI18n';
 import React, { useMemo, useState } from 'react';
 import type { NodeProps } from '@xyflow/react';
 import RiFileTextLine from 'open-design-ui/icons/file-text-line';
@@ -8,6 +10,7 @@ import { useAppStore } from '@/store/useAppStore';
 import { NodeFrame } from './NodeFrame';
 
 export const DirectorNode: React.FC<NodeProps> = ({ id, data, selected }) => {
+  const t = useI18n().canvasAdult;
   const nodeData = data as CanvasNodeData;
   const locale = useAppStore((s) => s.locale);
   const activeProjectId = useAppStore((s) => s.activeProjectId);
@@ -83,8 +86,9 @@ export const DirectorNode: React.FC<NodeProps> = ({ id, data, selected }) => {
       data={nodeData}
       selected={selected}
       wide
-      eyebrowRight={shotCount > 0 ? (isZh ? `${shotCount} 镜` : `${shotCount} shots`) : undefined}
+      eyebrowRight={nodeData.contentRating === 'adult' ? t.director : shotCount > 0 ? (isZh ? `${shotCount} 镜` : `${shotCount} shots`) : undefined}
     >
+      <Rating id={id} data={nodeData} />
       <textarea
         className="otv-node-clean-textarea nodrag nowheel"
         rows={3}

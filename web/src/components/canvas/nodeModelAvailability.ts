@@ -979,7 +979,7 @@ export function evaluateCanvasNodeAvailability(params: Omit<EvaluateNodeModelAva
   locale?: Locale;
 }): NodeModelAvailability {
   const { node, models, textModels, selectedTextModelId, providers, accountStatus } = params;
-  if (node.type === 'video' && node.data.contentRating === 'adult') return { ready: true, catalogState: 'ready' };
+  if (['director', 'script', 'video'].includes(node.type) && node.data.contentRating === 'adult') return { ready: true, catalogState: 'ready' };
   const nodeModality = getModalityForNode(node.type);
   const modelId = node.data.model || (nodeModality === 'text' ? selectedTextModelId : undefined);
   const currentModel = modelId
