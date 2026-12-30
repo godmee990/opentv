@@ -73,7 +73,7 @@ test('adult plan, edit, expand and render a mixed canvas in dependency order', a
   const { node: image } = await store.addNode(...ids, { type: 'image', data: { status: 'completed', outputAssets: [input] } });
   const { node: normal } = await store.addNode(...ids, { type: 'text', data: { prompt: 'Normal' } });
   const { node: director } = await store.addNode(...ids, { type: 'director', data: { contentRating: 'adult',
-    prompt: 'Walk', adultDirector: { ...defaultAdultDirectorConfig(), references: [prop] } } });
+    prompt: 'Walk', selectedEntityIds: [], adultDirector: { ...defaultAdultDirectorConfig(), references: [prop] } } });
   await store.connectNodes(...ids, { source: image.id, target: director.id });
   const plan = await executor.runNode(...ids, director.id);
   assert.equal(plan.node.data.status, 'completed', plan.node.data.errorMessage);
@@ -136,6 +136,30 @@ test('adult plan, edit, expand and render a mixed canvas in dependency order', a
     assert.ok((forms[1].get('ref-0.jpg') as File).size > 0);
     assert.equal(payloads.length, 3);
   });
+});
+
+test('normal director limits project context to selected characters and scenes', async t => {
+  const { dir } = setup(t);
+  const store = new ProjectStore(join(dir, 'projects'));
+  const { project, canvas } = await store.createProject({ name: 'Sequence' });
+  await store.updateProject(project.id, { entities: ['Traveler', 'Stranger', 'Hotel'].map((name, i) => ({
+    id: String(i), name, kind: i === 2 ? 'scene' : 'character', description: name, visualPrompt: name,
+  })) });
+  const service = new ProviderService(join(dir, 'config.json'));
+  let prompt = '';
+  const executor = new WorkflowExecutor(store, {
+    ...createWorkflowProviderAdapter(service), checksDispatch: false,
+    async generateText(input) {
+      prompt = input.prompt;
+      return { model: 'mock', text: JSON.stringify({ shots: [{ scene: 'Walk', visualPrompt: 'Lobby', motionPrompt: 'Pan' }] }) };
+    },
+  });
+  const { node } = await store.addNode(project.id, canvas.id, { type: 'director',
+    data: { prompt: 'Arrival', selectedEntityIds: ['0', '2'], autoCreateWorkflow: false } });
+  await executor.runNode(project.id, canvas.id, node.id);
+  assert.match(prompt, /Traveler/);
+  assert.match(prompt, /Hotel/);
+  assert.doesNotMatch(prompt, /Stranger/);
 });
 
 test('plan-only and replanning preserve a normal branch and shared editor inputs', async t => {

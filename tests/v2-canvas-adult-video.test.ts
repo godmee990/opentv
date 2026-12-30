@@ -30,6 +30,9 @@ test('picture numbers follow connection and manual order, deduplicate by source 
   assert.deepEqual(compileCanvasAdultManifest([actor], scene, [prop, pose, prop], 'prev_last_frame')
     .map(r => [r.role, r.refTag]), [['character','<Picture 1>'], ['prop','<Picture 2>'],
       ['pose','<Picture 3>'], ['prev_last_frame','<Picture 4>']]);
+  const tagged = { ...actor, source: 'upstream_image_node' as const, role: 'male' as const };
+  assert.deepEqual(compileCanvasAdultManifest([actor], null, [prop, tagged], 'none').map(r => r.role), ['male', 'prop']);
+  assert.deepEqual(compileCanvasAdultManifest([], null, [prop, tagged], 'none').map(r => r.role), ['prop']);
   const nine = Array.from({ length: 9 }, (_, i) => ({ ...prop, refId: String(i) }));
   assert.equal(compileCanvasAdultManifest([], scene, nine, 'none').length, 9);
   assert.throws(() => compileCanvasAdultManifest([], scene, nine, 'prev_last_frame'), /9/);

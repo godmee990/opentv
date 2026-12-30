@@ -15,17 +15,23 @@ export async function runCanvasAdultDirectorNode({ dir, send = fetch }: CanvasH3
   const { qualityPreset } = projectQuality(project.aspectRatio, saved.qualityPreset);
   const config = { ...saved, qualityPreset };
   const selected = new Set([...(director.data.presets?.characterIds ?? []), ...(canvas.consistencyLock?.characterIds ?? [])]);
-  const entities = (project.entities ?? []).filter(e => e.kind !== 'prop')
+  const chosen = project.entities?.filter(e => director.data.selectedEntityIds?.includes(e.id));
+  const entities = (chosen?.length ? chosen : (project.entities ?? []).filter(e => e.kind !== 'prop'))
     .map(({ id, name, kind, description, visualPrompt }) => ({
-      name, kind, description, visualPrompt, selected: selected.has(id) || premise.includes(name),
+      name, kind, description, visualPrompt, selected: !!chosen?.length || selected.has(id) || premise.includes(name),
     })).sort((a, b) => Number(b.selected) - Number(a.selected));
   const styles = [canvas.consistencyLock?.stylePrompt, canvas.consistencyLock?.styleId, ...presets,
     ...canvas.nodes.filter(n => n.type === 'image').flatMap(n => n.data.presets?.styleIds ?? [n.data.presets?.styleId])]
     .filter((s): s is string => !!s);
-  const imagePrompts = canvas.nodes.filter(n => n.type === 'image' && n.data.outputAssets?.length)
+  const imagePrompts = chosen?.length ? [] : canvas.nodes.filter(n => n.type === 'image' && n.data.outputAssets?.length)
     .map(n => n.data.prompt?.trim().slice(0, 320)).filter((s): s is string => !!s);
   const projectContext = { entities, styles: [...new Set(styles)], styleExamples: [...new Set(imagePrompts)].slice(0, 6) };
-  const bible = bibleSchema.parse({ ...config.storyBible, premise: director.data.prompt?.trim() || config.storyBible.premise || premise });
+  const story = config.storyBible;
+  const bible = bibleSchema.parse({
+    ...story,
+    ...(chosen?.length && config.planTraceId ? { castNotes: '', wardrobeProgression: '', sceneDescription: '', sceneAssetId: null } : {}),
+    premise: director.data.prompt?.trim() || story.premise || premise,
+  });
   const { images, video } = adultInputs(canvas, director.id);
   const manifest = compileCanvasAdultManifest(images, video, config.references, 'prev_last_frame');
   const plan = await directorWriter(dir, send).plan({ sessionId: director.id, selectedAssetIds: [] },

@@ -96,8 +96,15 @@ export function compileCanvasAdultManifest(images: readonly Input[], video: Inpu
       label: 'data' in n ? n.data.label : n.label,
     };
   }
-  const refs = [...images.map(n => upstream(n)), ...manual.map(ref =>
-    ref.source === 'pose_image' ? { ...ref, role: 'pose' as const } : ref)];
+  const refs = images.map(n => upstream(n));
+  for (const ref of manual) {
+    if (ref.source === 'upstream_image_node') {
+      const connected = refs.find(r => r.source === ref.source && r.refId === ref.refId);
+      if (connected) connected.role = ref.role;
+    } else {
+      refs.push(ref.source === 'pose_image' ? { ...ref, role: 'pose' } : ref);
+    }
+  }
   if (video && mode !== 'none') refs.push(upstream(video, true));
   const unique = new Map<string, CanvasAdultReference>();
   for (const ref of refs) {

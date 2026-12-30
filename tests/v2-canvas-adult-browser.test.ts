@@ -79,6 +79,7 @@ test('signed-out canvas expands, audits, translates and plays a local take in bo
       await click(add);
       await click('Suitcase');
       await page.waitForSelector('.otv-h3-strip img');
+      await page.select('.otv-h3-strip select', 'female');
       await page.waitForSelector('select[aria-label="LoRA"] option[value="' + row.id + '"]');
       await page.select('select[aria-label="LoRA"]', row.id);
       await click(expand);
@@ -94,6 +95,7 @@ test('signed-out canvas expands, audits, translates and plays a local take in bo
       await page.locator(selector + ' .otv-video-hud-btn').click();
       await page.waitForFunction(s => (document.querySelector<HTMLVideoElement>(s)?.readyState ?? 0) >= 2, {}, selector + ' video');
       const saved = (await server.store.getCanvas(project.id, canvas.id)).nodes.find(n => n.id === node.id)!;
+      assert.equal(saved.data.adultVideo?.references[0].role, 'female');
       assert.equal(saved.data.takeHistory?.[0].providerId, 'local-minimax-h3');
       assert.deepEqual(errors, []);
     } catch (error) {

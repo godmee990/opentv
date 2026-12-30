@@ -20,6 +20,8 @@ import { BRAND } from '../../../shared/brand.ts';
 import { labZh } from './lab.ts';
 export const zh = {
   canvasAdult: {
+    toggleEntity: '点击选中或取消本场引用', entityInfo: '项目实体 · 仅供查看',
+    referenceRole: '参考图用途', shortRoles: { male: '男主', female: '女主', character: '角色', scene: '场景', prop: '道具', other: '参考' },
     projectImages: '项目与画布图片 · 默认用途',
     missingSubjects: '提示：当前未绑定人物参考图。点击「+ 添加素材」选择角色图，或连线图片节点，减少人物与画风偏移。',
     director: '成人导演', script: '成人分镜', bible: '故事设定',

@@ -846,18 +846,6 @@
   white-space: pre-wrap;
 }
 
-.otv-node-entity-tag {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 var(--od-space-6);
-  border-radius: var(--otv-radius-pill);
-  background: var(--otv-surface-2);
-  color: var(--otv-text-2);
-  font-size: var(--od-text-xs);
-  font-weight: 500;
-}
-
 .otv-node-footer-actions {
   display: flex;
   align-items: center;

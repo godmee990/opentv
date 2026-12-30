@@ -1,4 +1,4 @@
-import { canvasField, ImeSafeTextarea } from '../CanvasField';
+import { canvasButton, canvasField, ImeSafeTextarea } from '../CanvasField';
 import { Rating } from '../AdultDirectorControls';
 import { useI18n } from '@/store/useI18n';
 import React, { useMemo, useState } from 'react';
@@ -26,6 +26,7 @@ export const DirectorNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const isRunning = nodeData.status === 'running' || nodeData.status === 'queued';
   const shotCount = nodeData.scriptShots?.length ?? 0;
   const entities = project?.entities ?? [];
+  const active = entities.map(e => e.id).filter(entityId => nodeData.selectedEntityIds?.includes(entityId));
 
   const { upstreamText, upstreamRefImages } = useMemo(() => {
     if (!canvas) {
@@ -130,10 +131,15 @@ export const DirectorNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
       {entities.length > 0 && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--od-space-6)', flexWrap: 'wrap' }}>
-          {entities.slice(0, 6).map((ent) => (
-            <span key={ent.id} className="otv-node-entity-tag" title={ent.description}>
-              {ent.name}
-            </span>
+          {entities.map(ent => (
+            <Button key={ent.id} variant="plain" size="xs" type="button" {...canvasButton}
+              className={canvasButton.className + ' otv-node-entity-tag'}
+              title={t.toggleEntity} aria-pressed={active.includes(ent.id)}
+              onClick={() => updateNode(id, {
+                selectedEntityIds: active.includes(ent.id) ? active.filter(key => key !== ent.id) : [...active, ent.id],
+              })}>
+              {active.includes(ent.id) && <span aria-hidden="true">✓ </span>}{ent.name}
+            </Button>
           ))}
         </div>
       )}

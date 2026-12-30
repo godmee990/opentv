@@ -18,7 +18,7 @@ const STALE_TRIGGER_KEYS: ReadonlyArray<keyof CanvasNodeData> = [
   'seed',
   'presets',
   'inputAssets', 'imageMask', 'imageExpand', 'referenceLinks',
-  'scriptShots', 'adultDirector', 'adultVideo',
+  'scriptShots', 'adultDirector', 'adultVideo', 'selectedEntityIds',
   'outputAssets',
   'outputText',
 ];

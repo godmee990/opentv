@@ -72,3 +72,31 @@ button.otv-shot-mini > .otv-shot-badges {
   gap: var(--od-space-12);
   align-items: end;
 }
+
+.otv-node-entity-tag {
+  cursor: default;
+  border: 1px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 var(--od-space-6);
+  border-radius: var(--otv-radius-pill);
+  background: var(--otv-surface-2);
+  color: var(--otv-text-2);
+  font-size: var(--od-text-xs);
+  font-weight: 500;
+}
+
+button.otv-node-entity-tag {
+  cursor: pointer;
+}
+
+button.otv-node-entity-tag:hover,
+button.otv-node-entity-tag[aria-pressed=true] {
+  border-color: var(--otv-accent);
+  color: var(--otv-accent);
+}
+
+button.otv-node-entity-tag[aria-pressed=true] {
+  background: var(--otv-accent-soft);
+}

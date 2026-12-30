@@ -16,7 +16,7 @@ import { useAppStore } from '@/store/useAppStore';
 import { useI18n } from '@/store/useI18n';
 import { AuditDrawer } from '@/v2/AuditLog';
 import { LazyStyle } from '../common/LazyStyle';
-import { ReferencePicker, thumbnail } from './DockAdultVideoPanel';
+import { ReferencePicker, ReferenceRole, thumbnail } from './DockAdultVideoPanel';
 import adultCss from './dock-adult.css?inline';
 
 type Props = { id: string; data: CanvasNodeData };
@@ -80,10 +80,15 @@ export function DirectorSettings({ id, data }: Props) {
     {data.nodeType === 'director' && !connected?.images.length && !connected?.video &&
       !references.some(r => ['male', 'female', 'character', 'prev_last_frame'].includes(r.role)) &&
       <small role="status">{t.missingSubjects}</small>}
-    <div className="otv-h3-strip">{references.map(ref => <Button key={ref.id} size="xs" title={t.remove}
-      onClick={() => patch({ references: references.filter(r => r !== ref) })}>
-      <img src={thumbnail(ref, projectId)} alt="" />{ref.label} ×
-    </Button>)}</div>
+    <div className="otv-h3-strip">{references.map(ref => <div key={ref.id} className="otv-h3-reference" title={ref.label}>
+      <img className="nodrag nopan" draggable={false} src={thumbnail(ref, projectId)} alt={ref.label} />
+      <span>{ref.label}</span>
+      <ReferenceRole item={ref} onChange={role => patch({
+        references: references.map(r => r === ref ? { ...r, role } : r),
+      })} />
+      <Button size="xs" variant="plain" aria-label={t.remove} title={t.remove}
+        onClick={() => patch({ references: references.filter(r => r !== ref) })}>×</Button>
+    </div>)}</div>
     {picker && <ReferencePicker close={() => show(false)} add={ref => {
       if (!references.some(r => r.id === ref.id)) patch({ references: [...references, ref] });
     }} />}

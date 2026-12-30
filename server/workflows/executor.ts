@@ -2347,18 +2347,18 @@ export class WorkflowExecutor {
             canvas.edges
               .filter((e) => e.target === effectiveNode.id)
               .map((e) => nodesById.get(e.source))
-              .filter(
-                (n): n is CanvasNode =>
-                  Boolean(n) &&
-                  (n!.type === 'image' || n!.type === 'stage3d') &&
-                  Boolean(
-                    n!.data.outputAssets?.some((a) => a.kind === 'image') ||
-                      n!.data.inputAssets?.some((a) => a.kind === 'image'),
-                  ),
-              )
+              .filter((n): n is CanvasNode =>
+                (n?.type === 'image' || n?.type === 'stage3d') &&
+                Boolean(n.data.outputAssets?.some(a => a.kind === 'image') ||
+                  n.data.inputAssets?.some(a => a.kind === 'image')))
               .map((n) => [n.id, n]),
           ).values(),
         );
+        const chosen = project.entities?.filter(e => effectiveNode.data.selectedEntityIds?.includes(e.id));
+        if (chosen?.length) {
+          const context = chosen.map(({ kind, name, description, visualPrompt }) => ({ kind, name, description, visualPrompt }));
+          combinedPrompt += '\n\nSequence entities: ' + JSON.stringify(context);
+        }
         const upstreamRefImageNodeIds = upstreamRefNodes.map((n) => n.id);
         const refNote =
           upstreamRefNodes.length > 0

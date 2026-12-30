@@ -410,11 +410,10 @@ export interface CanvasNodeData extends Record<string, unknown>, AdultNodeFields
   errorMessage?: string;
   errorCode?: 'input_image_rejected' | 'insufficient_balance' | 'tier_limit_exceeded' | 'auth_expired' | 'rate_limited' | 'video_concurrency_limit_exceeded';
   autoCreateWorkflow?: boolean;
+  selectedEntityIds?: string[];
   takeHistory?: NodeTake[];
   activeTakeIndex?: number;
-  stale?: boolean;
-  staleReason?: string;
-  staleSince?: string;
+  stale?: boolean; staleReason?: string; staleSince?: string;
   speakerVoice?: string;
   voiceSource?: 'selected' | 'default' | 'unconfirmed' | 'built-in';
   previousVoice?: {

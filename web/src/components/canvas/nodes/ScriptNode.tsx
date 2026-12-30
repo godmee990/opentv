@@ -294,8 +294,8 @@ export const ScriptNode: React.FC<NodeProps> = ({ id, data, selected }) => {
           {entities.slice(0, 6).map((ent) => (
             <span
               key={ent.id}
-              className="otv-node-entity-tag"
-              title={ent.description}
+              className="otv-node-entity-tag nodrag nopan"
+              title={[canvasAdult.entityInfo, ent.description].filter(Boolean).join(' · ')}
             >
               {ent.name}
             </span>

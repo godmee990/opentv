@@ -1,4 +1,4 @@
-import { canvasField, ImeSafeTextarea, ImeSafeInput } from './CanvasField';
+import { canvasButton, canvasField, ImeSafeTextarea, ImeSafeInput } from './CanvasField';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import { Badge } from 'open-design-ui/badge';
@@ -18,6 +18,18 @@ import { AuditDrawer } from '@/v2/AuditLog';
 import '@/v2/studio.css';
 import { LazyStyle } from '../common/LazyStyle';
 import adultCss from './dock-adult.css?inline';
+
+export function ReferenceRole({ item, onChange }: {
+  item: CanvasAdultReference;
+  onChange: (role: CanvasAdultReference['role']) => void;
+}) {
+  const t = useI18n().canvasAdult;
+  if (item.role === 'pose' || item.role === 'prev_last_frame') return <span>{t[item.role]}</span>;
+  return <select {...canvasButton} aria-label={t.referenceRole + ' · ' + item.label} value={item.role}
+    onChange={event => onChange(event.target.value as keyof typeof t.shortRoles)}>
+    {Object.entries(t.shortRoles).map(([role, label]) => <option key={role} value={role}>{label}</option>)}
+  </select>;
+}
 
 export function thumbnail(ref: CanvasAdultReference, projectId?: string | null) {
   if (ref.source === 'project_asset' && projectId) return api.getAssetFileUrl(projectId, ref.refId);
@@ -119,6 +131,8 @@ export function DockAdultVideoPanel({ node, canvas, running }: { node: CanvasNod
   const { keys: qualityKeys, qualityPreset } = projectQuality(aspect, config.qualityPreset);
   config.qualityPreset = qualityPreset;
   const { references, continuityMode, loraId } = config;
+  const attached = references.filter(r => r.source !== 'upstream_image_node');
+  const connectedRoles = references.filter(r => r.source === 'upstream_image_node');
   function patch(data: Partial<AdultVideoConfig>) {
     const active = useAppStore.getState().getActiveCanvas();
     if (active?.id !== canvas.id) return;
@@ -165,10 +179,10 @@ export function DockAdultVideoPanel({ node, canvas, running }: { node: CanvasNod
     if (transfer?.error) setError(transfer.error);
   }, [transfer, loraId]);
   function move(index: number, delta: number) {
-    const next = references.slice();
+    const next = attached.slice();
     const [item] = next.splice(index, 1);
     if (delta) next.splice(index + delta, 0, item);
-    patch({ references: next });
+    patch({ references: [...next, ...connectedRoles] });
   }
   async function generate(translate: boolean) {
     const state = useAppStore.getState();
@@ -208,17 +222,24 @@ export function DockAdultVideoPanel({ node, canvas, running }: { node: CanvasNod
         {video && <span>{t.prev_last_frame} · {video.data.label}</span>}
       </div>
       <div className="otv-h3-strip">
-        {(overflow ? references.map(r => ({ ...r, refTag: '' })) : manifest).map(ref => {
-          const i = references.findIndex(r => r.source === ref.source && r.refId === ref.refId);
+        {(overflow ? attached.map(r => ({ ...r, refTag: '' })) : manifest).map(ref => {
+          const i = attached.findIndex(r => r.source === ref.source && r.refId === ref.refId);
           const upstream = canvas.nodes.find(n => n.id === ref.refId);
           const file = upstream?.data.outputAssets?.[0] ?? upstream?.data.inputAssets?.[0];
           const url = thumbnail(ref, projectId) || (file && api.getAssetFileUrl(projectId, file));
           return <div key={ref.source + ref.refId} title={ref.label}>
             {url && (file?.kind === 'video' ? <video muted preload="metadata" src={url} /> : <img src={url} alt={ref.label} />)}
-            <span>{t[ref.role]} {ref.refTag}</span>
+            <ReferenceRole item={ref} onChange={role => {
+              const next = references.slice();
+              const index = next.findIndex(r => r.source === ref.source && r.refId === ref.refId);
+              if (index < 0) next.push({ source: ref.source, id: ref.id, refId: ref.refId, label: ref.label, role });
+              else next[index] = { ...next[index], role };
+              patch({ references: next, expandTraceId: null });
+            }} />
+            <span>{ref.refTag}</span>
             {i >= 0 && <div>
               <Button size="xs" variant="plain" aria-label={t.left} disabled={!i} onClick={() => move(i, -1)}>←</Button>
-              <Button size="xs" variant="plain" aria-label={t.right} disabled={i === references.length - 1} onClick={() => move(i, 1)}>→</Button>
+              <Button size="xs" variant="plain" aria-label={t.right} disabled={i === attached.length - 1} onClick={() => move(i, 1)}>→</Button>
               <Button size="xs" variant="plain" aria-label={t.remove} onClick={() => move(i, 0)}>×</Button>
             </div>}
           </div>;

@@ -25,14 +25,16 @@ test('signed-out adult director builds and edits a sequence in both languages', 
   const row = upsert({ fileName: 'sky.safetensors', rating: 'excellent' });
   loras.save(row.id, { ...row, installStatus: 'installed' });
   writeFileSync(join(dir, 'sample.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'));
-  assets.save('prop', { id: 'prop', slotRole: 'prop', label: 'Suitcase', fileName: 'sample.png', storagePath: 'sample.png',
+  assets.save('prop', { id: 'prop', slotRole: 'prop', label: 'img-shot-4-1.png', fileName: 'sample.png', storagePath: 'sample.png',
     enabledByDefault: true, sortOrder: 0, mediaKind: 'image', mimeType: 'image/png', byteSize: 68, createdAt: '' });
   const other = upsert({ fileName: 'moon.safetensors', rating: 'good' });
   loras.save(other.id, { ...other, installStatus: 'installed' });
   let requests = 0;
+  const payloads: string[] = [];
   t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
     if (!String(url).endsWith('/chat/completions')) return Response.json({ data: [] });
     requests++;
+    payloads.push(JSON.parse(String(init?.body)).messages.at(-1).content);
     const prompt = ['subject_definitions','summary','retention_analysis','detailed_description','overall_soundscape','non_diegetic_music']
       .map(k => k + ': Walk <Picture 1>').join('\n');
     const result = String(init?.body).includes('catalog') ? { storyBible: {}, shots: ['setup', 'warmup'].map(phase =>
@@ -45,22 +47,25 @@ test('signed-out adult director builds and edits a sequence in both languages', 
   fixture.trackStudio(server);
   const { url } = await server.listen(0, '127.0.0.1');
   const browser = await fixture.launchBrowser({ executablePath, headless: true, args: ['--disable-gpu'] });
-  for (const [locale, director, add, plan, batch, labels, options] of [
+  for (const [locale, director, add, plan, batch, labels, options, roles] of [
     ['en-US', 'Adult Director', '+ Add asset', 'Build Workflow', 'Generate 6-section prompts for all shots',
       ['LoRA Pool', 'Output Quality'], [
         'Portrait Fast · 352×640', 'Portrait Standard · 480×832', 'Portrait HD · 736×1280',
-      ]],
+      ], ['Male', 'Female', 'Character', 'Scene', 'Prop', 'Ref']],
     ['zh-CN', '成人导演', '+ 添加素材', '拆解分镜工作流', '批量生成全镜 6 段提示词',
       ['LoRA 选材', '出品质量'], [
         '竖屏极速 · 352×640', '竖屏标准 · 480×832', '竖屏高清 · 736×1280',
-      ]],
+      ], ['男主', '女主', '角色', '场景', '道具', '参考']],
   ] as const) {
     await server.providers.updateUserSettings({ locale });
     const { project, canvas } = await server.store.createProject({ name: locale, aspectRatio: '9:16' });
+    await server.store.updateProject(project.id, { entities: ['陆远', '林舒', '林夜', '霓虹雨夜街头'].map((name, i) => ({
+      id: 'entity-' + i, kind: i === 3 ? 'scene' : 'character', name, description: 'Test', visualPrompt: 'Anime',
+    })) });
     const asset = await server.store.saveAssetBuffer(project.id, { filename: 'actor.png', kind: 'image',
       buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64') });
     await server.store.addNode(project.id, canvas.id, { type: 'image', position: { x: 20, y: 40 },
-      data: { label: 'Anime cast', status: 'completed', outputAssets: [asset] } });
+      data: { label: '镜头1-陆远伦敦雨街', status: 'completed', outputAssets: [asset] } });
     const page = await browser.newPage();
     page.setDefaultTimeout(10000);
     await page.setViewport({ width: 1360, height: 940 });
@@ -118,20 +123,43 @@ test('signed-out adult director builds and edits a sequence in both languages', 
       assert.equal(controls[1].value, 'portrait_fast');
       await page.waitForSelector('.otv-h3 small[role=status]');
       await click(add);
-      await click('Anime cast');
+      await click('镜头1-陆远伦敦雨街');
       await page.waitForSelector('.otv-h3 small[role=status]', { hidden: true });
       await click(add);
-      await click('Suitcase');
-      await page.waitForSelector('.otv-h3-strip img');
+      await click('img-shot-4-1.png');
+      const role = '.otv-h3-strip select.nodrag.nowheel.nopan.cursor-pointer';
+      await page.waitForSelector(role + '[aria-label$="img-shot-4-1.png"]');
+      const position = () => page.$eval(selector, el => (el as HTMLElement).style.transform);
+      const before = await position();
+      assert.deepEqual(await page.$eval(role, el => Array.from((el as HTMLSelectElement).options, o => o.text)),
+        roles);
+      await page.select(role + '[aria-label$="镜头1-陆远伦敦雨街"]', 'male');
+      await page.select(role + '[aria-label$="img-shot-4-1.png"]', 'female');
+      const chip = selector + ' button.otv-node-entity-tag.nodrag.nowheel.nopan.cursor-pointer';
+      await page.click(chip);
+      await page.click(chip);
+      assert.equal(await page.$eval(chip, el => el.getAttribute('aria-pressed')), 'false');
+      await page.click(chip);
+      await page.click(chip + ':nth-child(2)');
+      assert.deepEqual(await page.$$eval(chip, els => els.map(el => [
+        el.getAttribute('aria-pressed'), getComputedStyle(el).cursor,
+      ])), [['true', 'pointer'], ['true', 'pointer'], ['false', 'pointer'], ['false', 'pointer']]);
+      assert.equal(await position(), before);
       await click(plan);
       assert.match(await answerAppConfirmation(page, 'confirm'), /OpenRouter/);
       await page.waitForSelector('.otv-shot-mini');
       const graph = await server.store.getCanvas(project.id, canvas.id);
       assert.deepEqual(graph.nodes.map(n => n.type).sort(), ['director', 'editor', 'image', 'script', 'video', 'video']);
-      assert.equal(graph.nodes.find(n => n.type === 'director')?.data.prompt, 'Wa中lk');
+      const data = graph.nodes.find(n => n.type === 'director')!.data;
+      assert.equal(data.prompt, 'Wa中lk');
+      assert.deepEqual(data.selectedEntityIds, ['entity-0', 'entity-1']);
+      assert.deepEqual(data.adultDirector?.references.map(r => r.role), ['male', 'female']);
+      const request = payloads.at(-1)!;
+      assert.deepEqual(JSON.parse(request).projectContext.entities.map((e: { name: string }) => e.name), ['陆远', '林舒']);
+      assert.doesNotMatch(request, /林夜|霓虹雨夜街头/);
       for (const video of graph.nodes.filter(n => n.type === 'video')) {
         assert.equal(video.data.adultVideo?.qualityPreset, 'portrait_fast');
-        assert.deepEqual(video.data.adultVideo?.references.map(r => [r.role, r.refId]), [['character', asset.relativePath], ['prop', 'prop']]);
+        assert.deepEqual(video.data.adultVideo?.references.map(r => [r.role, r.refId]), [['male', asset.relativePath], ['female', 'prop']]);
       }
       await page.$$eval('.otv-shot-mini', els => (els[1] as HTMLElement).click());
       await page.waitForSelector('select[name=lora] option[value="' + other.id + '"]');
@@ -149,6 +177,10 @@ test('signed-out adult director builds and edits a sequence in both languages', 
       assert.equal(second.loraId, other.id);
       assert.equal(second.continuityMode, 'prev_last_frame_first');
       assert.ok(second.expandTraceId);
+      for (const payload of payloads.slice(-2)) {
+        assert.match(payload, /<Picture 1> \(male\)/);
+        assert.match(payload, /<Picture 2> \(female\)/);
+      }
       assert.doesNotMatch(await page.evaluate(() => document.body.innerText), /�|锟斤拷/);
       assert.deepEqual(errors, []);
     } catch (error) {

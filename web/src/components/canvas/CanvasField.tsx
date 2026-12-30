@@ -5,6 +5,11 @@ function stop(event: SyntheticEvent) {
   event.stopPropagation();
 }
 
+export const canvasButton = {
+  className: 'nodrag nowheel nopan cursor-pointer',
+  onPointerDown: stop, onMouseDown: stop, onDoubleClick: stop, onKeyDown: stop,
+};
+
 export function canvasField(className = '') {
   return {
     className: 'nodrag nowheel nopan select-text cursor-text ' + className,

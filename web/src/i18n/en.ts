@@ -20,13 +20,13 @@ import { BRAND } from '../../../shared/brand.ts';
 import { labEn } from './lab.ts';
 export const en = {
   canvasAdult: {
+    toggleEntity: 'Toggle entity for this sequence', entityInfo: 'Project entity · read only',
+    referenceRole: 'Reference role', shortRoles: { male: 'Male', female: 'Female', character: 'Character', scene: 'Scene', prop: 'Prop', other: 'Ref' },
     projectImages: 'Project and canvas images · Default role',
     missingSubjects: 'No character reference attached. Use “+ Add asset” or connect an image node to keep characters and art style consistent.',
     director: 'Adult Director', script: 'Adult Script', bible: 'Story bible',
     loraPool: 'LoRA Pool',
-    curated_first: 'Curated first',
-    installed_only: 'Installed only',
-    all_active: 'All active',
+    curated_first: 'Curated first', installed_only: 'Installed only', all_active: 'All active',
     batch: 'Generate 6-section prompts for all shots',
     planConfirm: 'Plan shots with OpenRouter? Charges may apply.',
     batchConfirm: 'Send the story, scripts and reference labels to OpenRouter? Charges may apply.',

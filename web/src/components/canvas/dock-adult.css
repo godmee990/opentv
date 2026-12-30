@@ -14,6 +14,16 @@
 .otv-h3-strip { display: flex; gap: var(--od-space-8); overflow-x: auto; }
 .otv-h3-strip > div { display: grid; justify-items: center; white-space: nowrap; }
 .otv-h3-strip :is(img, video) { width: 62px; height: 45px; object-fit: cover; border-radius: var(--od-radius-sm); }
+.otv-h3-strip > .otv-h3-reference {
+  display: flex; align-items: center; gap: var(--od-space-4); flex: none;
+  padding: var(--od-space-4); background: var(--otv-surface-2); border-radius: var(--od-radius-md);
+}
+.otv-h3-reference > span { max-width: 12em; text-overflow: ellipsis; overflow: hidden; }
+.otv-h3-strip select {
+  cursor: pointer; font: inherit; color: inherit; background: var(--otv-shell-bg);
+  padding: var(--od-space-4); border: 1px solid var(--otv-border-subtle); border-radius: var(--od-radius-sm);
+}
+.otv-h3-strip img { cursor: default; }
 .otv-h3-picker {
   width: min(640px, 82vw); max-height: 70vh; padding: var(--od-space-16);
   border: 1px solid var(--otv-border-subtle); border-radius: var(--od-radius-lg);
