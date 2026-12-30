@@ -122,7 +122,7 @@ export const LINK_TEXT_MODELS = [
   },
 ];
 
-export async function createTv104Fixture(t: TestContext, binaries?: { ffprobe?: string; ffmpeg?: string }) {
+export async function createTv104Fixture(t: TestContext, binaries?: { ffprobe?: string; ffmpeg?: string; v2?: boolean }) {
   const home = await mkdtemp(path.join(os.tmpdir(), 'opentv-7191-'));
   const runtime = manageOpenDesignFixture(t, home);
   const amr = path.join(home, '.amr');
@@ -130,6 +130,7 @@ export async function createTv104Fixture(t: TestContext, binaries?: { ffprobe?: 
   loadLocalEnvOnce(home);
 
   runtime.setEnvironment({
+    ...(binaries?.v2 && { OPENTV_V2_DATA_DIR: path.join(home, 'v2') }),
     FFPROBE_PATH: binaries?.ffprobe, FFMPEG_PATH: binaries?.ffmpeg,
     HOME: home,
     USERPROFILE: home,

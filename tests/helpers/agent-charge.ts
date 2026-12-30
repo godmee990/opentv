@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import { createTv104Fixture, PLUS_MEDIA_MODELS } from './opendesign-workspace-fixture.ts';
 
-export async function chargeFixture(t: TestContext) {
-  const { studio, state, url, workspaces } = await createTv104Fixture(t);
+export async function chargeFixture(t: TestContext, v2 = false) {
+  const { studio, state, url, workspaces } = await createTv104Fixture(t, { v2 });
   Object.assign(workspaces[1], { planTier: 'plus', workspaceName: 'Team B', balanceUsd: '9' });
   state.freeModels = PLUS_MEDIA_MODELS;
   const { project, canvas } = await studio.store.createProject({ name: 'Charge confirmation' });

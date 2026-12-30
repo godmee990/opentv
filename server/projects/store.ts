@@ -52,7 +52,7 @@ import { removeAssetThumbnails } from '../media/thumbnails.ts';
 import { extractVideoPosterFrame } from '../media/ffmpeg.ts';
 import { probeImageBufferDimensions, probeImageFileDimensions } from '../media/image-dimensions.ts';
 import { takeKey, takeUsage } from './analytics.ts';
-import { storedAssetIndex, storedCanvas } from './asset-paths.ts';
+import { storedAssetIndex } from './asset-paths.ts';
 import { assetIndexDocument, PROJECT_SCHEMA_VERSION, ProjectSchemaError, readProjectFile } from './schema.ts';
 
 export { buildAssetUrl };
@@ -274,17 +274,8 @@ function hasDimensions({ width, height }: { width?: number; height?: number }) {
 
 export type { SaveAssetBufferOptions } from './asset-save.ts';
 
-import { CANVAS_REVISION_PATTERN, CanvasRevisionConflictError, computeCanvasRevision, type CanvasWriteOptions } from './canvas-revision.ts';
+import { attachCanvasRevision, CANVAS_REVISION_PATTERN, CanvasRevisionConflictError, computeCanvasRevision, type CanvasWriteOptions } from './canvas-revision.ts';
 export { CANVAS_REVISION_PATTERN, CanvasRevisionConflictError, computeCanvasRevision, type CanvasWriteOptions };
-
-// Hash the same relative references on read, save and optimistic revision checks.
-function attachCanvasRevision(doc: CanvasDocument): CanvasDocument {
-  const stored = storedCanvas(doc);
-  return {
-    ...stored,
-    revision: computeCanvasRevision(stored),
-  };
-}
 
 export interface AddNodeInput {
   locale?: string;
@@ -369,11 +360,18 @@ export class ProjectStore {
     return (await import('./default-names.ts')).creationNames(locale, this.settingsLocale, this.hosted);
   }
   constructor(projectsRoot?: string, options: { hosted?: boolean; settingsLocale?: () => Promise<string | undefined> } = {}, env: NodeJS.ProcessEnv = process.env) {
+    this.h3Only = !!env.OPENTV_V2_DATA_DIR;
     this.mediaBatches = env.OPENTV_MEDIA_BATCHES === '1';
     this.imageBatches = this.mediaBatches;
     this.settingsLocale = options.settingsLocale;
     this.hosted = options.hosted ?? false;
     this.library = new LibraryWriter(requireProjectsLocation(env, { projectsRoot }), env.OPENTV_PROJECTS_REVISION, env);
+  }
+
+  private readonly h3Only: boolean;
+
+  private attachCanvasRevision(doc: CanvasDocument) {
+    return attachCanvasRevision(doc, this.h3Only);
   }
 
   private readonly files = projectFiles(() => this.library.assertCurrent());
@@ -583,7 +581,7 @@ export class ProjectStore {
     const canvasName = input.initialCanvasName?.trim() || names.canvasName();
     const canvasFile = `canvases/${canvasId}.canvas.json`;
 
-    const canvas: CanvasDocument = attachCanvasRevision({
+    const canvas: CanvasDocument = this.attachCanvasRevision({
       schemaVersion: PROJECT_SCHEMA_VERSION,
       id: canvasId,
       projectId: id,
@@ -848,7 +846,7 @@ export class ProjectStore {
     await this.files.writeJsonAtomic(metaPath, project);
     await this.updateLinkedRecords(project.id, resolvedDir);
 
-    return { project, canvas: attachCanvasRevision(canvas) };
+    return { project, canvas: this.attachCanvasRevision(canvas) };
   }
 
   // ==================== MULTI-CANVAS CRUD ====================
@@ -889,7 +887,7 @@ export class ProjectStore {
     const absPath = path.join(project.rootDir, ref.file);
     const doc = await readProjectFile('canvas', absPath);
     doc.projectId = project.id;
-    return attachCanvasRevision(doc);
+    return this.attachCanvasRevision(doc);
   }
 
   async createCanvas(
@@ -924,7 +922,7 @@ export class ProjectStore {
       const file = `canvases/${id}.canvas.json`;
       const now = new Date().toISOString();
 
-      const doc: CanvasDocument = attachCanvasRevision({
+      const doc: CanvasDocument = this.attachCanvasRevision({
         schemaVersion: PROJECT_SCHEMA_VERSION,
         id,
         projectId: project.id,
@@ -1017,7 +1015,7 @@ export class ProjectStore {
     existing.projectId = project.id;
 
     if (options?.expectedRevision !== undefined) {
-      const currentRevision = computeCanvasRevision(storedCanvas(existing));
+      const currentRevision = this.attachCanvasRevision(existing).revision;
       if (currentRevision !== options.expectedRevision) {
         throw new CanvasRevisionConflictError(options.expectedRevision, currentRevision);
       }
@@ -1036,7 +1034,7 @@ export class ProjectStore {
     if (patch.groups !== undefined && (!Array.isArray(patch.groups) || patch.groups.length !== groups?.length)) {
       throw new ProjectSchemaError('Invalid canvas groups. Use an empty array to clear groups.');
     }
-    const updated: CanvasDocument = attachCanvasRevision({
+    const updated: CanvasDocument = this.attachCanvasRevision({
       ...existing,
       ...patch,
       ...(groups !== undefined && { groups }),

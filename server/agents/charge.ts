@@ -1,3 +1,4 @@
+import { canvasVideoBinding } from '../v2/video-binding.ts';
 import type { AgentApproval } from '../../shared/agent-types.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { MissingProviderCredentialsError } from '../providers/errors.ts';
@@ -25,18 +26,28 @@ function spec({ id, type, data }: CanvasNode, providers: RequiredProviders) {
 }
 
 export function chargeSnapshot(
-  account: AccountStatus, canvas: CanvasDocument, tool: string, args: Record<string, unknown>, providers: RequiredProviders,
+  account: AccountStatus, canvas: CanvasDocument, tool: string, args: Record<string, unknown>, providers: RequiredProviders, h3Only = false,
 ) {
   const ids = tool === 'opentv_run_node' ? [args.nodeId]
     : tool === 'opentv_run_workflow' ? args.nodeIds : [];
   const nodes = canvas.nodes.filter(node => tool !== 'opentv_extract_entities' &&
     (!Array.isArray(ids) || !ids.length || ids.includes(node.id)))
-    .map(node => spec(applyNodeOverrides(node, tool === 'opentv_run_node'
-      ? args.overrides as Record<string, unknown> | undefined : undefined), providers));
+    .map(node => {
+      const effective = applyNodeOverrides(node, tool === 'opentv_run_node'
+        ? args.overrides as Record<string, unknown> | undefined : undefined);
+      const settings = spec(effective, providers);
+      if (h3Only && effective.type === 'video') {
+        const { providerId, model } = canvasVideoBinding(effective, canvas.edges);
+        return { ...settings, provider: providerId, model };
+      }
+      return settings;
+    });
   // A BYOK-only approval must never authorize a fallback to OpenDesign.
   const usesAccount = !nodes.length || nodes.some(node =>
     node.type !== 'editor' && (!node.provider || node.provider === 'opendesign-account' || node.provider === 'opendesign'));
-  return { tool, scope: usesAccount ? chargeScope(account) : null, canvasId: canvas.id, nodes };
+  const localOnly = nodes.length > 0 && nodes.every(node =>
+    node.type === 'editor' || (h3Only && node.type === 'video'));
+  return { tool, localOnly, scope: usesAccount ? chargeScope(account) : null, canvasId: canvas.id, nodes };
 }
 
 export type ChargeSnapshot = ReturnType<typeof chargeSnapshot>;

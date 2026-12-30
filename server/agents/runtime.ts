@@ -1978,25 +1978,25 @@ export class AgentRuntime {
     const read = async () => {
       const account = await this.providers.getAccountStatus(true);
       const canvas = await this.projectStore.getCanvas(projectId, turnCanvas.id);
-      return { account, canvas, snapshot: chargeSnapshot(account, canvas, tool, args, providers) };
+      return { account, canvas, snapshot: chargeSnapshot(account, canvas, tool, args, providers, !!this.providers.h3Video) };
     };
     let current = await read();
     const original = current.canvas;
     const grants = session.approvalGrants!;
     const sameTurn = current.snapshot.scope === null || turnScope === current.snapshot.scope;
-    const local = current.snapshot.nodes.length > 0 && current.snapshot.nodes.every(node => node.type === 'editor');
+    const local = current.snapshot.localOnly;
     if (sameTurn && (grants.scope === 'all' || (local ? grants.tools.includes(tool) : grants.scope === 'paid'))) {
       return current.snapshot;
     }
     if (sameTurn && explicit && JSON.stringify(current.snapshot) ===
-        JSON.stringify(chargeSnapshot(current.account, turnCanvas, tool, { ...args, overrides: undefined }, providers))) return current.snapshot;
+        JSON.stringify(chargeSnapshot(current.account, turnCanvas, tool, { ...args, overrides: undefined }, providers, !!this.providers.h3Video))) return current.snapshot;
 
     let changed = !sameTurn || explicit;
     while (true) {
       const { account, snapshot, canvas } = current;
       const workspaceId = snapshot.scope ? account.activeWorkspace?.workspaceId : undefined;
       const workspace = workspaceId && account.workspaceName ? account.workspaceName + ' (' + workspaceId + ')' : workspaceId;
-      const localOnly = snapshot.nodes.length > 0 && snapshot.nodes.every(node => node.type === 'editor');
+      const localOnly = snapshot.localOnly;
       const { description: settings, videoAudio } = chargeDetail(snapshot, await this.promptModels());
       const description = settings || detail;
       let remember: 'all' | 'session' | undefined;

@@ -1,3 +1,5 @@
+import { canvasVideoBinding } from '../v2/video-binding.ts';
+import { storedCanvas } from './asset-paths.ts';
 import { createHash } from 'node:crypto';
 import type { CanvasDocument } from '../../shared/types.ts';
 import { transientExecutionKeys } from '../workflows/node-status.ts';
@@ -23,6 +25,17 @@ function canonicalizeValue(value: unknown): unknown {
 
 export function canonicalCanvasJson(value: unknown): string {
   return JSON.stringify(canonicalizeValue(value));
+}
+
+// Hash the same bindings and relative references on read, save and optimistic revision checks.
+export function attachCanvasRevision(doc: CanvasDocument, h3Only: boolean) {
+  if (h3Only) {
+    for (const node of doc.nodes) {
+      if (node.type === 'video') Object.assign(node.data, canvasVideoBinding(node, doc.edges));
+    }
+  }
+  const stored = storedCanvas(doc);
+  return { ...stored, revision: computeCanvasRevision(stored) };
 }
 
 export function computeCanvasRevision(

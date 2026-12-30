@@ -9,10 +9,8 @@ import type { CatalogQuery } from '../providers/catalog-query.ts';
 import { saveLocalMedia } from '../providers/local-media-save.ts';
 import { bridge, bridgeUrl } from './h3-render.ts';
 import { settingsStore } from './settings.ts';
+import { canvasVideoBinding, videoBinding, providerId, ref, fl } from './video-binding.ts';
 
-const providerId = 'local-minimax-h3';
-const ref = 'local/minimax-h3-ref2va';
-const fl = 'local/minimax-h3-fl2va';
 const models: ModelDescriptor[] = [ref, fl].map(id => {
   const name = 'Local MiniMax H3 · ' + (id === ref ? 'Ref2VA' : 'FL2VA');
   return {
@@ -43,11 +41,11 @@ export class H3Video {
   defaultModel(model?: string) { return model === fl ? fl : ref; }
 
   binding(model?: string, mode?: string) {
-    return { providerId, model: model === fl || (model !== ref && mode === 'image-to-video') ? fl : ref };
+    return videoBinding(model, mode);
   }
 
   normalize(data: Partial<CanvasNodeData>) {
-    if (data.contentRating !== 'adult') Object.assign(data, this.binding(data.model, data.mode));
+    Object.assign(data, this.binding(data.model, data.mode));
   }
 
   resolve(model?: string, mode?: string) {
@@ -62,10 +60,9 @@ export class H3Video {
     const data = node.data;
     const prompt = await compose(inputs.promptParts);
     const refs = inputs.referenceImagePaths;
-    const first = canvas.edges.some(e => e.target === node.id && e.targetHandle === 'first_frame');
-    const reference = canvas.edges.some(e => e.target === node.id && e.targetHandle === 'ref_image');
-    const image = !reference && (first || data.mode === 'image-to-video') ? inputs.directFirstFramePath ?? refs[0] : undefined;
-    const result = await this.generate({ prompt, image, referenceImages: refs, model: data.model,
+    const { model: selected } = canvasVideoBinding(node, canvas.edges);
+    const image = selected === fl ? inputs.directFirstFramePath ?? refs[0] : undefined;
+    const result = await this.generate({ prompt, image, referenceImages: refs, model: selected,
       duration: data.durationSec, aspectRatio: data.aspectRatio || project.aspectRatio,
       resolution: data.resolution, extraParams: { seed: data.seed }, beforeDispatch, signal });
     signal.throwIfAborted();
