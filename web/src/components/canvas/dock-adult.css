@@ -13,7 +13,8 @@
 .otv-h3 textarea { width: 100%; resize: vertical; box-sizing: border-box; }
 .otv-h3-strip { display: flex; gap: var(--od-space-8); overflow-x: auto; }
 .otv-h3-strip > div { display: grid; justify-items: center; white-space: nowrap; }
-.otv-h3-strip :is(img, video) { width: 62px; height: 45px; object-fit: cover; border-radius: var(--od-radius-sm); }
+.otv-h3-strip :is(img, .otv-h3-placeholder) { width: 62px; height: 45px; object-fit: cover; border-radius: var(--od-radius-sm); }
+.otv-h3-placeholder { display: grid; place-items: center; background: var(--otv-surface-2); }
 .otv-h3-strip > .otv-h3-reference {
   display: flex; align-items: center; gap: var(--od-space-4); flex: none;
   padding: var(--od-space-4); background: var(--otv-surface-2); border-radius: var(--od-radius-md);

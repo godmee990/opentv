@@ -30,17 +30,22 @@ async function probe(ffmpeg: string, path: string, fallback: number) {
     duration: time ? Number(time[1]) * 3600 + Number(time[2]) * 60 + Number(time[3]) : fallback };
 }
 
-export async function lastFrame(dir: string, shotId: string, run: Clip, offset: number) {
+export async function lastFrame(dir: string, shotId: string, run: Clip | { source: string; cacheKey: string }, offset: number) {
+  const relative = 'source' in run ? 'continuity/preview-' + run.cacheKey + '.jpg'
+    : 'continuity/' + shotId + '-last-' + run.runId + '.jpg';
+  if ('source' in run && lstatSync(join(dir, relative), { throwIfNoEntry: false })?.size) return relative;
   const ffmpeg = await binary();
-  const input = videoSource(dir, run);
-  const { duration } = await probe(ffmpeg, input, run.durationSec);
-  const relative = 'continuity/' + shotId + '-last-' + run.runId + '.jpg';
+  const input = 'source' in run ? run.source : videoSource(dir, run);
+  const { duration } = await probe(ffmpeg, input, 'source' in run ? 0 : run.durationSec);
   await mkdir(join(dir, 'continuity'), { recursive: true });
   const temp = join(dir, 'continuity', randomUUID() + '.jpg');
   try {
-    for (const seek of [['-ss', String(Math.max(0, duration - offset))], ['-sseof', String(-offset)], ['-ss', '0']]) {
-      await runCommand(ffmpeg, ['-nostdin', '-loglevel', 'error', '-y', ...seek, '-i', input,
-        '-frames:v', '1', '-q:v', '2', temp], { timeout: 60000 });
+    const seeks = offset ? [['-ss', String(Math.max(0, duration - offset))], ['-sseof', String(-offset)]] : [];
+    // At EOF there may be no frame after the seek. Keep the last decoded frame of the final second.
+    for (const seek of [...seeks, null]) {
+      const output = seek ? ['-frames:v', '1'] : ['-update', '1'];
+      await runCommand(ffmpeg, ['-nostdin', '-loglevel', 'error', '-y', ...(seek ?? ['-sseof', '-1']), '-i', input,
+        ...output, '-q:v', '2', temp], { timeout: 60000 });
       if (lstatSync(temp, { throwIfNoEntry: false })?.size) {
         await rename(temp, join(dir, relative));
         return relative;

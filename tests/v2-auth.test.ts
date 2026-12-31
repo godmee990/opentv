@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { createServer as httpServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createServer } from '../server/index.ts';
+import { runCommand } from '../server/child-processes.ts';
+import { resolveMediaBinaries } from '../server/media/ffmpeg.ts';
 import { hashPassword, signSessionToken, verifyPassword, verifySessionToken } from '../server/v2/auth.ts';
 import { streamingAsrPath } from '../shared/streaming-asr.ts';
 import { standaloneApiPrefix as api } from '../shared/api-prefix.ts';
@@ -21,11 +23,12 @@ const config = { enabled: true, sessionSecret: random(), adminPasswordHash: hash
   memberPasswordHash: hashPassword(member), localOpsToken: random() };
 const proxy = { 'x-forwarded-host': 'djmgr2.clbips.com', 'x-forwarded-proto': 'https', origin: 'https://djmgr2.clbips.com' };
 
-async function setup(t: TestContext, endpoint?: string) {
+async function setup(t: TestContext, endpoint?: string, ffmpeg?: string) {
   const home = mkdtempSync(join(tmpdir(), 'studio-access-'));
   const fixture = manageOpenDesignFixture(t, home);
   fixture.setEnvironment({ HOME: home, USERPROFILE: home, TEMP: home, TMP: home, OPENTV_HOME: home,
-    OPENTV_V2_DATA_DIR: home, OPENTV_VOICE_STREAMING_ASR_URL: endpoint, OPENTV_TELEMETRY: '0', PATH: browserTestConfig.path });
+    OPENTV_V2_DATA_DIR: home, OPENTV_VOICE_STREAMING_ASR_URL: endpoint, OPENTV_TELEMETRY: '0', PATH: browserTestConfig.path,
+    FFMPEG_PATH: ffmpeg });
   const server = await createServer({ projectsDir: join(home, 'projects'), configPath: join(home, 'config.json'),
     templatesPath: join(home, 'templates.json'), webDistDir: resolve('web/dist'), enableWatcher: false, tracking: { spmA: null } });
   fixture.trackStudio(server);
@@ -36,6 +39,48 @@ async function setup(t: TestContext, endpoint?: string) {
   const login = (password: string, headers = {}) => send('/v2/auth/login', headers, 'POST', { password });
   return { server, url, home, fixture, save, send, login };
 }
+
+test('canvas last frame serves the blue tail to members and reuses the JPEG for admins', async t => {
+  const { ffmpeg } = await resolveMediaBinaries();
+  if (!ffmpeg) return t.skip('Requires FFmpeg');
+  const { server, home, save, send, login } = await setup(t, undefined, ffmpeg);
+  save(config);
+  const { project } = await server.store.createProject({ name: 'Tail' });
+  const relativePath = 'assets/videos/red blue.mp4';
+  mkdirSync(join(project.rootDir, 'assets/videos'), { recursive: true });
+  await runCommand(ffmpeg, ['-f', 'lavfi', '-i', 'color=red:s=64x64:d=1', '-f', 'lavfi', '-i', 'color=blue:s=64x64:d=1',
+    '-filter_complex', '[0:v][1:v]concat=n=2:v=1:a=0', '-pix_fmt', 'yuv420p', join(project.rootDir, relativePath)]);
+  const url = (path = relativePath) => '/v2/canvas-adult/last-frame?' + new URLSearchParams({ projectId: project.id, relativePath: path });
+  assert.equal((await send(url())).status, 401);
+  const headers = { cookie: (await login(member)).headers.get('set-cookie')!.split(';')[0] };
+  assert.equal((await send(url('assets/../outside.mp4'), headers)).status, 400);
+  assert.equal((await send(url() + '&offset=16', headers)).status, 400);
+  const preview = await send(url(), headers);
+  assert.equal(preview.status, 200);
+  assert.equal(preview.headers.get('content-type'), 'image/jpeg');
+  assert.equal(preview.headers.get('cache-control'), 'private, max-age=3600');
+  const jpeg = Buffer.from(await preview.arrayBuffer());
+  const cache = join(home, 'continuity');
+  const file = join(cache, readdirSync(cache)[0]);
+  utimesSync(file, 1, 1);
+  const again = await send(url() + '&offset=0.15', { 'x-opentv-local-token': config.localOpsToken });
+  assert.equal(again.status, 200);
+  assert.deepEqual(Buffer.from(await again.arrayBuffer()), jpeg);
+  assert.equal(statSync(file).mtimeMs, 1000);
+  const pixel = async (data: Buffer) => {
+    const input = join(home, 'preview.jpg');
+    const output = join(home, 'pixel.rgb');
+    writeFileSync(input, data);
+    await runCommand(ffmpeg, ['-y', '-i', input, '-vf', 'scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', output]);
+    return readFileSync(output);
+  };
+  for (const data of [jpeg, Buffer.from(await (await send(url() + '&offset=0', headers)).arrayBuffer())]) {
+    const [r, g, b] = await pixel(data);
+    assert.ok(b > 220 && r < 30 && g < 30);
+  }
+  const [r, g, b] = await pixel(Buffer.from(await (await send(url() + '&offset=1.5', headers)).arrayBuffer()));
+  assert.ok(r > 220 && g < 30 && b < 30);
+});
 
 test('salted passwords and signed sessions reject changes, expiration and revocation', () => {
   assert.notEqual(hashPassword(member), config.memberPasswordHash);

@@ -85,7 +85,9 @@ export function studioAccess(app: Hono, dir: string) {
       return c.json({ error: 'Admin permission required', code: 'admin_required' }, 403);
     }
     await scope.run(role, next);
-    c.header('Cache-Control', 'private, no-store');
+    if (method !== 'GET' || route !== '/v2/canvas-adult/last-frame' || c.res.status !== 200) {
+      c.header('Cache-Control', 'private, no-store');
+    }
   });
 
   return () => {

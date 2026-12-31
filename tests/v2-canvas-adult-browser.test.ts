@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { createServer } from '../server/index.ts';
+import { defaultAdultVideoConfig } from '../shared/v2/canvas-adult.ts';
 import { runCommand } from '../server/child-processes.ts';
 import { resolveMediaBinaries } from '../server/media/ffmpeg.ts';
 import { labStore } from '../server/v2/lab-store.ts';
@@ -65,12 +66,16 @@ test('signed-out canvas expands, audits, translates and plays a local take in bo
     await server.providers.updateUserSettings({ locale });
     const { project, canvas } = await server.store.createProject({ name: locale });
     const { node } = await server.store.addNode(project.id, canvas.id, { type: 'video', data: { prompt: 'Anime walk' } });
-    const page = await browser.newPage();
-    page.setDefaultTimeout(10000);
-    await page.setViewport({ width: 1360, height: 940 });
     const errors: string[] = [];
-    page.on('pageerror', e => errors.push(String(e)));
-    page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+    const openPage = async () => {
+      const page = await browser.newPage();
+      page.setDefaultTimeout(10000);
+      await page.setViewport({ width: 1360, height: 940 });
+      page.on('pageerror', e => errors.push(String(e)));
+      page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+      return page;
+    };
+    let page = await openPage();
     const selector = '.react-flow__node[data-id="' + node.id + '"]';
     const click = async (label: string) => {
       await page.waitForFunction(text => [...document.querySelectorAll('button,[role=tab]')].some(el => el.textContent?.trim() === text), {}, label);
@@ -169,6 +174,31 @@ test('signed-out canvas expands, audits, translates and plays a local take in bo
         assert.ok(await page.$('.otv-h3 > .otv-h3-row button[title]'));
       }
       fail = false;
+      await page.close();
+      page = await openPage();
+      const { node: next } = await server.store.addNode(project.id, canvas.id, { type: 'video', data: {
+        contentRating: 'adult', adultVideo: { ...defaultAdultVideoConfig(), continuityMode: 'prev_last_frame' },
+      } });
+      await server.store.connectNodes(project.id, canvas.id, { source: node.id, target: next.id });
+      await page.goto(url + '/projects/' + project.id + '/canvas/' + canvas.id, { waitUntil: 'networkidle2' });
+      const target = '.react-flow__node[data-id="' + next.id + '"]';
+      await page.waitForSelector(target);
+      await page.$eval(target, el => (el as HTMLElement).click());
+      const frame = '.otv-h3-strip img[src*="/api/v2/canvas-adult/last-frame?"]';
+      await page.waitForFunction(s => document.querySelector<HTMLImageElement>(s)?.naturalWidth === 64, {}, frame);
+      const params = new URL(await page.$eval(frame, el => (el as HTMLImageElement).src)).searchParams;
+      assert.equal(params.get('projectId'), project.id);
+      assert.equal(params.get('relativePath'), saved.data.takeHistory![0].outputAssets![0].relativePath);
+      assert.equal(params.get('offset'), '0.15');
+      assert.equal(await page.$('.otv-h3-strip video'), null);
+      const strip = await page.$eval('.otv-h3-strip', el => el.textContent);
+      assert.match(strip, /Previous last frame|上一镜尾帧/);
+      assert.doesNotMatch(strip, /\uFFFD/);
+      await page.locator('.otv-h3 input[max="15"][step="0.05"]').fill('0.5');
+      await page.waitForFunction(s => {
+        const image = document.querySelector<HTMLImageElement>(s);
+        return image?.naturalWidth === 64 && new URL(image.src).searchParams.get('offset') === '0.5';
+      }, {}, frame);
       assert.deepEqual(errors, []);
     } catch (error) {
       t.diagnostic(JSON.stringify({ errors, requests, renders, text: await page.evaluate(() => document.body.innerText.slice(-700)) }));

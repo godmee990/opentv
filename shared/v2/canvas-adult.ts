@@ -81,6 +81,12 @@ export function defaultAdultVideoConfig(style?: VisualStyle): AdultVideoConfig {
   };
 }
 
+export function upstreamVideoAsset(node?: CanvasNode) {
+  const take = node?.data.takeHistory?.[node.data.activeTakeIndex ?? -1];
+  return take?.outputAssets?.find(a => a.kind === 'video' && a.relativePath)
+    ?? node?.data.outputAssets?.find(a => a.kind === 'video' && a.relativePath);
+}
+
 export function adultInputs(canvas: Pick<CanvasDocument, 'nodes' | 'edges'>, nodeId: string) {
   const nodes = new Map(canvas.nodes.map(n => [n.id, n]));
   const incoming = canvas.edges.filter(e => e.target === nodeId).map(e => nodes.get(e.source));

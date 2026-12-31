@@ -1,17 +1,18 @@
 import { inferProjectVisualStyle, resolveRecommendedLoraStrength, visualStyles } from '../../shared/v2/visual-style.ts';
 import { guardStyle, styleDirection } from './visual-style.ts';
-import { randomInt, randomUUID } from 'node:crypto';
+import { createHash, randomInt, randomUUID } from 'node:crypto';
+import { statSync } from 'node:fs';
 import { copyFile, mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { CanvasDocument, CanvasNode } from '../../shared/types.ts';
-import { adultInputs, compileCanvasAdultManifest, defaultAdultVideoConfig, referenceRoles } from '../../shared/v2/canvas-adult.ts';
+import { adultInputs, compileCanvasAdultManifest, defaultAdultVideoConfig, referenceRoles, upstreamVideoAsset } from '../../shared/v2/canvas-adult.ts';
 import { buildFl2vaPrompt, continuityModes } from '../../shared/v2/director-studio.ts';
 import type { ReferenceAsset } from '../../shared/v2/lab.ts';
 import { outputSize, projectQuality, qualityKeys } from '../../shared/v2/quality.ts';
-import type { ProjectStore } from '../projects/store.ts';
+import { inferAssetKindFromFilename, type ProjectStore } from '../projects/store.ts';
 import { cardContext, readCard } from './card-store.ts';
 import { lastFrame } from './director-media.ts';
 import { applyContinuityTag } from './director-references.ts';
@@ -55,6 +56,17 @@ function prepare(dir: string, input: z.infer<typeof request>, canvas?: CanvasDoc
   return { node, options, manifest, shot, lora, triggers, previousId: video?.id };
 }
 
+async function canvasFrame(dir: string, store: ProjectStore, projectId: string, path: string, offset: number) {
+  if (inferAssetKindFromFilename(path) !== 'video') throw new LabError('Expected a video');
+  const source = await store.resolveAssetAbsolutePath(projectId, path).catch(() => {
+    throw new LabError('Invalid project video');
+  });
+  const info = statSync(source, { throwIfNoEntry: false });
+  if (!info?.isFile()) throw new LabError('Video unavailable', 404);
+  const cacheKey = createHash('sha256').update(JSON.stringify([source, info.mtimeMs, info.size, offset])).digest('hex');
+  return lastFrame(dir, 'canvas', { source, cacheKey }, offset);
+}
+
 async function resolveFiles(dir: string, scratch: string, prepared: ReturnType<typeof prepare>,
   store?: ProjectStore, projectId?: string, canvas?: CanvasDocument, locked = false) {
   const files: ReferenceAsset[] = [];
@@ -75,17 +87,17 @@ async function resolveFiles(dir: string, scratch: string, prepared: ReturnType<t
     } else {
       if (!store || !projectId) throw new LabError('Project required for connected references');
       const node = canvas?.nodes.find(n => n.id === ref.refId);
-      const kind = frame ? 'video' : 'image';
-      const asset = node?.data.outputAssets?.find(a => a.kind === kind)
-        ?? (!frame ? node?.data.inputAssets?.find(a => a.kind === kind) : undefined);
+      const asset = frame ? upstreamVideoAsset(node) : node?.data.outputAssets?.find(a => a.kind === 'image')
+        ?? node?.data.inputAssets?.find(a => a.kind === 'image');
       const path = ref.source === 'project_asset' ? ref.refId : asset?.relativePath;
       if (!path) throw new LabError('Missing reference: ' + ref.label);
-      const source = await store.resolveAssetAbsolutePath(projectId, path);
-      const local = files.length + extname(source);
-      await copyFile(source, join(dir, scratch, local));
-      storagePath = join(scratch, frame ? await lastFrame(join(dir, scratch), 'canvas', {
-        status: 'succeeded', runId: 'previous', durationSec: asset?.durationSec ?? 0, outputVideoPath: local,
-      }, prepared.options.continuityFrameOffsetSec) : local);
+      if (frame) {
+        storagePath = await canvasFrame(dir, store, projectId, path, prepared.options.continuityFrameOffsetSec);
+      } else {
+        const source = await store.resolveAssetAbsolutePath(projectId, path);
+        storagePath = join(scratch, files.length + extname(source));
+        await copyFile(source, join(dir, storagePath));
+      }
     }
     const ext = extname(storagePath).toLowerCase();
     if (!['.jpg', '.jpeg', '.png', '.webp'].includes(ext)) throw new LabError('Unsupported reference image');
@@ -107,6 +119,16 @@ export function canvasAdultRoutes(dir: string, send: typeof fetch, store?: Proje
       return c.json({ error: 'Invalid canvas video settings or reference count' }, 400);
     }
     return c.json({ error: 'Cannot prepare canvas video' }, 500);
+  });
+  api.get('/last-frame', async c => {
+    if (!store) throw new LabError('Project store required');
+    const { projectId, relativePath, offset } = z.object({
+      projectId: z.string().min(1), relativePath: z.string().min(1), offset: z.coerce.number().min(0).max(15).default(0.15),
+    }).parse(c.req.query());
+    const frame = await canvasFrame(dir, store, projectId, relativePath, offset);
+    return c.body(await readFile(join(dir, frame)), 200, {
+      'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=3600',
+    });
   });
   api.post('/expand-script', async c => {
     if (!store) throw new LabError('Project store required');
@@ -133,8 +155,7 @@ export function canvasAdultRoutes(dir: string, send: typeof fetch, store?: Proje
     const scratch = 'canvas-' + randomUUID();
     try {
       const pending = manifest.find(ref => ref.source === 'upstream_video_last_frame' &&
-        ref.refId === prepared.previousId && !canvas?.nodes.find(n => n.id === ref.refId)?.data.outputAssets?.some(a =>
-          a.kind === 'video' && a.relativePath));
+        ref.refId === prepared.previousId && !upstreamVideoAsset(canvas?.nodes.find(n => n.id === ref.refId)));
       if (pending) shot.userDraft += '\n' + pending.refTag + ' (prev_last_frame): reserved for the previous shot’s last frame at render time.';
       const files = await resolveFiles(dir, scratch, pending ? { ...prepared, manifest: manifest.filter(ref => ref !== pending) }
         : prepared, store, input.projectId, canvas);

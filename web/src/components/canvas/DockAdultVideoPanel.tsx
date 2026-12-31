@@ -7,7 +7,7 @@ import { Button } from 'open-design-ui/button';
 import { Badge } from 'open-design-ui/badge';
 import { Tabs, TabsIndicator, TabsList, TabsTrigger } from 'open-design-ui/tabs';
 import type { AssetItem, CanvasDocument, CanvasNode } from '@shared/types';
-import { adultInputs, compileCanvasAdultManifest, defaultAdultVideoConfig,
+import { adultInputs, compileCanvasAdultManifest, defaultAdultVideoConfig, upstreamVideoAsset,
   type AdultVideoConfig, type CanvasAdultReference } from '@shared/v2/canvas-adult';
 import { projectQuality, qualityPresets } from '@shared/v2/quality';
 import type { Lora, Transfer } from '@shared/v2/lab';
@@ -247,10 +247,13 @@ export function DockAdultVideoPanel({ node, canvas, running }: { node: CanvasNod
         {(overflow ? attached.map(r => ({ ...r, refTag: '' })) : manifest).map(ref => {
           const i = attached.findIndex(r => r.source === ref.source && r.refId === ref.refId);
           const upstream = canvas.nodes.find(n => n.id === ref.refId);
-          const file = upstream?.data.outputAssets?.[0] ?? upstream?.data.inputAssets?.[0];
-          const url = thumbnail(ref, projectId) || (file && api.getAssetFileUrl(projectId, file));
+          const frame = ref.source === 'upstream_video_last_frame';
+          const file = frame ? upstreamVideoAsset(upstream) : upstream?.data.outputAssets?.find(a => a.kind === 'image')
+            ?? upstream?.data.inputAssets?.find(a => a.kind === 'image');
+          const url = frame ? projectId && file && v2.lastFrameUrl(projectId, file.relativePath, config.continuityFrameOffsetSec)
+            : thumbnail(ref, projectId) || (file && api.getAssetFileUrl(projectId, file));
           return <div key={ref.source + ref.refId} title={ref.label}>
-            {url && (file?.kind === 'video' ? <video muted preload="metadata" src={url} /> : <img src={url} alt={ref.label} />)}
+            {url ? <img src={url} alt={ref.label} /> : <span className="otv-h3-placeholder" aria-hidden="true">—</span>}
             <ReferenceRole item={ref} onChange={role => {
               const next = references.slice();
               const index = next.findIndex(r => r.source === ref.source && r.refId === ref.refId);

@@ -1,4 +1,5 @@
 import { apiRequest as request } from './client';
+import { apiUrl } from './transport';
 import type { PromptInventory, PromptSlot, PromptPreview } from '@shared/v2/prompts';
 import type { CallSummary, H3Health, LlmCallRecord, PublicSettings } from '@shared/v2/types';
 
@@ -7,6 +8,8 @@ interface ScriptResult {
   status: string; upstreamError?: { message: string }; ref2vaPromptEn: string;
 }
 export const v2 = {
+  lastFrameUrl: (projectId: string, relativePath: string, offset = 0.15) =>
+    apiUrl('/v2/canvas-adult/last-frame?' + new URLSearchParams({ projectId, relativePath, offset: String(offset) })),
   expandScript: (input: { projectId: string; canvasId: string; scriptNodeId: string; shotId?: string; force?: boolean }, signal?: AbortSignal) =>
     request<import('@shared/types').CanvasDocument>('/v2/canvas-adult/expand-script',
       { method: 'POST', signal, body: JSON.stringify(input) }),
