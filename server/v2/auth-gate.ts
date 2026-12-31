@@ -4,7 +4,7 @@ import type { Context, Hono } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { routePath } from 'hono/route';
 import { hostedApiPrefix, standaloneApiPrefix } from '../../shared/api-prefix.ts';
-import { isLoopback, peerSocket, trustStudioProxy } from '../request-guard.ts';
+import { checkStudioSource, isLoopback, peerSocket, rejectSource, studioOrigin } from '../request-guard.ts';
 import { authStore, equalSecret, signSessionToken, verifyPassword, verifySessionToken, type AuthConfig, type Role } from './auth.ts';
 
 const cookie = 'opentv_session';
@@ -29,8 +29,7 @@ function roleOf(c: Context, config: AuthConfig): Role | null {
 }
 
 function sessionCookie(c: Context, value: string, maxAge: number) {
-  const socket = peerSocket(c);
-  const secure = c.req.header('x-forwarded-proto') === 'https' || !!(socket && 'encrypted' in socket && socket.encrypted);
+  const secure = studioOrigin(c.req.raw)?.startsWith('https://');
   setCookie(c, cookie, value, { httpOnly: true, sameSite: 'Lax', path: '/', maxAge, secure });
 }
 
@@ -68,7 +67,7 @@ export function studioAccess(app: Hono, dir: string) {
     const api = /^\/(api|projects|mcp|covers|stills|media|files)(\/|$)/.test(path);
     if (!upgrade && !api && ['GET', 'HEAD'].includes(method) && routePath(c, -1) === '/*') return next();
     c.header('Cache-Control', 'private, no-store');
-    trustStudioProxy(c);
+    if (!checkStudioSource(c)) return rejectSource(c);
     if (!upgrade && authRoutes.has(method + ' ' + path)) {
       requests.set(c.req.raw, config);
       return next();

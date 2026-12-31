@@ -4,7 +4,7 @@ import { createAdaptorServer, upgradeWebSocket } from '@hono/node-server';
 import type { Context, Hono } from 'hono';
 import { WebSocket, WebSocketServer } from 'ws';
 import { streamingAsrPath } from '../shared/streaming-asr.ts';
-import { isStudioProxy, peerSocket, trustedSource } from './request-guard.ts';
+import { studioOrigin, peerSocket, trustedSource } from './request-guard.ts';
 
 const maxPayload = 1024 * 1024;
 
@@ -19,7 +19,7 @@ export function createStreamingServer(app: Hono, endpoint: string) {
       const url = new URL(c.req.url);
       const origin = c.req.header('origin');
       if (c.req.method !== 'GET' || c.req.header('upgrade')?.toLowerCase() !== 'websocket' ||
-          url.search || !origin || (!isStudioProxy(c.req.raw) && (!isLocalStudio(c) || origin !== url.origin)) ||
+          url.search || !origin || (!studioOrigin(c.req.raw) && (!isLocalStudio(c) || origin !== url.origin)) ||
           !trustedSource(c.req.raw, peerSocket(c), false)) return c.body(null, 403);
 
       const signal = AbortSignal.any([lifetime(), c.req.raw.signal]);

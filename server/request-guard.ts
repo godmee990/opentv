@@ -17,17 +17,29 @@ export function isLoopback(address = '') {
   return ip === '::1' || (ip.startsWith('127.') && isIPv4(ip));
 }
 
-const studioProxy = new WeakSet<Request>();
-export function trustStudioProxy(c: Context) {
-  const request = c.req.raw;
-  const headers = request.headers;
-  const host = headers.get('x-forwarded-host') ?? headers.get('host');
-  if (isLoopback(peerSocket(c)?.remoteAddress) && host?.toLowerCase() === 'djmgr2.clbips.com' &&
-      headers.get('x-forwarded-proto') === 'https') studioProxy.add(request);
+const studioOrigins = new WeakMap<Request, string>();
+
+export function studioOrigin(request: Request) {
+  return studioOrigins.get(request);
 }
 
-export function isStudioProxy(request: Request) {
-  return studioProxy.has(request);
+export function checkStudioSource(c: Context) {
+  const req = c.req.raw;
+  const socket = peerSocket(c);
+  if (!socket?.remoteAddress) return false;
+  const forwarded = (name: string) => isLoopback(socket.remoteAddress)
+    ? req.headers.get(name)?.split(',', 1)[0].trim() : undefined;
+  const host = forwarded('x-forwarded-host') || req.headers.get('host');
+  const scheme = forwarded('x-forwarded-proto') || ('encrypted' in socket && socket.encrypted ? 'https' : 'http');
+  const expected = host && httpOrigin(scheme + '://' + host);
+  if (!expected) return false;
+  const origin = req.headers.get('origin');
+  const referer = req.headers.get('referer');
+  if (req.headers.get('sec-fetch-site')?.toLowerCase() === 'cross-site' ||
+      (origin !== null && httpOrigin(origin) !== expected) ||
+      (referer !== null && URL.parse(referer)?.origin !== expected)) return false;
+  studioOrigins.set(req, expected);
+  return true;
 }
 
 export function loopbackPort(host: string) {
@@ -61,6 +73,7 @@ export function localRequestPort(req: Request, peer: Peer | undefined) {
 }
 
 export function trustedSource(req: Request, peer: Peer | undefined, hosted: boolean, origins?: ReadonlySet<string>): boolean {
+  if (!hosted && studioOrigin(req)) return true;
   const site = req.headers.get('sec-fetch-site')?.toLowerCase();
   if (site === 'cross-site') return false;
   let origin = req.headers.get('origin');
@@ -75,7 +88,6 @@ export function trustedSource(req: Request, peer: Peer | undefined, hosted: bool
   }
   if (hosted) return origin === null || (origins ? origins.has(origin) : origin === hostedOrigin(req));
 
-  if (isStudioProxy(req)) return origin === null || origin === hostedOrigin(req);
   const port = localRequestPort(req, peer);
   if (!port) return false;
   if (origin === null) return true;
@@ -143,7 +155,7 @@ function isBillingPath(reqPath: string) {
     reqPath.startsWith(hostedApiPrefix + '/billing/');
 }
 
-function rejectSource(c: Context) {
+export function rejectSource(c: Context) {
   if (isBillingPath(c.req.path)) {
     c.header('Cache-Control', 'no-store');
     return c.json({ error: 'cross_origin_forbidden' }, 403);
@@ -156,7 +168,7 @@ export function guardApiRequests(hosted: boolean, trustedOrigins?: readonly stri
   return async (c, next) => {
     if (c.req.method === 'OPTIONS') return next();
     if (c.req.method === 'GET' || c.req.method === 'HEAD') {
-      if (hosted || isStudioProxy(c.req.raw) || localRequestPort(c.req.raw, peerSocket(c))) return next();
+      if (hosted || studioOrigin(c.req.raw) || localRequestPort(c.req.raw, peerSocket(c))) return next();
       return rejectSource(c);
     }
     if (!trustedSource(c.req.raw, peerSocket(c), hosted, origins)) {

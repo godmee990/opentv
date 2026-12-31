@@ -119,6 +119,45 @@ test('access reloads, protects both API mounts and media, and separates creative
   assert.equal((await send('/projects')).status, 503);
 });
 
+test('studio checks public Host and forwarded origin on reads and writes only with auth enabled', async t => {
+  const { server, url, save } = await setup(t);
+  const host = proxy['x-forwarded-host'];
+  const request = (path: string, headers: Record<string, string>, body?: object, remoteAddress = '127.0.0.1') => {
+    const socket = { remoteAddress, localPort: Number(new URL(url).port) };
+    return server.app.fetch(new Request(url + api + path, {
+      method: body ? 'POST' : 'GET', headers: { host, 'content-type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+    }), { incoming: { socket } });
+  };
+  const status = '/v2/auth/status';
+  const login = '/v2/auth/login';
+  save({ enabled: false });
+  assert.equal((await request(status, proxy)).status, 403);
+  save(config);
+  assert.equal((await request(status, proxy)).status, 200);
+  assert.equal((await request(status, { origin: proxy.origin, 'x-forwarded-proto': 'https' })).status, 200);
+  const response = await request(login, proxy, { password: admin });
+  assert.equal(response.status, 200);
+  const session = response.headers.get('set-cookie')!;
+  for (const part of ['HttpOnly', 'SameSite=Lax', 'Secure']) assert.ok(session.includes(part));
+  const headers = { ...proxy, cookie: session.split(';')[0] };
+  for (const path of ['/v2/loras', '/projects']) assert.equal((await request(path, headers)).status, 200);
+  assert.equal((await request('/v2/auth/logout', headers, {})).status, 200);
+  const forwarded = { host: new URL(url).host, 'x-forwarded-host': 'studio.example , internal',
+    'x-forwarded-proto': 'https , http', origin: 'https://studio.example' };
+  assert.equal((await request(status, forwarded, undefined, '::ffff:127.0.0.1')).status, 200);
+  assert.equal((await request(status, forwarded, undefined, '192.0.2.1')).status, 403);
+  assert.equal((await request(status, { ...forwarded, origin: url }, undefined, '192.0.2.1')).status, 200);
+  for (const bad of [{ origin: 'https://evil.example' }, { origin: 'http://' + host },
+    { referer: 'https://evil.example/page' }] as Record<string, string>[]) {
+    for (const path of [status, login]) {
+      const denied = await request(path, { ...proxy, ...bad }, path === login ? {} : undefined);
+      assert.equal(denied.status, 403);
+      assert.deepEqual(await denied.json(), { error: 'Forbidden request source' });
+    }
+  }
+});
+
 test('login throttles five failed attempts per forwarded client', async t => {
   const { login, save } = await setup(t);
   save(config);
@@ -151,7 +190,7 @@ test('proxy WebSocket requires credentials and same origin', async t => {
   await assert.rejects(once(connect(proxy), 'open'), /401/);
   const cookie = (await login(member)).headers.get('set-cookie')!.split(';')[0];
   await assert.rejects(once(connect({ ...proxy, cookie, origin: 'https://example.org' }), 'open'), /403/);
-  const client = connect({ ...proxy, cookie });
+  const client = connect({ ...proxy, host: proxy['x-forwarded-host'], cookie });
   await once(client, 'open');
   client.send('test');
   assert.equal((await once(client, 'message'))[0].toString(), 'test');
