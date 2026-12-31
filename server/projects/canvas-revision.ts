@@ -1,3 +1,4 @@
+import { prefersH3Image, h3ImageBinding } from '../../shared/v2/h3-image.ts';
 import { canvasVideoBinding } from '../v2/video-binding.ts';
 import { storedCanvas } from './asset-paths.ts';
 import { createHash } from 'node:crypto';
@@ -31,6 +32,7 @@ export function canonicalCanvasJson(value: unknown): string {
 export function attachCanvasRevision(doc: CanvasDocument, h3Only: boolean) {
   if (h3Only) {
     for (const node of doc.nodes) {
+      if (node.type === 'image' && prefersH3Image(node.data.model, node.data.providerId, node.data.mode)) Object.assign(node.data, h3ImageBinding);
       if (node.type === 'video') Object.assign(node.data, canvasVideoBinding(node, doc.edges));
     }
   }

@@ -1029,16 +1029,9 @@ function pickFromScopedPool(
   isGenericMode: boolean,
   preferred?: string,
 ): ModelDescriptor | undefined {
-  if (scoped.length === 0) return undefined;
-  if (preferred) {
-    const found = scoped.find((m) => m.id === preferred);
-    if (found) return found;
-  }
-  if (isGenericMode) {
-    const defaultModel = scoped.find((m) => m.id === DEFAULT_MODEL_BY_MODALITY[modality]);
-    if (defaultModel) return defaultModel;
-  }
-  return scoped.find((m) => m.featured) ?? scoped[0];
+  return scoped.find(m => m.id === preferred)
+    ?? (isGenericMode ? scoped.find(m => m.id === DEFAULT_MODEL_BY_MODALITY[modality]) : undefined)
+    ?? scoped.find(m => m.featured) ?? scoped[0];
 }
 
 export function selectMediaModel(
@@ -1049,12 +1042,11 @@ export function selectMediaModel(
   preferred?: string,
   mode?: string,
 ): ModelDescriptor | undefined {
-  const atlasHasKey = providers.some(
-    (p) => p.kind === 'atlascloud' && p.enabled && Boolean(p.hasApiKey || p.apiKey?.trim()),
-  );
+  const hasKey = (kind: ProviderConfig['kind']) =>
+    providers.some(p => p.kind === kind && p.enabled && (p.hasApiKey || p.apiKey?.trim()));
+  const atlasHasKey = hasKey('atlascloud');
   const normalizedMode = (mode ?? '').trim().toLowerCase();
-  const runway = modality === 'image' && normalizedMode === 'upscale' &&
-    providers.some(p => p.kind === 'runway' && p.enabled && (p.hasApiKey || p.apiKey?.trim()));
+  const runway = modality === 'image' && normalizedMode === 'upscale' && hasKey('runway');
   const allModalityModels = models.filter(m => m.modality === modality && (videoUpscaleProtocol(m.id)
     ? normalizedMode === 'upscale' : m.providerKind !== 'runway' || runway));
   const availablePool = allModalityModels.filter(isModelAvailable);
@@ -1063,12 +1055,12 @@ export function selectMediaModel(
   const isGenericMode = GENERIC_DEFAULT_MODES.has(normalizedMode);
   const isSpecialized = SPECIALIZED_MEDIA_MODES.has(normalizedMode);
 
-  if (signedIn && !atlasHasKey) {
+  const matching = (pool: ModelDescriptor[]) => normalizedMode
+    ? pool.filter(m => modelMatchesMediaMode(m, modality, normalizedMode)) : pool;
+  if (signedIn && !atlasHasKey && preferred !== 'local/minimax-h3-image') {
     const odModels = availablePool.filter((m) => m.providerKind === 'opendesign-account');
     if (odModels.length > 0) {
-      const modeMatches = normalizedMode
-        ? odModels.filter((m) => modelMatchesMediaMode(m, modality, normalizedMode))
-        : odModels;
+      const modeMatches = matching(odModels);
       if (!(isSpecialized && modeMatches.length === 0)) {
         const scoped = modeMatches.length > 0 ? modeMatches : odModels;
 
@@ -1110,14 +1102,9 @@ export function selectMediaModel(
     // real credentials — never fall back to keyless AtlasCloud curated presets when odModels is empty.
     const credentialedOther = availablePool.filter((m) => hasCredentialedNonAtlasProvider(m, providers));
     if (credentialedOther.length > 0) {
-      const otherMatches = normalizedMode
-        ? credentialedOther.filter((m) => modelMatchesMediaMode(m, modality, normalizedMode))
-        : credentialedOther;
-      if (otherMatches.length > 0) {
-        return pickFromScopedPool(otherMatches, modality, isGenericMode, preferred);
-      }
-      if (!isSpecialized) {
-        return pickFromScopedPool(credentialedOther, modality, isGenericMode, preferred);
+      const otherMatches = matching(credentialedOther);
+      if (otherMatches.length || !isSpecialized) {
+        return pickFromScopedPool(otherMatches.length ? otherMatches : credentialedOther, modality, isGenericMode, preferred);
       }
     }
 
@@ -1142,9 +1129,7 @@ export function selectMediaModel(
   }
 
   const pool = availablePool.length > 0 ? availablePool : allModalityModels;
-  const modeMatches = normalizedMode
-    ? pool.filter((m) => modelMatchesMediaMode(m, modality, normalizedMode))
-    : pool;
+  const modeMatches = matching(pool);
   if (isSpecialized && modeMatches.length === 0) {
     return undefined;
   }

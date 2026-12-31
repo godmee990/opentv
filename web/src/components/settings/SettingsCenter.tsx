@@ -875,7 +875,7 @@ export function SettingsCenter() {
                           value: modelKey(m),
                           disabled: !available,
                           icon: <ModelAvatar modelId={m.id} providerId={m.providerId} size="xs" />,
-                          label: `${m.displayName || m.name} (${source})${status}${!available && reason ? ` (${reason})` : ''}`,
+                          label: `${m.id === 'local/minimax-h3-image' ? t.v2.runpod.h3Image : m.displayName || m.name} (${source})${status}${!available && reason ? ` (${reason})` : ''}`,
                         };
                       })}
                     />

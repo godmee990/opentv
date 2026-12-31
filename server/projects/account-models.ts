@@ -1,3 +1,4 @@
+import { prefersH3Image, h3ImageBinding } from '../../shared/v2/h3-image.ts';
 import {
   accountCandidates,
   catalogBlocksFallback,
@@ -98,6 +99,10 @@ export async function loadGraphModels(
   const defaults = account ? (await service.getUserSettings()).defaultModels : undefined;
 
   function bind(type: NodeType, data: Partial<CanvasNodeData>, allowAlternative = true, allowUnsupportedExternal = false) {
+    if (service.h3Video && type === 'image' && prefersH3Image(data.model, data.providerId, data.mode)) {
+      Object.assign(data, h3ImageBinding);
+      return;
+    }
     if (service.h3Video && type === 'video') return service.h3Video.normalize(data);
     if (allowUnsupportedExternal && (type === 'image' || type === 'video' || type === 'audio') &&
         catalogBlocksFallback(type, data, providers, warnings)) return;
@@ -213,7 +218,7 @@ export async function loadGraphModels(
     }
     for (const node of nodes) {
       const { id, type, data } = node;
-      if (service.h3Video && type === 'video') continue;
+      if (service.h3Video && (type === 'video' || (type === 'image' && prefersH3Image(data.model, data.providerId, data.mode)))) continue;
       const request = (type === 'image' || type === 'video' || type === 'audio') && mediaRequest(providers, type, data.model, data.providerId);
       if (request) {
         const media = select(type, request);

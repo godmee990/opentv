@@ -1192,7 +1192,8 @@ export class WorkflowExecutor {
       const imageAssets = connectedImageAssets(up, node.type, targetHandle);
       if (imageAssets) {
         if (!willRunUpstream && (node.type === 'video' || node.type === 'image')) {
-          if ((node.type === 'image' && up.type === 'image' && !up.data.outputAssets?.length) ||
+          if ((node.type === 'image' && up.type === 'image' && !up.data.outputAssets?.length &&
+                !(this.providers.h3Video && node.data.model === 'local/minimax-h3-image')) ||
               !imageAssets.some(ref => ref.kind === 'image')) missingImageInput = true;
         }
         if (willRunUpstream) {

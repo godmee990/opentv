@@ -62,7 +62,7 @@ import {
   reconcileNodeParamsForModel,
   speechVoiceState,
 } from '../../shared/model-capabilities.ts';
-import { explicitFrameIssue, imageReferenceModelError, NodeValidationError, normalizeVideoMode } from '../../shared/node-validation.ts';
+import { explicitFrameIssue, NodeValidationError, normalizeVideoMode } from '../../shared/node-validation.ts';
 import { buildProviderConnectionFailure } from '../../shared/provider-errors.ts';
 import { validateProviderMediaInput } from '../media/validate-media.ts';
 import type {
@@ -119,10 +119,12 @@ import { implicitVideoModel, matchMedia, mediaRequest, missingMediaModel, reques
 import { DEFAULT_FAL_QUEUE_URL, falCatalogUrl, generateFalMedia, listFalModels } from './fal.ts';
 import { LOCAL_CODING_AGENT_PROVIDER_ID, parseLocalCodingAgentId } from '../../shared/local-agent-models.ts';
 import type { VideoOrderUpdate } from './media-recovery.ts';
-import { preflightSyncVideo, confirmedSyncRequest, assertFrameInputs, assertLipsyncAudioSupport, canResolveCompatibleVideo, checkCompatibleLimits, checkProviderSupport, endpointChanged, isConfigured, localFallback, pinnedCompatibleVideo, sanitizeProviderForClient, withDefaultKey } from './provider-support.ts';
+import { assertImageReferenceSupport, preflightSyncVideo, confirmedSyncRequest, assertFrameInputs, assertLipsyncAudioSupport, canResolveCompatibleVideo, checkCompatibleLimits, checkProviderSupport, endpointChanged, isConfigured, localFallback, pinnedCompatibleVideo, sanitizeProviderForClient, withDefaultKey } from './provider-support.ts';
 import { localH3Model, routedH3Model } from './local-video-models.ts';
 import { saveLocalMedia, type MediaAssetBuffer, type MediaGenerationResult } from './local-media-save.ts';
 export type { MediaAssetBuffer, MediaGenerationResult } from './local-media-save.ts';
+import { prefersH3Image, h3ImageBinding, h3ImageId } from '../../shared/v2/h3-image.ts';
+import { generateH3Image, imageModel } from '../v2/image-provider.ts';
 import { H3Video } from '../v2/video-provider.ts';
 import { unavailableLocalImage } from './local-image.ts';
 import { localFailure } from './local-diagnostics.ts';
@@ -364,13 +366,6 @@ class UnavailableSessionModelError extends ModelUnavailableError {
   constructor(id: string) {
     super(id, 'Select an available model and provider.');
   }
-}
-
-function assertImageReferenceSupport(model: ModelDescriptor, provider: ProviderConfig, mode?: string) {
-  // Compatible endpoints have a stricter per-route check in compatibleImageSpec.
-  if (provider.kind === 'openai-compatible') return;
-  const error = imageReferenceModelError(model, mode);
-  if (error) throw new NodeValidationError(error, 'image_reference_model_conflict');
 }
 
 function assertCompatibleMusicMode(model: ModelDescriptor | undefined, mode: string, explicitModel = '') {
@@ -826,7 +821,7 @@ export class ProviderService {
     const uiPrefs = unreadable ? {} : extractConfigUiPreferences(cfg);
     return {
       defaultAgent: normalizeDefaultAgent(s.defaultAgent),
-      defaultModels: { ...effectiveModelDefaults(s.defaultModels), ...this.h3Video && { video: this.h3Video.defaultModel(s.defaultModels?.video) } },
+      defaultModels: { ...effectiveModelDefaults(s.defaultModels), ...this.h3Video && { image: h3ImageId, video: this.h3Video.defaultModel(s.defaultModels?.video) } },
       outputLanguage: s.outputLanguage === 'en' ? 'en' : 'zh',
       permissionMode: validPermissionMode(s.permissionMode) ?? 'auto',
       followUpBehavior: s.followUpBehavior ?? 'steer',
@@ -843,6 +838,7 @@ export class ProviderService {
   async getConfiguredModelDefaults() {
     const { config } = await this.readConfigFileState();
     const defaults = configuredModelDefaults(config.settings?.defaultModels, config.explicitModelDefaults);
+    if (this.h3Video) defaults.image = h3ImageId;
     if (this.h3Video) defaults.video = this.h3Video.defaultModel(defaults.video);
     return defaults;
   }
@@ -1518,6 +1514,9 @@ export class ProviderService {
   ): Promise<{ model: ModelDescriptor; provider: ProviderConfig }> {
     if (this.h3Video && fallbackModality === 'video') return this.h3Video.resolve(modelIdOrAlias, typeof options === 'object' ? options.mode : undefined);
     const context = typeof options === 'boolean' ? { requireProvider: options } : options;
+    if (this.h3Video && fallbackModality === 'image' && prefersH3Image(modelIdOrAlias, explicitProviderId, context?.mode)) {
+      return { model: imageModel, provider: this.h3Video.provider };
+    }
     const requireProvider = context?.requireProvider;
     let rawId = modelIdOrAlias?.trim() || '';
     if (fallbackModality !== 'text' && (parseLocalCodingAgentId(rawId, explicitProviderId) ||
@@ -2243,6 +2242,7 @@ export class ProviderService {
    *   so created nodes display and run directly on OpenDesign without manual per-node switching.
    */
   async resolveNodeModelBinding(input: NodeModelBindingInput): Promise<NodeModelBindingResult> {
+    if (this.h3Video && input.nodeType === 'image' && prefersH3Image(input.model, input.providerId, input.mode)) return { ...h3ImageBinding };
     if (this.h3Video && input.nodeType === 'video') return this.h3Video.binding(input.model, input.mode);
     const modality = modalityForNodeType(input.nodeType);
     if (!modality) return {};
@@ -2686,13 +2686,14 @@ export class ProviderService {
       hasReferenceImages: Boolean(req.referenceImages?.length),
     });
     currentGeneration()?.resolved(model.id, provider.id, provider.kind);
-    checkProviderSupport(provider, 'image', model.id);
+    if (model !== imageModel) checkProviderSupport(provider, 'image', model.id);
     const { checkMaskDestination, withConsistencyImages } = await import('./image-references.ts');
     checkMaskDestination(provider, model, req.resolvedMask);
     if (provider.kind === 'runway') return (await import('./runway.ts')).upscale(req, provider, this.configPath);
     if (req.upscaleReview) throw new NodeValidationError('Runway provider changed.');
     const references = withConsistencyImages(model, provider, req.referenceImages, req.consistencyImagePaths);
     if (references?.length) assertImageReferenceSupport(model, provider, req.mode);
+    if (this.h3Video && model === imageModel) return generateH3Image(this.h3Video.dir, { ...req, referenceImages: references });
     const local = provider.kind === 'local-video'
       ? await prepareLocalImageRequest(provider, model.id, req, references)
       : undefined;
@@ -3400,7 +3401,9 @@ export function createWorkflowProviderAdapter(service: ProviderService = getProv
           const { checkMaskDestination, withConsistencyImages } = await import('./image-references.ts');
           checkMaskDestination(binding.provider, binding.model, context.resolvedMask);
           const paths = withConsistencyImages(binding.model, binding.provider, context.imagePaths, context.consistencyImagePaths);
-          if (workflowPreflight && binding.provider.kind === 'local-video' && binding.model.id === 'local/minimax-h3-image') {
+          if (service.h3Video && binding.model === imageModel) {
+            if (context.missingImageInput || (paths?.length ?? 0) > 9) throw new ModelUnavailableError(h3ImageId, 'H3 Image needs up to nine available reference images.');
+          } else if (workflowPreflight && binding.provider.kind === 'local-video' && binding.model.id === 'local/minimax-h3-image') {
             await preflightLocalImageRequest(binding.provider, binding.model.id, context, paths?.length ?? 0, checked, signal);
           } else if (binding.provider.kind === 'openai-compatible') {
             if (context.missingImageInput) throw new ModelUnavailableError(binding.model.id, 'Missing source image. 请检查原图文件或先生成上游图片。');

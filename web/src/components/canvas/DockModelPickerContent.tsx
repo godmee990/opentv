@@ -25,7 +25,7 @@ export function DockModelLabel({ modelId, providerId, label, missing, tone }: {
   const copy = useI18n();
   return <>
     <ModelAvatar modelId={modelId} providerId={providerId} size="xs" preferMark />
-    <span className="otv-dock-inline-label">{label}</span>
+    <span className="otv-dock-inline-label">{modelId === 'local/minimax-h3-image' ? copy.v2.runpod.h3Image : label}</span>
     {missing?.length ? (
       <span className="otv-badge otv-badge-warning" title={missing.join(', ') + ' · ' + copy.videoNodeHelp}>
         {copy.missingVideoNodes}
@@ -140,7 +140,7 @@ export const DockModelPickerContent: React.FC<DockModelPickerContentProps> = ({
           />
           <div className="otv-model-row-text">
             <div className="otv-model-row-title-line">
-              <span className="otv-model-row-name">{m.displayName}</span>
+              <span className="otv-model-row-name">{m.id === 'local/minimax-h3-image' ? copy.v2.runpod.h3Image : m.displayName}</span>
               {primaryTag && (
                 <span
                   className="otv-model-tag"
@@ -225,7 +225,7 @@ export const DockModelPickerContent: React.FC<DockModelPickerContentProps> = ({
           />
           <div className="otv-model-row-text">
             <div className="otv-model-row-title-line">
-              <span className="otv-model-row-name">{m.displayName}</span>
+              <span className="otv-model-row-name">{m.id === 'local/minimax-h3-image' ? copy.v2.runpod.h3Image : m.displayName}</span>
               {primaryTag && (
                 <span
                   className="otv-model-tag"

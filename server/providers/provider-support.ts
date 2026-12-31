@@ -1,4 +1,4 @@
-import { NodeValidationError } from '../../shared/node-validation.ts';
+import { imageReferenceModelError, NodeValidationError } from '../../shared/node-validation.ts';
 import { frameImageLimitError } from '../../shared/video-frames.ts';
 import type { ProviderService, ResolveModelContext, VideoGenerationRequest } from './store.ts';
 import { syncDestination } from '../../shared/sync-lipsync.ts';
@@ -12,6 +12,13 @@ import { detectLocalVideoEngine } from './local-video.ts';
 import { providerH3Model } from './local-video-models.ts';
 import { LocalImageError, unavailableLocalImage } from './local-image.ts';
 import { localFailure } from './local-diagnostics.ts';
+
+export function assertImageReferenceSupport(model: ModelDescriptor, provider: ProviderConfig, mode?: string) {
+  // Compatible endpoints have a stricter per-route check in compatibleImageSpec.
+  if (provider.kind === 'openai-compatible') return;
+  const error = imageReferenceModelError(model, mode);
+  if (error) throw new NodeValidationError(error, 'image_reference_model_conflict');
+}
 
 // This is a preflight check only. Non-Ark models still need an exact video
 // catalog or custom model match before dispatch.

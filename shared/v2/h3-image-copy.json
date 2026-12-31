@@ -1,0 +1,6 @@
+{
+  "zh": "画面呈现一幅高清晰度、细节丰富的完整视觉作品：{prompt}。主体突出且焦点清晰，构图完整自然，光线与影调层次真实通透，材质与表面细节细腻清晰，色彩协调自然，背景与氛围忠实还原上述画面内容。",
+  "en": "The image is a detailed high-resolution visual depiction showing {prompt}. The main subject is clearly framed in sharp focus with coherent composition, well-balanced natural lighting, crisp fine surface textures, clean visual depth, and authentic atmosphere faithfully matching the described scene.",
+  "offline": "本地 H3 生图未就绪（8199 离线或缺少模型），请在创作页顶栏开机，或切换至 OpenRouter 云端生图。 Local H3 Image unavailable (8199 offline or model missing). Start compute in the top bar or switch to OpenRouter.",
+  "cost": "$0（本地算力） / Local compute"
+}

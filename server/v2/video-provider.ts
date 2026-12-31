@@ -1,3 +1,4 @@
+import { imageModel } from './image-provider.ts';
 import { beginRender } from './runpod-activity.ts';
 import { randomInt, randomUUID } from 'node:crypto';
 import { openAsBlob } from 'node:fs';
@@ -24,7 +25,7 @@ const models: ModelDescriptor[] = [ref, fl].map(id => {
 
 export class H3Video {
   private settings: ReturnType<typeof settingsStore>;
-  private dir: string;
+  readonly dir: string;
   constructor(dir: string) {
     this.dir = dir;
     this.settings = settingsStore(dir);
@@ -32,13 +33,13 @@ export class H3Video {
 
   get provider(): ProviderConfig {
     return { id: providerId, name: 'Local MiniMax H3', kind: 'local-video', enabled: true,
-      baseUrl: this.settings.read().localH3.bridgeUrl, defaultVideoModel: ref };
+      baseUrl: this.settings.read().localH3.bridgeUrl, defaultVideoModel: ref, defaultImageModel: imageModel.id };
   }
 
   catalog(rows: ModelDescriptor[], opts: CatalogQuery = {}) {
-    const filtered = rows.filter(m => m.modality !== 'video');
+    const filtered = rows.filter(m => m.modality !== 'video' && m.id !== imageModel.id);
     if (opts.providerId && opts.providerId !== providerId) return filtered;
-    return [...models, ...filtered];
+    return [imageModel, ...models, ...filtered];
   }
 
   defaultModel(model?: string) { return model === fl ? fl : ref; }

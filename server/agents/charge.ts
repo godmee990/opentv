@@ -1,3 +1,5 @@
+import copy from '../../shared/v2/h3-image-copy.json' with { type: 'json' };
+import { h3ImageBinding, prefersH3Image } from '../../shared/v2/h3-image.ts';
 import { canvasVideoBinding } from '../v2/video-binding.ts';
 import type { AgentApproval } from '../../shared/agent-types.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -36,6 +38,9 @@ export function chargeSnapshot(
       const effective = applyNodeOverrides(node, tool === 'opentv_run_node'
         ? args.overrides as Record<string, unknown> | undefined : undefined);
       const settings = spec(effective, providers);
+      if (h3Only && effective.type === 'image' && prefersH3Image(settings.model, settings.provider, settings.mode)) {
+        return { ...settings, provider: h3ImageBinding.providerId, model: h3ImageBinding.model };
+      }
       if (h3Only && effective.type === 'video') {
         const { providerId, model } = canvasVideoBinding(effective, canvas.edges);
         return { ...settings, provider: providerId, model };
@@ -46,7 +51,7 @@ export function chargeSnapshot(
   const usesAccount = !nodes.length || nodes.some(node =>
     node.type !== 'editor' && (!node.provider || node.provider === 'opendesign-account' || node.provider === 'opendesign'));
   const localOnly = nodes.length > 0 && nodes.every(node =>
-    node.type === 'editor' || (h3Only && node.type === 'video'));
+    node.type === 'editor' || (h3Only && (node.type === 'video' || (node.type === 'image' && node.provider === h3ImageBinding.providerId && node.model === h3ImageBinding.model))));
   return { tool, localOnly, scope: usesAccount ? chargeScope(account) : null, canvasId: canvas.id, nodes };
 }
 
@@ -66,7 +71,7 @@ export function chargeDetail(snapshot: ChargeSnapshot, models: ModelDescriptor[]
     return [node.id, node.provider, node.model || node.type, node.mode, node.durationSec && node.durationSec + 's',
       node.resolution, node.aspectRatio, node.width && node.width + 'px W', node.height && node.height + 'px H',
       node.fps && node.fps + ' fps', node.outscale && node.outscale + '×', '×' + node.count,
-      cost !== undefined && '≈ $' + cost].filter(Boolean).join(' · ');
+      node.model === h3ImageBinding.model && node.provider === h3ImageBinding.providerId ? copy.cost : cost !== undefined && '≈ $' + cost].filter(Boolean).join(' · ');
   }).join('\n');
   return { description, videoAudio };
 }
