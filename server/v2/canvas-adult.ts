@@ -113,7 +113,7 @@ export function canvasAdultRoutes(dir: string, send: typeof fetch, store?: Proje
     const input = z.object({ projectId: z.string().min(1), canvasId: z.string().min(1),
       scriptNodeId: z.string().min(1), force: z.boolean().optional(), shotId: z.string().optional() }).parse(await c.req.json());
     const { expandAdultScript } = await import('./canvas-adult-director.ts');
-    return c.json(await expandAdultScript(dir, send, store, input));
+    return c.json(await expandAdultScript(dir, send, store, input, c.req.raw.signal));
   });
   api.post('/translate', async c => {
     const { textZh, model, visualStyle } = z.object({
@@ -132,7 +132,12 @@ export function canvasAdultRoutes(dir: string, send: typeof fetch, store?: Proje
     if (options.useLoraCard && lora) shot.userDraft += cardContext(readCard(dir, lora.id));
     const scratch = 'canvas-' + randomUUID();
     try {
-      const files = await resolveFiles(dir, scratch, prepared, store, input.projectId, canvas);
+      const pending = manifest.find(ref => ref.source === 'upstream_video_last_frame' &&
+        ref.refId === prepared.previousId && !canvas?.nodes.find(n => n.id === ref.refId)?.data.outputAssets?.some(a =>
+          a.kind === 'video' && a.relativePath));
+      if (pending) shot.userDraft += '\n' + pending.refTag + ' (prev_last_frame): reserved for the previous shot’s last frame at render time.';
+      const files = await resolveFiles(dir, scratch, pending ? { ...prepared, manifest: manifest.filter(ref => ref !== pending) }
+        : prepared, store, input.projectId, canvas);
       const result = await labEngine(dir, dir, send).expand(shot, files, lora);
       const source = result.expandedPrompt.trim();
       const zh = predominantlyChinese(source);

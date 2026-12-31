@@ -21,39 +21,6 @@
 .v2-table :is(th, td) { padding: var(--od-space-10) var(--od-space-6); border-bottom: 1px solid var(--otv-border-subtle); }
 .v2-table tbody tr { cursor: pointer; }
 .v2-table tbody tr:hover { background: var(--otv-shell-bg); }
-.v2-detail {
-  margin: 0 0 0 auto;
-  border: 0;
-  padding: 0;
-  box-sizing: border-box;
-  width: min(620px, 100%);
-  height: 100vh;
-  max-height: 100vh;
-  overflow: hidden;
-  color: var(--otv-text-1);
-  background: var(--otv-bg);
-  overflow-wrap: anywhere;
-}
-.v2-detail[open] { display: flex; flex-direction: column; }
-.v2-detail > header {
-  display: flex;
-  align-items: center;
-  gap: var(--od-space-14);
-  flex-shrink: 0;
-  background: var(--otv-bg);
-  border-bottom: 1px solid var(--otv-border-subtle);
-  padding: var(--od-space-14) var(--od-space-28);
-}
-.v2-detail h2 { margin: 0; }
-.v2-detail-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: var(--od-space-14) var(--od-space-28);
-}
-.v2-detail pre { white-space: pre-wrap; }
-.v2-detail::backdrop { background: var(--od-overlay); }
 
 .v2-studio .lab-progress { display: grid; gap: var(--od-space-6); }
 .v2-studio .lab-progress progress { width: 100%; }

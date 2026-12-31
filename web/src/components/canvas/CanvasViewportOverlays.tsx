@@ -107,9 +107,18 @@ export const SelectedNodeDockOverlay = React.memo(function SelectedNodeDockOverl
     };
   }, [minimapVisible, dockAnchor, invalidNodeId, stageRef, noticeRef]);
 
+  const adultVideo = type === 'video' && node.data.contentRating === 'adult';
   const makeDockRoom = React.useEffectEvent(() => {
     if (focusNodeId) return;
     const current = reactFlow.getViewport();
+    if (adultVideo) {
+      void reactFlow.fitView({
+        nodes: [{ id: node.id }],
+        maxZoom: current.zoom,
+        padding: { top: '44px', bottom: `${Math.round(Math.min(window.innerHeight * 0.62, 560) + 76)}px`, x: '24px' },
+      });
+      return;
+    }
     const anchor = computeDockAnchor({ type, x, y, width, height, viewport: current, stageW, stageH, barTop });
     if (anchor.fitBottom) {
       void reactFlow.fitView({
@@ -125,13 +134,13 @@ export const SelectedNodeDockOverlay = React.memo(function SelectedNodeDockOverl
 
   React.useLayoutEffect(() => {
     if (measuredHeight) makeDockRoom();
-  }, [node.id, measuredHeight, stageSize, fitRevision]);
+  }, [node.id, measuredHeight, stageSize, fitRevision, adultVideo]);
 
   useEffect(() => {
-    if (!dockAnchor.needsRoom || !measuredHeight) return;
+    if (adultVideo || !dockAnchor.needsRoom || !measuredHeight) return;
     const timer = window.setTimeout(() => makeDockRoom(), 120);
     return () => window.clearTimeout(timer);
-  }, [dockAnchor.needsRoom, measuredHeight, viewport]);
+  }, [dockAnchor.needsRoom, measuredHeight, viewport, adultVideo]);
 
   return (
     <NodeParamDock

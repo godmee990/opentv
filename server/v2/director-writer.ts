@@ -1,3 +1,4 @@
+import { isSixSectionPrompt } from '../../shared/v2/six-section.ts';
 import { inferProjectVisualStyle, resolveRecommendedLoraStrength, visualStyles } from '../../shared/v2/visual-style.ts';
 import { guardStyle, styleDirection } from './visual-style.ts';
 import { referenceGuidance, rolePolicy } from './reference-guidance.ts';
@@ -28,13 +29,7 @@ const planSchema = z.object({ storyBible: notes.partial(), shots: z.array(z.obje
   loraStrength: strength.optional(), poseId: z.string().nullish(), poseImageId: z.string().nullish(),
   shotScript: z.string().trim().min(1), transitionNote: z.string().default(''),
 })).min(2).max(36) });
-const headers = ['subject_definitions', 'summary', 'retention_analysis',
-  'detailed_description', 'overall_soundscape', 'non_diegetic_music'];
-const section = z.string().refine(text => {
-  const found = Array.from(text.matchAll(/^\s*([a-z_]+)\s*:/gim), m => m[1].toLowerCase())
-    .filter(key => headers.includes(key));
-  return found.length === headers.length && found.every((key, i) => key === headers[i]);
-});
+const section = z.string().refine(isSixSectionPrompt);
 
 function parseJsonObject(text: string): unknown {
   const trimmed = text.trim();

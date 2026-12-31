@@ -1,3 +1,4 @@
+import { canvasAdultEn } from './canvas-adult.ts';
 import { runpodEn } from './runpod.ts';
 import { batchEn } from './batch.ts';
 import { cardsEn } from './cards.ts';
@@ -20,52 +21,7 @@ import { openskydiveEn, voiceCompanionEn, voiceLauncherEn } from './openskydive.
 import { BRAND } from '../../../shared/brand.ts';
 import { labEn } from './lab.ts';
 export const en = {
-  canvasAdult: {
-    style: 'Style', history: 'Historical takes', quickExpand: 'Ref2VA Expand',
-    styles: { auto: 'Auto (Project & Refs)', anime_2d: '2D Anime', live_action: 'Cinematic Live-Action',
-      '3d_cg': '3D CG', claymation: 'Claymation', watercolor: 'Watercolor', vintage_film: 'Vintage Film' },
-    toggleEntity: 'Toggle entity for this sequence', entityInfo: 'Project entity · read only',
-    referenceRole: 'Reference role', shortRoles: { male: 'Male', female: 'Female', character: 'Character', scene: 'Scene', prop: 'Prop', other: 'Ref' },
-    projectImages: 'Project and canvas images · Default role',
-    missingSubjects: 'No character reference attached. Use “+ Add asset” or connect an image node to keep characters and art style consistent.',
-    director: 'Adult Director', script: 'Adult Script', bible: 'Story bible',
-    loraPool: 'LoRA Pool',
-    curated_first: 'Curated first', installed_only: 'Installed only', all_active: 'All active',
-    batch: 'Generate 6-section prompts for all shots',
-    planConfirm: 'Plan shots with OpenRouter? Charges may apply.',
-    batchConfirm: 'Send the story, scripts and reference labels to OpenRouter? Charges may apply.',
-    ready: 'Ready', draftStatus: 'Draft',
-    premise: 'Premise', castNotes: 'Cast', wardrobeProgression: 'Wardrobe', sceneDescription: 'Setting',
-    lightingStyle: 'Lighting',
-    cameraStyle: 'Camera',
-    soundscapeTone: 'Sound',
-    transition: 'Transition',
-    target: 'Target length',
-    adultMode: 'Adult',
-    missingInstall: 'Not installed',
-    mode: 'Video mode', normal: 'Normal', adult: 'Adult · Local H3', badge: 'Adult · H3',
-    add: '+ Add asset', assets: 'Assets', poses: 'Action KB', close: 'Close', male: 'Male lead',
-    female: 'Female lead', character: 'Character', scene: 'Scene', prop: 'Prop', pose: 'Pose',
-    prev_last_frame: 'Previous last frame', other: 'Reference',
-    limit: 'H3 supports up to 9 images. Remove a reference.', remove: 'Remove', left: 'Move left',
-    right: 'Move right', search: 'Search', none: 'No LoRA', installed: 'Installed',
-    install: 'Download', strength: 'Strength', triggers: 'Trigger words', card: 'Performance card',
-    quality: 'Output Quality', duration: 'Seconds', seed: 'Seed · auto', continuity: 'Continuity',
-    independent: 'Independent shot', soft: 'Last frame reference · Ref2VA',
-    hard: 'Fixed first frame · FL2VA',
-    hardHint: 'FL2VA uses only the previous last frame. Other images guide script writing.',
-    hint: 'Check LoRA compatibility with Ref2VA before rendering.', draft: 'Shot draft',
-    expand: 'Generate 6-section prompt', translate: 'Translate to English', zh: 'Chinese review',
-    en: 'English H3 submission', generate: 'Generate', missing: 'Enter a shot draft, then click Ref2VA Expand to generate the six sections.',
-    needInstall: 'Install the selected LoRA first.',
-    confirm: 'Send this draft and reference images to OpenRouter for expansion and translation? Charges may apply.',
-    confirmTranslate: 'Send the Chinese script to OpenRouter for translation? Charges may apply.',
-    waiting: 'Waiting for OpenRouter', trace: 'Audit', failed: 'Request failed',
-    standard: 'Standard', replacement: 'Replacement',
-    dirty: 'Chinese edits have not been translated.',
-    needVideo: 'Connect a video or choose independent shot.', offset: 'Frame offset (s)',
-    excellent: 'Excellent', good: 'Good', unrated: 'Unrated',
-  },
+  canvasAdult: canvasAdultEn,
   v2: {
     runpod: runpodEn, batch: batchEn, cards: cardsEn,
     rated: directorEn,

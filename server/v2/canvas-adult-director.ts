@@ -76,7 +76,7 @@ export async function runCanvasAdultDirectorNode({ dir, send = fetch }: CanvasH3
 }
 
 export async function expandAdultScript(dir: string, send: typeof fetch, store: ProjectStore,
-  input: { projectId: string; canvasId: string; scriptNodeId: string; force?: boolean; shotId?: string }) {
+  input: { projectId: string; canvasId: string; scriptNodeId: string; force?: boolean; shotId?: string }, signal?: AbortSignal) {
   const { projectId, canvasId, scriptNodeId } = input;
   const canvas = await store.getCanvas(projectId, canvasId);
   const script = canvas.nodes.find(n => n.id === scriptNodeId && n.type === 'script' && n.data.contentRating === 'adult');
@@ -100,11 +100,13 @@ export async function expandAdultScript(dir: string, send: typeof fetch, store: 
     if (options.continuityMode !== 'none' && !video) throw new LabError('Missing previous video');
     const manifest = compileCanvasAdultManifest(images, video, options.references, options.continuityMode);
     const visualStyle = inferProjectVisualStyle({ project, canvas, node });
+    signal?.throwIfAborted();
     const result = await writer.expand({ ...bible, visualStyle }, { ...shot, ...options }, shots[i - 1], false, manifest);
     const patch = { ref2vaPromptZh: result.ref2vaPromptZh, ref2vaPromptEn: result.ref2vaPrompt,
       expandTraceId: result.expandTraceId, translateTraceId: null };
     Object.assign(script.data.scriptShots[i], patch);
     Object.assign(options, patch, { ref2vaZhDirty: false });
   }
+  signal?.throwIfAborted();
   return store.updateCanvas(projectId, canvasId, { nodes: canvas.nodes }, { expectedRevision: canvas.revision });
 }

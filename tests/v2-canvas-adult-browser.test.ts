@@ -34,9 +34,12 @@ test('signed-out canvas expands, audits, translates and plays a local take in bo
   await runCommand(ffmpeg, ['-f', 'lavfi', '-i', 'color=blue:s=64x64:d=1', '-pix_fmt', 'yuv420p', clip]);
   let requests = 0;
   let renders = 0;
+  let fail = false;
   t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
     const path = new URL(String(url)).pathname;
     if (path.endsWith('/chat/completions')) {
+      if (fail) return Response.json({ error: { message: 'Mock upstream failure' } }, { status: 400 });
+      await new Promise(resolve => setTimeout(resolve, 1400));
       const text = ++requests % 3 === 2 ? '向前走' : 'Walk';
       const content = ['subject_definitions','summary','retention_analysis','detailed_description','overall_soundscape','non_diegetic_music']
         .map(k => k + ':\n' + text + ' <Picture 1>').join('\n');
@@ -77,6 +80,8 @@ test('signed-out canvas expands, audits, translates and plays a local take in bo
       await page.goto(url + '/projects/' + project.id + '/canvas/' + canvas.id, { waitUntil: 'networkidle2' });
       await page.waitForSelector(selector);
       await page.$eval(selector, el => (el as HTMLElement).click());
+      const regular = await page.$eval('.otv-param-dock', el => el.clientHeight);
+      assert.ok(regular < 300);
       await click(mode);
       const style = '.otv-h3 select:has(option[value="anime_2d"])';
       await page.waitForSelector(style);
@@ -110,14 +115,43 @@ test('signed-out canvas expands, audits, translates and plays a local take in bo
       assert.equal(await value(), row.defaultStrength);
       await page.select(style, 'anime_2d');
       await page.locator(strength).fill('0.55');
+      for (const [width, height] of [[1280, 800], [1440, 900]]) {
+        await page.setViewport({ width, height });
+        const metrics = await page.$eval('[data-adult-video] .otv-param-dock', el => {
+          const rect = el.getBoundingClientRect();
+          const body = el.querySelector('fieldset')!;
+          const editor = el.querySelector('textarea[rows="5"]')!;
+          const button = el.querySelector('[data-testid="dock-run-btn"]')!;
+          const bottom = button.getBoundingClientRect().bottom;
+          body.scrollTop = body.scrollHeight;
+          return { width: rect.width, height: rect.height, left: rect.left, top: rect.top, bottom: rect.bottom,
+            overflow: [el, body, editor].some(item => item.scrollWidth > item.clientWidth),
+            pinned: bottom === button.getBoundingClientRect().bottom && bottom <= rect.bottom,
+            editor: editor.clientHeight };
+        });
+        t.diagnostic(JSON.stringify({ locale, width, metrics }));
+        assert.ok(metrics.width >= 760 && metrics.height >= 450 && metrics.editor >= 158);
+        assert.ok(metrics.left >= 0 && metrics.top >= 0 && metrics.bottom <= height && metrics.left + metrics.width <= width);
+        assert.ok(metrics.pinned && !metrics.overflow);
+      }
       await click(expand);
       assert.match(await answerAppConfirmation(page, 'confirm'), /OpenRouter/);
+      await page.waitForSelector('.otv-h3 progress');
+      await page.waitForFunction(() => [...document.querySelectorAll('.otv-h3 button')].some(el =>
+        el.textContent?.includes('1s') && getComputedStyle(el, '::before').animationName === 'otv-prompt-spin'));
+      await page.waitForSelector('.otv-h3 progress', { hidden: true });
+      assert.match(await page.$eval('.otv-h3 .otv-prompt-progress', el => el.textContent), /成功|generated|complete/);
       await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('.otv-h3 textarea[rows="5"]')?.value.includes('向前走'));
       await page.locator('.otv-h3 > .otv-h3-row button').click();
       await page.waitForSelector('.v2-detail[open] pre');
       await page.locator('.v2-detail header button').click();
       await click(translate);
       assert.match(await answerAppConfirmation(page, 'confirm'), /OpenRouter/);
+      await page.waitForSelector('.otv-h3 progress');
+      await page.waitForFunction(() => [...document.querySelectorAll('.otv-h3 button')].some(el =>
+        el.textContent?.includes('1s') && getComputedStyle(el, '::before').animationName === 'otv-prompt-spin'));
+      await page.waitForSelector('.otv-h3 progress', { hidden: true });
+      assert.match(await page.$eval('.otv-h3 .otv-prompt-progress', el => el.textContent), /成功|generated|complete/);
       await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('.otv-h3 textarea[rows="5"]')?.value.includes('Walk'));
       await page.locator('.otv-h3 [data-testid="dock-run-btn"]:enabled').click();
       await page.locator(selector + ' .otv-video-hud-btn').click();
@@ -127,6 +161,14 @@ test('signed-out canvas expands, audits, translates and plays a local take in bo
       assert.equal(saved.data.adultVideo?.visualStyle, 'anime_2d');
       assert.equal(saved.data.adultVideo?.references[0].role, 'female');
       assert.equal(saved.data.takeHistory?.[0].providerId, 'local-minimax-h3');
+      fail = true;
+      for (const label of [translate, expand]) {
+        await click(label);
+        await answerAppConfirmation(page, 'confirm');
+        await page.waitForSelector('.otv-h3 .otv-prompt-progress[role=alert]');
+        assert.ok(await page.$('.otv-h3 > .otv-h3-row button[title]'));
+      }
+      fail = false;
       assert.deepEqual(errors, []);
     } catch (error) {
       t.diagnostic(JSON.stringify({ errors, requests, renders, text: await page.evaluate(() => document.body.innerText.slice(-700)) }));

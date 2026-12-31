@@ -1,3 +1,6 @@
+import { runAdultBatch, type BatchStep } from '@shared/v2/canvas-adult-batch';
+import { api } from '@/api/client';
+import { startTask, taskKey, useElapsed, usePromptTask } from './adultProgress';
 import { VisualStyleSelect } from './VisualStyleSelect';
 import { inferProjectVisualStyle, resolveRecommendedLoraStrength } from '@shared/v2/visual-style';
 import { canvasField, ImeSafeTextarea, ImeSafeInput } from './CanvasField';
@@ -113,41 +116,100 @@ export function DirectorSettings({ id, data }: Props) {
 
 export function BatchPrompts({ id, data }: Props) {
   const t = useI18n().canvasAdult;
-  const [progress, setProgress] = useState(0);
-  const [elapsed, tick] = useState(0);
+  const [step, progress] = useState<BatchStep>();
+  const [run, setRun] = useState<{ controller: AbortController; render: boolean; start: number; end?: number }>();
   const [error, report] = useState('');
   const [trace, open] = useState('');
   const shots = data.scriptShots ?? [];
-  async function expand() {
+  const busy = !!run && !run.end;
+  const elapsed = useElapsed(run?.start, run?.end);
+  const total = shots.length * (run?.render ? 2 : 1);
+  const editor = useAppStore(s => {
+    const canvas = s.getActiveCanvas();
+    return canvas?.edges.some(e => shots.some(shot => shot.videoNodeId === e.source) &&
+      canvas.nodes.some(n => n.id === e.target && n.type === 'editor'));
+  });
+  async function expand(render: boolean) {
     const state = useAppStore.getState();
     const { activeProjectId: projectId, activeCanvasId: canvasId } = state;
-    if (!projectId || !canvasId || !await state.requestConfirmation(t.batchConfirm)) return;
-    tick(0);
+    if (!projectId || !canvasId || !await state.requestConfirmation(render ? t.renderConfirm : t.batchConfirm)) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    setRun({ controller, start: Date.now(), render });
     report('');
-    const timer = window.setInterval(() => tick(n => n + 1), 1000);
+    let finish: ReturnType<typeof startTask> | undefined;
     try {
-      for (const [i, shot] of shots.entries()) {
-        setProgress(i + 1);
-        const active = useAppStore.getState();
-        if (active.activeCanvasId !== canvasId || active.activeProjectId !== projectId) break;
-        if (!await active.flushBeforeMutation(projectId, canvasId)) break;
-        const result = await v2.expandScript({ projectId, canvasId, scriptNodeId: id, shotId: shot.id, force: true });
-        active.applyRemoteCanvas(projectId, canvasId, result);
-      }
+      await runAdultBatch(shots, render, signal, {
+        scriptId: id, invalid: t.invalidShot, progress,
+        current: async () => {
+          if (!await state.flushBeforeMutation(projectId, canvasId)) throw new Error(t.invalidShot);
+          const canvas = useAppStore.getState().getActiveCanvas();
+          if (!canvas) throw new Error(t.invalidShot);
+          return canvas;
+        },
+        expand: async shot => {
+          finish = startTask(taskKey(shot.videoNodeId!), 'expanding');
+          const result = await v2.expandScript({ projectId, canvasId, scriptNodeId: id, shotId: shot.id, force: true }, signal);
+          state.applyRemoteCanvas(projectId, canvasId, result);
+          finish();
+          finish = undefined;
+        },
+        render: async (canvas, nodeId) => {
+          if (!canvas.revision) throw new Error(t.invalidShot);
+          finish = startTask(taskKey(nodeId), 'rendering');
+          let cancel: (() => void) | undefined;
+          const result = await api.runNode(projectId, canvasId, nodeId, undefined, canvas.revision,
+            state.accountStatus?.accountScope, undefined, undefined, undefined, state.locale, undefined, job => {
+              cancel = () => void api.cancelJob(job.id, projectId).catch(err => state.pushToast(err.message, 'error'));
+              if (signal.aborted) cancel();
+              else signal.addEventListener('abort', cancel, { once: true });
+            }).finally(() => { if (cancel) signal.removeEventListener('abort', cancel); });
+          if (result.canvas) state.applyRemoteCanvas(projectId, canvasId, result.canvas);
+          const video = result.canvas?.nodes.find(n => n.id === nodeId)?.data;
+          const take = video?.takeHistory?.[video.activeTakeIndex ?? -1];
+          const path = video?.outputAssets?.find(a => a.kind === 'video')?.relativePath;
+          if (!path || !take?.outputAssets?.some(a => a.kind === 'video' && a.relativePath === path) ||
+            canvas.nodes.find(n => n.id === nodeId)?.data.takeHistory?.some(old => old.id === take.id)) {
+            throw new Error(video?.errorMessage || t.missingTake);
+          }
+          void state.refreshProjectAssets(projectId);
+          finish();
+          finish = undefined;
+          return take.id;
+        },
+      });
     } catch (err) {
-      report(err instanceof Error ? err.message : t.failed);
+      const message = signal.aborted ? undefined : err instanceof Error ? err.message : t.failed;
+      finish?.(message, signal.aborted);
+      if (message) report(message);
     } finally {
-      window.clearInterval(timer);
-      setProgress(0);
+      setRun(current => current && { ...current, end: Date.now() });
     }
   }
-  return <div className="nodrag">
-    <Button variant="primary" size="sm" disabled={!!progress || !shots.length} onClick={() => void expand()}>
-      {progress ? t.waiting + ' ' + progress + '/' + shots.length + ' · ' + elapsed + 's' : t.batch}
-    </Button>
-    {shots.map(s => s.expandTraceId && <Button key={s.id} size="xs" title={s.expandTraceId}
-      onClick={() => open(s.expandTraceId!)}>{t.trace} #{s.index}</Button>)}
-    {error && <p role="alert">{error}</p>}
+  return <div className="nodrag otv-prompt-progress">
+    <LazyStyle id="dock-adult" css={adultCss} />
+    <div className="otv-batch-actions">
+      <Button className="nodrag" variant="secondary" size="xs" disabled={busy || !shots.length} onClick={() => void expand(false)}>{t.batch}</Button>
+      <Button className="nodrag" variant="primary" size="xs" disabled={busy || !shots.length} onClick={() => void expand(true)}>{t.renderAll}</Button>
+    </div>
+    {step && run && <>
+      <div className="otv-h3-row">
+        <span role={error ? 'alert' : 'status'}>
+          {error ? '#' + step.index + ' · ' + error : run.controller.signal.aborted ? t.cancelledBatch : busy
+            ? t.stage + ' ' + (step.phase === 'expanding' ? 1 : 2) + '/' + (run.render ? 2 : 1) + ' · ' + t[step.phase]
+            : run.render ? t.allDone : t.scriptsDone}
+          {' · ' + step.index + '/' + shots.length + ' · ' + elapsed + 's'}
+        </span>
+        {busy && <Button className="nodrag" size="xs" disabled={run.controller.signal.aborted} onClick={() => { run.controller.abort(); setRun({ ...run }); }}>{t.cancelBatch}</Button>}
+      </div>
+      {step.reused > 0 && <small>{t.reused} ({step.reused})</small>}
+      <div className="otv-batch-meter" role="progressbar" aria-label={t.batch} aria-valuenow={step.done} aria-valuemax={total}>
+        <div style={{ width: (100 * step.done / total) + '%' }} />
+      </div>
+      {!busy && !error && run.render && editor && step.done === total && <small>{t.editReady}</small>}
+    </>}
+    <div className="otv-h3-row">{shots.map(s => s.expandTraceId && <Button key={s.id} size="xs" title={s.expandTraceId}
+      onClick={() => open(s.expandTraceId!)}>{t.trace} #{s.index}</Button>)}</div>
     {trace && <AuditDrawer trace={trace} onClose={() => open('')} />}
   </div>;
 }
@@ -163,11 +225,15 @@ export function useShotLoras(active: boolean) {
 
 export function ShotBadges({ shot, loras }: { shot: ScriptShot; loras: Lora[] }) {
   const t = useI18n().canvasAdult;
+  const task = usePromptTask(shot.videoNodeId);
+  const video = useAppStore(s => s.getActiveCanvas()?.nodes.find(n => n.id === shot.videoNodeId)?.data);
   const item = loras.find(l => l.id === shot.loraId);
   return <span className="otv-shot-badges">
     <Badge>{item ? (item.displayName || item.fileName) + ' · ' + (item.installStatus === 'installed' ? t.installed : t.missingInstall) : shot.loraId || t.none}</Badge>
     <Badge>{shot.continuityMode === 'prev_last_frame_first' ? t.hard : shot.continuityMode === 'prev_last_frame' ? t.soft : t.independent}</Badge>
-    <Badge>{shot.ref2vaPromptEn && shot.ref2vaPromptZh ? t.ready : t.draftStatus}</Badge>
+    {task?.error ? <span role="alert">{task.error}</span> : <Badge>{task && !task.end ? t[task.action]
+      : video?.status === 'completed' && !video.stale && task?.action !== 'expanding' ? t.completedShot
+      : video?.adultVideo?.ref2vaPromptEn && video.adultVideo.ref2vaPromptZh ? t.scriptReady : t.draftStatus}</Badge>}
   </span>;
 }
 

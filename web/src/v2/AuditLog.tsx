@@ -1,3 +1,5 @@
+import { LazyStyle } from '../components/common/LazyStyle';
+import auditCss from './audit-drawer.css?inline';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
 import type { CallSummary, LlmCallRecord } from '@shared/v2/types';
@@ -77,6 +79,7 @@ export function AuditDrawer({ trace, onClose }: { trace: string; onClose: () => 
     onClick={event => {
       if (event.target === event.currentTarget) event.currentTarget.close();
     }}>
+    <LazyStyle id="audit-drawer" css={auditCss} />
     <header>
       <Button variant="secondary" onClick={() => dialog.current?.close()}>{t.close}</Button>
       <h2>{detail ? detail.entryPoint + ' · ' + detail.status : t.logs}</h2>

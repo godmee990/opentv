@@ -1,3 +1,4 @@
+import { usePromptTask } from '../adultProgress';
 import { useI18n } from '@/store/useI18n';
 import { useInlineVideo } from '@/components/common/InlineVideo';
 import { MediaThumbnail } from '@/components/common/MediaThumbnail';
@@ -153,7 +154,9 @@ export const VideoNode: React.FC<NodeProps> = ({ id, data, selected }) => {
   const [duration, setDuration] = useState(fileDuration);
   const [naturalDims, setNaturalDims] = useState<{ url: string; width: number; height: number } | null>(null);
 
-  const badge = useI18n().canvasAdult.badge;
+  const task = usePromptTask(id);
+  const adultCopy = useI18n().canvasAdult;
+  const badge = task && !task.end ? adultCopy[task.action] : adultCopy.badge;
   const eyebrowRight = nodeData.contentRating === 'adult'
     ? [badge, nodeData.adultVideo?.loraName].filter(Boolean).join(' · ') :
     output?.width && output?.height

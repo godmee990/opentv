@@ -1,5 +1,6 @@
+import { runCommand } from '../server/child-processes.ts';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
@@ -20,7 +21,7 @@ test('signed-out adult director builds and edits a sequence in both languages', 
   const fixture = manageOpenDesignFixture(t, home);
   fixture.setEnvironment({ HOME: home, USERPROFILE: home, TEMP: home, TMP: home, OPENTV_HOME: home,
     OPENTV_V2_DATA_DIR: dir, PATH: browserTestConfig.path, OPENTV_TELEMETRY: '0', FFMPEG_PATH: ffmpeg });
-  settingsStore(dir).update({ openrouter: { apiKey: 'fixture', sensitiveModel: 'fixture-director' } });
+  const config = settingsStore(dir).update({ openrouter: { apiKey: 'fixture', sensitiveModel: 'fixture-director' } });
   const { loras, upsert, assets } = labStore(dir);
   const row = upsert({ fileName: 'sky.safetensors', rating: 'excellent' });
   loras.save(row.id, { ...row, installStatus: 'installed' });
@@ -29,11 +30,27 @@ test('signed-out adult director builds and edits a sequence in both languages', 
     enabledByDefault: true, sortOrder: 0, mediaKind: 'image', mimeType: 'image/png', byteSize: 68, createdAt: '' });
   const other = upsert({ fileName: 'moon.safetensors', rating: 'good' });
   loras.save(other.id, { ...other, installStatus: 'installed' });
+  const clip = join(home, 'mock.mp4');
+  await runCommand(ffmpeg, ['-f', 'lavfi', '-i', 'color=blue:s=64x64:d=1', '-pix_fmt', 'yuv420p', clip]);
+  const forms: FormData[] = [];
+  let mode = 'success';
+  let interrupted = 0;
   let requests = 0;
   const payloads: string[] = [];
   t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+    const path = new URL(String(url)).pathname;
+    if (path === '/interrupt') { interrupted++; return Response.json({}); }
+    if (path === '/api/ref2va') return Response.json({ origin: config.localH3.comfyUrl, capabilities: { fl2va: true } });
+    if (path.endsWith('/result.mp4')) return new Response(new Uint8Array(readFileSync(clip)));
+    if (init?.body instanceof FormData) {
+      forms.push(init.body);
+      if (mode === 'fail') return Response.json({ error: 'Mock H3 failure' }, { status: 400 });
+      if (mode === 'cancel') return Response.json({ id: path.split('/').at(-1), prompt_id: 'mock', progressPercent: 30 }, { status: 202 });
+      return Response.json({ id: path.split('/').at(-1), prompt_id: 'mock', url: path + '/result.mp4' });
+    }
     if (!String(url).endsWith('/chat/completions')) return Response.json({ data: [] });
     requests++;
+    await new Promise(resolve => setTimeout(resolve, 350));
     payloads.push(JSON.parse(String(init?.body)).messages.at(-1).content);
     const prompt = ['subject_definitions','summary','retention_analysis','detailed_description','overall_soundscape','non_diegetic_music']
       .map(k => k + ': Walk <Picture 1>').join('\n');
@@ -171,10 +188,25 @@ test('signed-out adult director builds and edits a sequence in both languages', 
       await page.$$eval('.otv-shot-mini', els => (els[1] as HTMLElement).click());
       await page.waitForSelector('select[name=lora] option[value="' + other.id + '"]');
       await page.select('select[name=lora]', other.id);
-      await page.select('select[name=continuity]', 'prev_last_frame_first');
+      const continuity = { 'en-US': 'prev_last_frame_first', 'zh-CN': 'prev_last_frame' }[locale];
+      await page.select('select[name=continuity]', continuity);
       await page.$eval('.otv-shot-dialog button[type=submit]', el => (el as HTMLElement).click());
+      const render = { 'en-US': 'Expand & Render All', 'zh-CN': '一键生成脚本并出片' }[locale];
+      const meter = '.otv-batch-meter';
+      mode = 'success';
+      const initial = requests;
+      assert.ok(graph.nodes.filter(n => n.type === 'video').every(n => !n.data.outputAssets?.length));
+      await click(render);
+      await answerAppConfirmation(page, 'confirm');
+      await page.waitForSelector(meter + '[aria-valuemax="4"][aria-valuenow="1"]');
+      await page.waitForSelector(meter + '[aria-valuenow="4"]', { timeout: 25000 });
+      assert.equal(requests, initial + 2);
+      const locked = continuity === 'prev_last_frame_first';
+      const frame = locked ? 'ref-0.jpg' : 'ref-2.jpg';
+      assert.ok((forms.at(-1)!.get(frame) as File).size > 0);
       await click(batch);
       assert.match(await answerAppConfirmation(page, 'confirm'), /OpenRouter/);
+      await page.waitForSelector(meter + '[aria-valuemax="2"][aria-valuenow="2"]');
       await page.waitForFunction(() => [...document.querySelectorAll('.react-flow__node-script button')].some(el => el.textContent?.endsWith('#2')));
       await page.evaluate(() => [...document.querySelectorAll<HTMLButtonElement>('.react-flow__node-script button')].find(el => el.textContent?.endsWith('#2'))?.click());
       await page.waitForSelector('.v2-detail[open] pre');
@@ -182,8 +214,43 @@ test('signed-out adult director builds and edits a sequence in both languages', 
       const saved = await server.store.getCanvas(project.id, canvas.id);
       const second = saved.nodes.filter(n => n.type === 'video')[1].data.adultVideo!;
       assert.equal(second.loraId, other.id);
-      assert.equal(second.continuityMode, 'prev_last_frame_first');
+      assert.equal(second.continuityMode, continuity);
       assert.ok(second.expandTraceId);
+      await page.locator('.v2-detail header button').click();
+      const count = requests;
+      await click(render);
+      await answerAppConfirmation(page, 'confirm');
+      await page.waitForSelector(meter + '[aria-valuemax="4"][aria-valuenow="2"]');
+      await page.waitForSelector(meter + '[aria-valuenow="4"]', { timeout: 25000 });
+      assert.equal(requests, count);
+      if (locked) assert.equal(forms.at(-1)?.get('mode'), 'fl2va');
+      else assert.match(String(forms.at(-1)?.get('prompt')), /<Picture 3> attribute_transfer/);
+      assert.ok((forms.at(-1)!.get(frame) as File).size > 0);
+      const rendered = await server.store.getCanvas(project.id, canvas.id);
+      for (const video of rendered.nodes.filter(n => n.type === 'video')) {
+        assert.equal(video.data.takeHistory?.[video.data.activeTakeIndex!]?.providerId, 'local-minimax-h3');
+      }
+      const priorForms = forms.length;
+      mode = 'cancel';
+      await click(render);
+      await answerAppConfirmation(page, 'confirm');
+      for (let i = 0; forms.length === priorForms && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 50));
+      assert.equal(forms.length, priorForms + 1);
+      await page.$eval('.otv-prompt-progress .otv-h3-row button', el => (el as HTMLButtonElement).click());
+      await page.waitForSelector('.otv-batch-actions button:enabled');
+      assert.equal(forms.length, priorForms + 1);
+      assert.match(await page.$eval('.otv-prompt-progress', el => el.textContent), /Cancelled|任务已取消/);
+      mode = 'fail';
+      await click(render);
+      await answerAppConfirmation(page, 'confirm');
+      await page.waitForSelector('.otv-prompt-progress [role=alert]');
+      assert.equal(forms.length, priorForms + 2);
+      await click(batch);
+      await answerAppConfirmation(page, 'confirm');
+      await page.waitForSelector(meter + '[aria-valuemax="2"][aria-valuenow="1"]');
+      await page.$eval('.otv-prompt-progress .otv-h3-row button', el => (el as HTMLButtonElement).click());
+      await page.waitForSelector('.otv-batch-actions button:enabled');
+      assert.match(await page.$eval('.otv-prompt-progress', el => el.textContent), /Cancelled|任务已取消/);
       for (const payload of payloads.slice(-2)) {
         assert.match(payload, /<Picture 1> \(male\)/);
         assert.match(payload, /<Picture 2> \(female\)/);
@@ -197,5 +264,7 @@ test('signed-out adult director builds and edits a sequence in both languages', 
       await page.close();
     }
   }
-  assert.equal(requests, 6);
+  assert.equal(forms.length, 12);
+  assert.equal(interrupted, 2);
+  assert.ok(requests >= 12 && requests <= 14);
 });

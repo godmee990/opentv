@@ -2441,7 +2441,8 @@ const StandardNodeParamDock: React.FC<NodeParamDockProps> = ({
       data-popover-direction={resolvedPopoverDirection}
       data-embedded={embedded ? 'true' : undefined}
       data-expanded={promptExpanded ? 'true' : undefined}
-      style={promptExpanded ? undefined : anchorStyle}
+      style={promptExpanded || (!embedded && node.type === 'video' && node.data.contentRating === 'adult') ? undefined : anchorStyle}
+      data-adult-video={node.type === 'video' && node.data.contentRating === 'adult' || undefined}
       onClick={(e) => e.stopPropagation()}
     >
       {embedded && <LazyStyle id="dock-semantics" css={dockSemanticsCss} />}

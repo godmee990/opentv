@@ -1,3 +1,4 @@
+import { startTask, taskKey, useElapsed, usePromptTask } from './adultProgress';
 import { VisualStyleSelect } from './VisualStyleSelect';
 import { inferProjectVisualStyle, resolveRecommendedLoraStrength, strengthAfterStyleChange } from '@shared/v2/visual-style';
 import { canvasButton, canvasField, ImeSafeTextarea, ImeSafeInput } from './CanvasField';
@@ -166,8 +167,12 @@ export function DockAdultVideoPanel({ node, canvas, running }: { node: CanvasNod
   const [transfer, setTransfer] = useState<Transfer>();
   const [english, setEnglish] = useState(false);
   const [trace, setTrace] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [elapsed, setElapsed] = useState(0);
+  const task = usePromptTask(node.id);
+  const busy = !!task && !task.end;
+  const elapsed = useElapsed(task?.start, task?.end);
+  const translating = task?.action === 'translating';
+  const expanding = busy && !translating && task.action !== 'rendering';
+  const seconds = ' · ' + elapsed + 's';
   const [error, setError] = useState('');
   const lora = loras.find(l => l.id === loraId);
   const { images, video } = adultInputs(canvas, node.id);
@@ -209,9 +214,7 @@ export function DockAdultVideoPanel({ node, canvas, running }: { node: CanvasNod
     const state = useAppStore.getState();
     if (!projectId || !await state.requestConfirmation(translate ? t.confirmTranslate : t.confirm)) return;
     setError('');
-    setBusy(true);
-    setElapsed(0);
-    const timer = window.setInterval(() => setElapsed(s => s + 1), 1000);
+    const finish = startTask(taskKey(node.id), translate ? 'translating' : 'generating');
     try {
       if (translate) {
         const r = await v2.translateVideo(config.ref2vaPromptZh, style);
@@ -227,16 +230,14 @@ export function DockAdultVideoPanel({ node, canvas, running }: { node: CanvasNod
         if (r.status !== 'ok') throw new Error(r.upstreamError?.message || t.failed);
         setEnglish(false);
       }
+      finish();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t.failed);
-    } finally {
-      window.clearInterval(timer);
-      setBusy(false);
+      finish(err instanceof Error ? err.message : t.failed);
     }
   }
   return <div className="otv-h3 nowheel nodrag" onKeyDown={e => e.stopPropagation()}>
     <LazyStyle id="dock-adult" css={adultCss} />
-    <fieldset inert={busy || running} disabled={busy || running}>
+    <fieldset disabled={busy || running}>
       <div className="otv-h3-row">
         <Button size="xs" variant="secondary" disabled={overflow || manifest.length >= 9} onClick={() => setPicker(true)}>{t.add}</Button>
         <Badge size="sm" variant="neutral">{manifest.length}/9</Badge>
@@ -320,24 +321,27 @@ export function DockAdultVideoPanel({ node, canvas, running }: { node: CanvasNod
       </div>}
       <ImeSafeTextarea rows={2} placeholder={t.draft} value={node.data.prompt ?? ''} onCommit={text => update(node.id, { prompt: text })} />
       <div className="otv-h3-row">
-        <Button size="xs" variant="secondary" disabled={overflow || !node.data.prompt?.trim()} onClick={() => void generate(false)}>{t.expand}</Button>
-        <Button size="xs" variant="secondary" disabled={!config.ref2vaPromptZh.trim()} onClick={() => void generate(true)}>{t.translate}</Button>
+        <Button size="xs" variant="secondary" disabled={overflow || !node.data.prompt?.trim()} aria-busy={expanding} onClick={() => void generate(false)}>{expanding ? t.generating + seconds : t.expand}</Button>
+        <Button size="xs" variant="secondary" disabled={!config.ref2vaPromptZh.trim()} aria-busy={busy && translating} onClick={() => void generate(true)}>{busy && translating ? t.translating + seconds : t.translate}</Button>
       </div>
+      {task && !task.cancelled && task.action !== 'rendering' && <div className="otv-prompt-progress" role={task.error ? 'alert' : 'status'}>
+        {task.error || (busy ? translating ? t.translateStage : t.expandStage : translating ? t.translated : t.expanded)}{seconds}
+        {busy && <progress aria-label={t.waiting} />}
+      </div>}
       <Tabs value={english ? 'en' : 'zh'} variant="pill" size="mini" onValueChange={v => setEnglish(v === 'en')}>
         <TabsList><TabsIndicator /><TabsTrigger value="zh">{t.zh}</TabsTrigger><TabsTrigger value="en">{t.en}</TabsTrigger></TabsList>
       </Tabs>
       <ImeSafeTextarea rows={5} aria-label={english ? t.en : t.zh} value={english ? config.ref2vaPromptEn : config.ref2vaPromptZh}
         onCommit={text => patch(english ? { ref2vaPromptEn: text } : { ref2vaPromptZh: text, ref2vaZhDirty: true })} />
     </fieldset>
-    {busy && <span role="status">{t.waiting} · {elapsed}s</span>}
     {config.ref2vaZhDirty && <small>{t.dirty}</small>}
     {error && <span role="alert">{error}</span>}
     <div className="otv-h3-row">
       {[config.expandTraceId, config.translateTraceId].map(id => id &&
-        <Button key={id} size="xs" variant="plain" onClick={() => setTrace(id)}>{t.trace} · {id.slice(0, 6)}</Button>)}
+        <Button key={id} title={id} size="xs" variant="plain" onClick={() => setTrace(id)}>{t.trace} · {id.slice(0, 6)}</Button>)}
       {blocked && <small>{blocked}</small>}
       {blocked === t.missing && <Button size="xs" variant="secondary" disabled={busy || running || !node.data.prompt?.trim()}
-        onClick={() => void generate(false)}>{t.quickExpand}</Button>}
+        onClick={() => void generate(false)} aria-busy={expanding}>{expanding ? t.generating + seconds : t.quickExpand}</Button>}
       <Button data-testid="dock-run-btn" size="xs" variant="primary" disabled={!!blocked || busy || running}
         loading={running} title={blocked} onClick={() => void run(node.id)}>{t.generate}</Button>
     </div>

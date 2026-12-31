@@ -1,3 +1,4 @@
+import { canvasAdultZh } from './canvas-adult.ts';
 import { runpodZh } from './runpod.ts';
 import { batchZh } from './batch.ts';
 import { cardsZh } from './cards.ts';
@@ -20,49 +21,7 @@ import { openskydiveZh, voiceCompanionZh, voiceLauncherZh } from './openskydive.
 import { BRAND } from '../../../shared/brand.ts';
 import { labZh } from './lab.ts';
 export const zh = {
-  canvasAdult: {
-    style: '画风', history: '历史旧版图片', quickExpand: 'Ref2VA 扩写',
-    styles: { auto: '跟随项目/参考图', anime_2d: '2D 动漫', live_action: '电影写实',
-      '3d_cg': '3D CG 动画', claymation: '黏土动画', watercolor: '水彩绘本', vintage_film: '复古胶片' },
-    toggleEntity: '点击选中或取消本场引用', entityInfo: '项目实体 · 仅供查看',
-    referenceRole: '参考图用途', shortRoles: { male: '男主', female: '女主', character: '角色', scene: '场景', prop: '道具', other: '参考' },
-    projectImages: '项目与画布图片 · 默认用途',
-    missingSubjects: '提示：当前未绑定人物参考图。点击「+ 添加素材」选择角色图，或连线图片节点，减少人物与画风偏移。',
-    director: '成人导演', script: '成人分镜', bible: '故事设定',
-    loraPool: 'LoRA 选材',
-    curated_first: '优秀/良好精选优先',
-    installed_only: '仅已安装',
-    all_active: '全部可用',
-    batch: '批量生成全镜 6 段提示词',
-    planConfirm: '使用 OpenRouter 规划分镜？可能产生费用。',
-    batchConfirm: '将故事、分镜和参考素材标签发送至 OpenRouter？可能产生费用。',
-    ready: '已就绪',
-    draftStatus: '待生成',
-    premise: '故事梗概',
-    castNotes: '人物',
-    wardrobeProgression: '服装变化',
-    sceneDescription: '场景描述',
-    lightingStyle: '灯光',
-    cameraStyle: '镜头',
-    soundscapeTone: '声音',
-    transition: '衔接说明',
-    target: '目标时长',
-    adultMode: '成人',
-    missingInstall: '未安装',
-    mode: '视频模式', normal: '正常', adult: '成人 · 本地 H3', badge: '成人 · H3', add: '+ 添加素材', assets: '素材库',
-    poses: '动作库', close: '关闭', male: '男主', female: '女主', character: '角色', scene: '场景', prop: '道具',
-    pose: '动作', prev_last_frame: '上一镜尾帧', other: '参考图', limit: 'H3 最多支持 9 张图片，请移除部分引用。',
-    remove: '移除', left: '左移', right: '右移', search: '搜索', none: '不使用 LoRA', installed: '已安装',
-    install: '下载', strength: '强度', triggers: '触发词', card: '表现卡', quality: '出品质量', duration: '时长（秒）',
-    seed: '种子 · 随机', continuity: '衔接方式', independent: '独立镜头', soft: '尾帧参考衔接 · Ref2VA',
-    hard: '尾帧硬起始帧 · FL2VA', hardHint: 'FL2VA 仅使用上一镜尾帧作为起始帧，其他图片仅用于编写脚本。',
-    hint: '请确认所选 LoRA 适合 Ref2VA。', draft: '镜头草稿', expand: '生成 6 段提示词', translate: '一键翻译成英文',
-    zh: '中文审阅版', en: '英文 H3 提交版', generate: '生成', missing: '请填写镜头草稿，再点击「Ref2VA 扩写」生成 6 段提示词。',
-    needInstall: '请先安装所选 LoRA。', confirm: '将草稿及参考图发送到 OpenRouter 扩写并翻译？可能产生费用。',
-    confirmTranslate: '将中文脚本发送到 OpenRouter 翻译？可能产生费用。', waiting: '正在等待 OpenRouter', trace: '审计记录',
-    failed: '请求失败', standard: '标准', replacement: '替换', dirty: '中文改动尚未翻译。',
-    needVideo: '请连接视频或选择独立镜头。', offset: '尾帧偏移（秒）', excellent: '优秀', good: '良好', unrated: '未评级',
-  },
+  canvasAdult: canvasAdultZh,
   v2: {
     runpod: runpodZh, batch: batchZh, cards: cardsZh,
     rated: directorZh,

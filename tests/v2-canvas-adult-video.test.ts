@@ -106,6 +106,31 @@ test('single Ref2VA expansion and retranslation guard both prompt languages', as
   }
 });
 
+test('manual expansion reserves a numbered tail frame before the connected video exists', async t => {
+  const { dir } = setup(t);
+  const store = new ProjectStore(join(dir, 'projects'));
+  const { project, canvas } = await store.createProject({ name: 'Test' });
+  const ids = [project.id, canvas.id] as const;
+  const { node: first } = await store.addNode(...ids, { type: 'video' });
+  const { node: second } = await store.addNode(...ids, { type: 'video' });
+  await store.connectNodes(...ids, { source: first.id, target: second.id });
+  const payloads: string[] = [];
+  const api = v2Routes(dir, async (_, init) => {
+    payloads.push(String(init?.body));
+    return Response.json({ choices: [{ message: { content: script('Walk') } }] });
+  }, dir, undefined, store);
+  for (const continuityMode of ['prev_last_frame', 'prev_last_frame_first']) {
+    const start = payloads.length;
+    const response = await api.request('/canvas-adult/expand', { method: 'POST', body: JSON.stringify({
+      projectId: project.id, canvasId: canvas.id, nodeId: second.id, prompt: 'Walk',
+      adultVideo: { references: [prop], continuityMode },
+    }) });
+    assert.equal(response.status, 200);
+    assert.match(payloads[start], /<Picture 2> .*prev_last_frame/);
+    assert.equal((await response.json()).manifest.at(-1).refTag, '<Picture 2>');
+  }
+});
+
 test('native video jobs persist local takes and chain a real last frame without a cloud account', async t => {
   const { dir, config, lora } = setup(t);
   const { ffmpeg } = await resolveMediaBinaries();

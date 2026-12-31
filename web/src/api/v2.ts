@@ -7,9 +7,9 @@ interface ScriptResult {
   status: string; upstreamError?: { message: string }; ref2vaPromptEn: string;
 }
 export const v2 = {
-  expandScript: (input: { projectId: string; canvasId: string; scriptNodeId: string; shotId?: string; force?: boolean }) =>
+  expandScript: (input: { projectId: string; canvasId: string; scriptNodeId: string; shotId?: string; force?: boolean }, signal?: AbortSignal) =>
     request<import('@shared/types').CanvasDocument>('/v2/canvas-adult/expand-script',
-      { method: 'POST', body: JSON.stringify(input) }),
+      { method: 'POST', signal, body: JSON.stringify(input) }),
   canvasAssets: () => request<import('@shared/v2/lab').ReferenceAsset[]>('/v2/lora-test/assets'),
   expandVideo: (input: { projectId: string; canvasId: string; nodeId: string; prompt?: string;
     adultVideo: import('@shared/v2/canvas-adult').AdultVideoConfig }) =>

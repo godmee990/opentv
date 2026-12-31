@@ -581,12 +581,13 @@ export const api = {
     projectId: string, canvasId: string, nodeId: string, overrides: Record<string, unknown> | undefined,
     expectedRevision: string, accountScope = 'local', expectedVideoSpecs?: ExpectedVideoSpecs, confirmation?: RunConfirmation,
     confirmedVideoOrderId?: string, locale?: Locale, mediaChoice?: import('@shared/media-retry').MediaChoice,
+    onSubmitted?: (job: WorkflowJob) => void,
   ): Promise<{ job?: WorkflowJob; canvas?: CanvasDocument }> {
     return requestJob(`/projects/${encodeURIComponent(projectId)}/canvases/${encodeURIComponent(canvasId)}/nodes/${encodeURIComponent(nodeId)}/${mediaChoice ? 'run-media' : 'run'}`, {
       method: 'POST',
       headers: { 'X-OpenTV-Account-Scope': accountScope },
       body: JSON.stringify({ ...overrides, expectedRevision, expectedVideoSpecs, confirmation, confirmedVideoOrderId, locale, mediaChoice }),
-    });
+    }, onSubmitted);
   },
 
   async runWorkflow(
