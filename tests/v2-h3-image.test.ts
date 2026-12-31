@@ -54,8 +54,8 @@ test('normal director auto-wires local H3 keyframes', async t => {
   assert.equal(frame?.data.providerId, h3ImageBinding.providerId);
 });
 
-test('native Agent and MCP create H3 images and show a local-only confirmation', async t => {
-  const { studio, project, canvas, state, currentSession, pending, approve } = await chargeFixture(t, true);
+test('native Agent and MCP create H3 images and run without confirmation', async t => {
+  const { studio, project, canvas, state, currentSession } = await chargeFixture(t, true);
   const session = (await currentSession())!;
   await studio.agentRuntime.executeNativeTool(session, 'create_canvas_node', { type: 'image', prompt: 'Tree' });
   const deps = createDefaultMcpDeps({ projectsRoot: studio.store.projectsRoot, configPath: studio.providers.configPath });
@@ -69,13 +69,11 @@ test('native Agent and MCP create H3 images and show a local-only confirmation',
   const nodeId = images[0].id;
   state.scriptedToolCall = body => (body.messages as { role: string }[]).at(-1)?.role === 'tool'
     ? { kind: 'text', text: 'done' } : { kind: 'tool', toolName: 'opentv_run_node', args: { nodeId } };
-  const turn = studio.agentRuntime.sendMessage(project.id, session.id,
+  const job = t.mock.method(studio.executor, 'runNode', async () => { throw new Error('Offline'); });
+  await studio.agentRuntime.sendMessage(project.id, session.id,
     { content: 'Please confirm before running', mode: 'auto', selectedNodeIds: [nodeId] });
-  const card = await pending(turn);
-  await approve(card.id, 'deny');
-  await turn;
-  assert.ok(card.charge?.localOnly);
-  assert.match(card.detail!, /local-minimax-h3.*\$0/);
+  assert.equal(job.mock.callCount(), 1);
+  assert.equal((await currentSession())?.approvalGrants?.scope, undefined);
 });
 
 test('v2 defaults to H3 Image for canvas, Agent and MCP, retains an explicit OpenRouter binding', async t => {

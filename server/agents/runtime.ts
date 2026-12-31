@@ -10,7 +10,7 @@ import { buildExternalAgentEnv } from './environment.ts';
 import { spawnManaged as spawn, stopAndCloseChild } from '../child-processes.ts';
 import { currentTextTarget, describeTextTarget, type TextRoute } from './text-target.ts';
 import { hasTextHistory, type CreateSessionInput, type UpdateAgentSessionPatch } from '../../shared/agent-session-utils.ts';
-import { activeCharge, chargeDetail, chargeScope, chargeSnapshot, withOriginalSettings, type ChargeSnapshot } from './charge.ts';
+import { activeCharge, chargeDetail, chargeScope, chargeSnapshot, resolveCharge, withOriginalSettings, type ChargeSnapshot } from './charge.ts';
 import { agentModelRequest, agentProviderModelId } from '../../shared/agent-model-id.ts';
 import { SessionCanvasMismatchError, AgentImportError, importTurnFiles, requestedVideoVersions, requiresConfirmation, turnAuthorization, workflowPreflight } from './turn-policy.ts';
 import { actionBlockMessage, generationLabel, mayUseCredits } from '../../shared/agent-action.ts';
@@ -1978,22 +1978,25 @@ export class AgentRuntime {
     const read = async () => {
       const account = await this.providers.getAccountStatus(true);
       const canvas = await this.projectStore.getCanvas(projectId, turnCanvas.id);
-      return { account, canvas, snapshot: chargeSnapshot(account, canvas, tool, args, providers, !!this.providers.h3Video) };
+      return { account, canvas, snapshot: await resolveCharge(this.providers, account, canvas, tool, args, providers) };
     };
     let current = await read();
     const original = current.canvas;
     const grants = session.approvalGrants!;
     const sameTurn = current.snapshot.scope === null || turnScope === current.snapshot.scope;
     const local = current.snapshot.localOnly;
+    if (current.snapshot.exempt) return current.snapshot;
     if (sameTurn && (grants.scope === 'all' || (local ? grants.tools.includes(tool) : grants.scope === 'paid'))) {
       return current.snapshot;
     }
-    if (sameTurn && explicit && JSON.stringify(current.snapshot) ===
-        JSON.stringify(chargeSnapshot(current.account, turnCanvas, tool, { ...args, overrides: undefined }, providers, !!this.providers.h3Video))) return current.snapshot;
+    const legacyIntent = !this.providers.h3Video && explicit;
+    if (legacyIntent && sameTurn && JSON.stringify(current.snapshot) ===
+        JSON.stringify(chargeSnapshot(current.account, turnCanvas, tool, { ...args, overrides: undefined }, providers))) return current.snapshot;
 
-    let changed = !sameTurn || explicit;
+    let changed = !sameTurn || legacyIntent;
     while (true) {
       const { account, snapshot, canvas } = current;
+      if (snapshot.exempt) return snapshot;
       const workspaceId = snapshot.scope ? account.activeWorkspace?.workspaceId : undefined;
       const workspace = workspaceId && account.workspaceName ? account.workspaceName + ' (' + workspaceId + ')' : workspaceId;
       const localOnly = snapshot.localOnly;
@@ -3617,11 +3620,9 @@ export class AgentRuntime {
               (session.permissionMode === 'on-request' || !authorize(name, parsedArgs));
             let charge: ChargeSnapshot | undefined;
             if (mayUseCredits(name)) {
-              if (needsPolicyApproval) await callbacks.onToolUpdated({ ...toolEv, waitingApproval: true });
               charge = await this.authorizeCharge(session, name, parsedArgs, classified.label,
                 JSON.stringify(parsedArgs, null, 2).slice(0, 1200), !needsPolicyApproval, turnScope, context,
                 { tool: normName, target: name, summary: classified.summary, stepIndex: ++gatedCursor, stepTotal: gatedIndices.length });
-              if (needsPolicyApproval) await callbacks.onToolUpdated({ ...toolEv, waitingApproval: false });
               if (!charge) throw new Error(actionBlockMessage(guard.blockReason ?? 'unverified'));
             } else if (needsPolicyApproval) {
               gatedCursor += 1;

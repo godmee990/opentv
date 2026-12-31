@@ -1,3 +1,4 @@
+import { stages } from '../server/v2/prompt-registry.ts';
 import assert from 'node:assert/strict';
 
 export async function verifyDirector(page, label) {
@@ -16,11 +17,11 @@ export async function verifyDirector(page, label) {
     await page.waitForSelector('[data-director="flow"]');
     await page.click('[data-director="flow"]');
     await page.waitForSelector(stage);
-    assert.equal(await page.$$eval('[data-stage]', nodes => nodes.length), 14);
+    assert.equal(await page.$$eval('[data-stage]', nodes => nodes.length), stages.length);
     await page.click(stage);
     await page.waitForSelector('[data-stage="h3_render"].v2-down');
     await page.waitForSelector('[data-stage="user_input"].v2-up');
-    assert.equal(await page.$$eval('.v2-slots > button', nodes => nodes.length), 3);
+    assert.equal(await page.$$eval('.v2-slots > button', nodes => nodes.length), 4);
     await page.click(selected);
     await page.waitForSelector(selected + '[aria-pressed=true]');
   }

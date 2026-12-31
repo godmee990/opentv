@@ -1,10 +1,11 @@
 import copy from '../../shared/v2/h3-image-copy.json' with { type: 'json' };
 import { h3ImageBinding, prefersH3Image } from '../../shared/v2/h3-image.ts';
-import { canvasVideoBinding } from '../v2/video-binding.ts';
+import { canvasVideoBinding, fl, ref } from '../v2/video-binding.ts';
 import type { AgentApproval } from '../../shared/agent-types.ts';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { MissingProviderCredentialsError } from '../providers/errors.ts';
-import { quoteModelGenerationCostUsd } from '../../shared/model-presets.ts';
+import type { ProviderService } from '../providers/store.ts';
+import { MissingProviderCredentialsError, ModelUnavailableError } from '../providers/errors.ts';
+import { quoteModelGenerationCostUsd, resolveModelAlias } from '../../shared/model-presets.ts';
 import { applyNodeOverrides } from '../../shared/node-validation.ts';
 import type { AccountStatus, CanvasDocument, CanvasNode, ModelDescriptor } from '../../shared/types.ts';
 
@@ -15,16 +16,25 @@ export function chargeScope(account: AccountStatus) {
 
 type RequiredProviders = Partial<Record<'image' | 'video' | 'audio', string>>;
 
-function spec({ id, type, data }: CanvasNode, providers: RequiredProviders) {
+function spec({ id, type, data }: Pick<CanvasNode, 'id' | 'type' | 'data'>, providers: RequiredProviders) {
   const required = type === 'image' || type === 'video' || type === 'audio' ? providers[type] : undefined;
   const provider = required === 'opendesign' ? 'opendesign-account' : required ?? data.providerId;
   return {
     id, type, provider, model: data.model, mode: data.mode,
+    passthrough: type === 'editor' || (type === 'text' && !data.model && data.mode?.toLowerCase() !== 'llm') ||
+      (type === 'script' && data.mode?.toLowerCase() === 'manual' && !!data.scriptShots?.length),
     durationSec: data.durationSec ?? (type === 'video' ? 5 : undefined),
     resolution: data.resolution ?? (type === 'video' ? '720p' : undefined),
     aspectRatio: data.aspectRatio, audio: data.generateAudio ?? false, outscale: data.outscale,
     width: data.width, height: data.height, fps: data.fps, count: data.count ?? 1,
   };
+}
+
+function localExecution(node: ReturnType<typeof spec>) {
+  if (node.passthrough) return true;
+  if (node.provider !== h3ImageBinding.providerId) return false;
+  return (node.type === 'video' && (node.model === ref || node.model === fl)) ||
+    (node.type === 'image' && node.model === h3ImageBinding.model && node.mode !== 'upscale');
 }
 
 export function chargeSnapshot(
@@ -51,11 +61,50 @@ export function chargeSnapshot(
   const usesAccount = !nodes.length || nodes.some(node =>
     node.type !== 'editor' && (!node.provider || node.provider === 'opendesign-account' || node.provider === 'opendesign'));
   const localOnly = nodes.length > 0 && nodes.every(node =>
-    node.type === 'editor' || (h3Only && (node.type === 'video' || (node.type === 'image' && node.provider === h3ImageBinding.providerId && node.model === h3ImageBinding.model))));
-  return { tool, localOnly, scope: usesAccount ? chargeScope(account) : null, canvasId: canvas.id, nodes };
+    h3Only ? localExecution(node) : node.type === 'editor');
+  return { tool, localOnly, exempt: h3Only && localOnly, scope: usesAccount ? chargeScope(account) : null, canvasId: canvas.id, nodes };
 }
 
 export type ChargeSnapshot = ReturnType<typeof chargeSnapshot>;
+
+export async function resolveCharge(
+  service: ProviderService, account: AccountStatus, canvas: CanvasDocument, tool: string,
+  args: Record<string, unknown>, providers: RequiredProviders,
+) {
+  const snapshot = chargeSnapshot(account, canvas, tool, args, providers, !!service.h3Video);
+  if (!service.h3Video || snapshot.localOnly) return snapshot;
+  if (tool === 'opentv_extract_entities') {
+    const model = typeof args.model === 'string' ? resolveModelAlias(args.model) : undefined;
+    snapshot.nodes.push(spec({ id: tool, type: 'text', data: {
+      label: tool, nodeType: 'text', status: 'idle', mode: 'llm', model,
+    } }, providers));
+  }
+  const exempt = await Promise.all(snapshot.nodes.map(async node => {
+    if (localExecution(node)) return true;
+    const modality = node.type === 'image' || node.type === 'audio' ? node.type : 'text';
+    if (modality !== 'text' && node.provider && node.model && node.model !== 'default') return false;
+    if (node.type === 'stage3d' || node.type === 'video') return false;
+    try {
+      const preferred = modality === 'text' && !node.model && !node.provider
+        ? (await service.getUserSettings()).defaultModels?.text : undefined;
+      const { provider, model } = await service.resolveModel(node.model || preferred, modality, node.provider, undefined,
+        { mode: node.mode }).catch(error => {
+        if (preferred && error instanceof ModelUnavailableError) return service.resolveModel(undefined, 'text');
+        throw error;
+      });
+      node.provider = provider.id;
+      node.model = model.id;
+      return modality === 'text' && provider.id === 'openrouter' && model.modality === 'text';
+    } catch (error) {
+      // Unavailable bindings still need approval. Execution will surface the provider error.
+      if (error instanceof MissingProviderCredentialsError || error instanceof ModelUnavailableError) return false;
+      throw error;
+    }
+  }));
+  snapshot.exempt = exempt.length > 0 && exempt.every(Boolean);
+  if (snapshot.exempt) snapshot.scope = null;
+  return snapshot;
+}
 
 export function chargeDetail(snapshot: ChargeSnapshot, models: ModelDescriptor[]) {
   const videoAudio: NonNullable<AgentApproval['charge']>['videoAudio'] = [];

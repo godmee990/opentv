@@ -13,7 +13,7 @@ function local(data: typeof cloud, suffix = 'ref2va') {
 }
 
 test('legacy H3 reads, approvals and revision-checked writes share routing', async t => {
-  const { studio, project, canvas, state, url, currentSession, pending, approve } = await chargeFixture(t, true);
+  const { studio, project, canvas, state, url, currentSession } = await chargeFixture(t, true);
   const deps = createDefaultMcpDeps({ projectsRoot: studio.store.projectsRoot, configPath: studio.providers.configPath });
   const target = { projectId: project.id, canvasId: canvas.id };
   const call = async (name: string, args = {}) => {
@@ -40,14 +40,13 @@ test('legacy H3 reads, approvals and revision-checked writes share routing', asy
     state.scriptedToolCall = body => (body.messages as { role: string }[]).at(-1)?.role === 'tool'
       ? { kind: 'text', text: 'done' }
       : { kind: 'tool', toolName, args: toolName.endsWith('node') ? { nodeId: id, overrides: cloud } : { nodeIds: [id] } };
-    const turn = studio.agentRuntime.sendMessage(project.id, (await currentSession())!.id,
+    const job = t.mock.method(studio.executor, toolName.endsWith('node') ? 'runNode' : 'runWorkflow', async () => {
+      throw new Error('Offline');
+    });
+    await studio.agentRuntime.sendMessage(project.id, (await currentSession())!.id,
       { content: 'Please confirm before running', mode: 'auto', selectedNodeIds: [id] });
-    const card = await pending(turn);
-    await approve(card.id, 'deny');
-    await turn;
-    assert.equal(card.charge?.localOnly, true);
-    assert.match(card.charge.settings ?? card.detail!, /local-minimax-h3.*local\/minimax-h3-ref2va/);
-    assert.doesNotMatch(JSON.stringify(card), /seedance|openrouter/i);
+    assert.equal(job.mock.callCount(), 1);
+    job.mock.restore();
   }
   assert.equal(state.videoSubmissions.length, 0);
   saved.nodes.push({ ...saved.nodes[0], type: 'image', id: 'source', data: { label: 'Frame' } });
@@ -72,17 +71,15 @@ test('legacy H3 reads, approvals and revision-checked writes share routing', asy
   local(disk()[2].data, 'fl2va');
 });
 
-test('an H3 session grant remembers only the local tool', async t => {
-  const { studio, currentSession, run, approve, pending } = await chargeFixture(t, true);
+test('H3 dispatch needs no session grant and grants no paid permissions', async t => {
+  const { studio, currentSession, run } = await chargeFixture(t, true);
   const render = t.mock.method(studio.providers.h3Video!, 'run', async () => {
     throw new Error('Offline H3 fixture');
   });
-  const first = run();
-  await approve((await pending(first)).id, 'session');
-  await first;
+  await run();
   const grants = (await currentSession())?.approvalGrants;
   assert.equal(grants?.scope, undefined);
-  assert.deepEqual(grants?.tools, ['opentv_run_node']);
+  assert.deepEqual(grants?.tools, []);
   await run();
   assert.equal(render.mock.callCount(), 2);
 });
