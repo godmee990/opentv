@@ -35,6 +35,7 @@ import { homeTabToPath, pathToHomeTab } from '../../router/paths';
 import { showAccountAction, planLabel, showPricing, useAppStore, type HomeTab } from '../../store/useAppStore';
 import { pricingLabels } from '../../i18n/pricing';
 import { useI18n } from '../../store/useI18n';
+import { AccessBadge, StudioRoleContext } from '../../v2/StudioRole';
 import { trackUiClick } from '../../tracking/tracert';
 import { canOpenPricingPage, useDisplayedWallet } from '../billing/Billing';
 import { isHostChromeMode } from '../../utils/hostChrome';
@@ -83,6 +84,7 @@ function SidebarUsage({ balance }: { balance?: number }) {
 }
 
 export function HomeShell({ hostChrome: hostChromeProp }: { hostChrome?: boolean } = {}) {
+  const role = use(StudioRoleContext);
   const portalContainer = use(PortalContainer);
   const hostChrome = hostChromeProp ?? (!portalContainer && isHostChromeMode());
   const t = useI18n();
@@ -249,7 +251,7 @@ export function HomeShell({ hostChrome: hostChromeProp }: { hostChrome?: boolean
             </Button>
           ))}
 
-          {!accountStatus?.signedIn && (
+          {role ? <AccessBadge role={role} /> : !accountStatus?.signedIn && (
             <LoginButton
               type="button"
               variant="primary"

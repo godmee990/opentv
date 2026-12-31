@@ -1,4 +1,5 @@
-import { useEffect, useEffectEvent, useState } from 'react';
+import { use, useEffect, useEffectEvent, useState } from 'react';
+import { StudioRoleContext } from './StudioRole';
 import { Button } from 'open-design-ui/button';
 import type { Lora, Transfer } from '@shared/v2/lab';
 import type { SshBinding } from '@shared/v2/types';
@@ -60,7 +61,9 @@ export function LabInstall({ item, transfer, install, fail }: {
   const [binding, setBinding] = useState<SshBinding>();
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  useEffect(() => { lab.binding().then(setBinding).catch(fail); }, [fail]);
+  const member = use(StudioRoleContext) === 'member';
+  useEffect(() => { if (!member) lab.binding().then(setBinding).catch(fail); }, [fail, member]);
+  if (member) return null;
   const status = transfer?.status ?? item.installStatus ?? 'not_installed';
   const pending = status === 'downloading';
   async function connect(save: boolean) {

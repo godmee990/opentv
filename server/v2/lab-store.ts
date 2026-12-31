@@ -103,7 +103,7 @@ export function labStore(dir: string) {
 }
 
 export class LabError extends Error {
-  status: 400 | 404 | 409 | 502;
+  status: 400 | 403 | 404 | 409 | 502;
   constructor(message: string, status: LabError['status'] = 400) {
     super(message);
     this.status = status;

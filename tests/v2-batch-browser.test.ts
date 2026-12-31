@@ -72,7 +72,7 @@ test('batch confirmation, contact strips, keyboard grading and purge in both lan
     await page.setRequestInterception(true);
     page.on('request', async req => {
       const path = new URL(req.url()).pathname;
-      if (!path.startsWith('/api/v2/')) return req.continue();
+      if (path.endsWith('/auth/status') || !path.startsWith('/api/v2/')) return req.continue();
       if (path.endsWith('/file')) return req.respond({ contentType: 'image/png', body: readFileSync(join(dir, 'sample.png')) });
       const route = path.slice('/api/v2'.length);
       const endpoint = route.endsWith('/purge-rejected') ? cleanup : api;

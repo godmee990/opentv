@@ -134,7 +134,15 @@ export async function apiFetch(path: string, init?: RequestInit): Promise<Respon
       await waitForProxyOrAbort(pendingProxy, init?.signal);
       init?.signal?.throwIfAborted();
     }
-    return standaloneFetch(url, init);
+    const response = await standaloneFetch(url, init);
+    if (!mountedBuild && response.status === 401 && typeof window !== 'undefined') {
+      const body = await response.clone().json().catch(error => ({ invalidResponse: String(error) }));
+      if (body?.code === 'auth_required') {
+        if (window.location.pathname.startsWith('/projects/')) window.location.replace('/');
+        else window.location.reload();
+      }
+    }
+    return response;
   }
   if (host === null) throw new DOMException(`${BRAND.displayName} API unmounted`, 'AbortError');
   const signal = init?.signal ? AbortSignal.any([host.requests.signal, init.signal]) : host.requests.signal;

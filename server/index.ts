@@ -395,7 +395,7 @@ export async function createServer(
     repoRoot: REPO_ROOT,
   });
 
-  const { app, studio } = studioApp(v2Dir, path.dirname(providers.configPath), env, store);
+  const { app, studio, mountAuth } = studioApp(v2Dir, path.dirname(providers.configPath), env, store);
   const { server, mountStream } = await createVoiceHttpServer(app, env, !!options.canAccessProject);
   boot?.watch(server);
   const http = httpShutdown(server);
@@ -407,11 +407,11 @@ export async function createServer(
   if (mcpToken) app.use('/mcp', mcpSession(mcpToken));
   // Also covers /api/opentv and the independently mounted billing and remake routes.
   app.use(standaloneApiPrefix + '/*', guardApiRequests(!!options.canAccessProject, options.trustedOrigins));
+  mountAuth();
   const library = serverLibrary(store);
   app.use('*', library.guard);
   const { markPending, proxyPending } = deferDesktopNetwork(app, options.initialProxy, () => http.signal);
   const api = new Hono();
-
   // Capture sanitized HTTP 4xx/5xx telemetry into the in-memory diagnostics ring buffer.
   api.use('*', async (c, next) => {
     const startedAt = Date.now();

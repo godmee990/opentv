@@ -41,7 +41,7 @@ async function setup(t: TestContext, mode: 'desktop' | 'public' | 'hosted' | 're
     });
   }
   fixture.setEnvironment({
-    HOME: home, USERPROFILE: home, OPENTV_VOICE_STREAMING_ASR_URL: endpoint,
+    HOME: home, USERPROFILE: home, TEMP: home, TMP: home, OPENTV_VOICE_STREAMING_ASR_URL: endpoint,
     OPENTV_DESKTOP_APP: mode === 'desktop' ? '1' : undefined,
     OPENTV_PUBLIC_ORIGIN: mode === 'public' ? 'https://studio.example.org' : undefined,
   });

@@ -1,3 +1,4 @@
+import { studioAccess } from './auth-gate.ts';
 import { canvasAdultRoutes } from './canvas-adult.ts';
 import type { ProjectStore } from '../projects/store.ts';
 import { actionRoutes } from './action-routes.ts';
@@ -14,7 +15,7 @@ export function studioApp(dir: string, configDir = dir, env: NodeJS.ProcessEnv =
   const app = new Hono();
   app.use('*', (_, next) => withPromptDirectory(dir, next));
   const home = env.HOMEDRIVE && env.HOMEPATH ? env.HOMEDRIVE + env.HOMEPATH : env.HOME;
-  return { app, studio: v2Routes(dir, fetch, configDir, home, store) };
+  return { app, mountAuth: studioAccess(app, dir), studio: v2Routes(dir, fetch, configDir, home, store) };
 }
 
 export function v2Routes(dir: string, send: typeof fetch = fetch, configDir = dir, home?: string, store?: ProjectStore) {

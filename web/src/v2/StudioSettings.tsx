@@ -3,7 +3,8 @@ import { ActionKB } from './ActionKB';
 import type { Lora } from '@shared/v2/lab';
 import { DirectorCenter } from './DirectorCenter';
 import { LoraLab } from './LoraLab';
-import { useEffect, useState } from 'react';
+import { use, useEffect, useState } from 'react';
+import { StudioRoleContext } from './StudioRole';
 import { Button } from 'open-design-ui/button';
 import type { H3Health, PublicSettings } from '@shared/v2/types';
 import { v2 } from '../api/v2';
@@ -12,7 +13,8 @@ import { AuditDrawer, AuditLog } from './AuditLog';
 import './studio.css';
 
 export function StudioSettings() {
-  const t = useI18n().v2;
+  const { v2: t, access } = useI18n();
+  const role = use(StudioRoleContext);
   const [settings, setSettings] = useState<PublicSettings>();
   const [savedSettings, setSavedSettings] = useState<PublicSettings>();
   const [civitaiKey, setCivitaiKey] = useState('');
@@ -76,6 +78,7 @@ export function StudioSettings() {
   const h3 = settings?.localH3;
   return <div className="otv-sc-page">
     <div className="otv-sc-page-inner otv-sc-page-inner--wide v2-studio">
+      {role === 'member' && tab !== 'logs' && <small>{access.restricted}</small>}
       <div className="v2-actions">
         <Button variant={tab === 'settings' ? 'primary' : 'secondary'} onClick={() => setTab('settings')}>{t.config}</Button>
         <Button variant={tab === 'logs' ? 'primary' : 'secondary'} onClick={() => openLogs('')}>{t.logs}</Button>

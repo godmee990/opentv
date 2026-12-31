@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { catalogRoles, type Transfer } from '../../shared/v2/lab.ts';
 import { settingsStore } from './settings.ts';
 import { LabError, labStore, loraInput } from './lab-store.ts';
+import { memberRequest } from './auth-gate.ts';
 import { auditStore } from './llm-audit-store.ts';
 import { callOpenRouter } from './llm-gateway.ts';
 import { legacyBinding } from './catalog.ts';
@@ -122,6 +123,7 @@ export function installRoutes(dir: string, configDir: string, send: typeof fetch
     return c.json({ traceId: result.traceId, status: result.status, item: cardCatalog(dir, [saved])[0] });
   });
   function install(id: string) {
+    if (memberRequest()) throw new LabError('Admin permission required', 403);
     const item = loras.requireActive(id);
     if (removal.deleting.has(item.id)) throw new LabError('LoRA busy', 409);
     const current = progress.get(item.id);

@@ -8,6 +8,8 @@ import './styles/toast.css';
 import './components/chrome/login-notice.css';
 import './components/billing/billing.css';
 import { App } from './App';
+import './v2/auth.css';
+import { AuthGate } from './v2/AuthGate';
 import { ConnectionStatus, useServiceOffline } from './components/chrome/ConnectionStatus';
 import { initializeStore, useAppStore } from './store/useAppStore';
 import { localPreferences } from './store/preferences';
@@ -29,7 +31,9 @@ window.addEventListener('opentv:service-recovered', () => {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <App />
-    <ConnectionStatus />
+    <AuthGate>
+      <App />
+      <ConnectionStatus />
+    </AuthGate>
   </StrictMode>,
 );

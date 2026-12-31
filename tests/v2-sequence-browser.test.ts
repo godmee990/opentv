@@ -89,7 +89,7 @@ test('screenwriter confirmation, serial rendering, playback, persistence and mod
     await page.setRequestInterception(true);
     page.on('request', async req => {
       const path = new URL(req.url()).pathname;
-      if (!path.startsWith('/api/v2/')) return req.continue();
+      if (path.endsWith('/auth/status') || !path.startsWith('/api/v2/')) return req.continue();
       if (path.endsWith('/sequence/render')) renderQuality = JSON.parse(req.postData()!).qualityPreset;
       if (path.endsWith('/sequence/cancel')) cancels++;
       if (path.endsWith('/translate-en')) submitted = JSON.parse(req.postData()!);
