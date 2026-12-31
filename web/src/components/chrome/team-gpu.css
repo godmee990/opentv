@@ -4,10 +4,35 @@
   gap: 0;
   -webkit-app-region: no-drag;
 }
-.team-gpu button, .gpu-details button {
+.team-gpu button, .gpu-details button, .gpu-confirm button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--od-space-6);
+  padding: var(--od-space-4) var(--od-space-8);
+  min-height: 24px;
+  cursor: pointer;
   font-size: var(--od-text-xs);
   border-radius: var(--otv-radius-pill);
   white-space: nowrap;
+}
+.team-gpu button:hover, .gpu-details button:hover, .gpu-confirm button:hover {
+  background: color-mix(in srgb, var(--otv-text-1) 10%, transparent);
+}
+.team-gpu button:disabled, .gpu-details button:disabled, .gpu-confirm button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.gpu-controls [data-gpu="start"], .gpu-controls [data-gpu="reconnect"], .gpu-confirm [data-gpu="confirm"] {
+  background: var(--otv-text-1);
+  color: var(--otv-bg);
+}
+.gpu-controls [data-gpu="start"]:hover, .gpu-controls [data-gpu="reconnect"]:hover, .gpu-confirm [data-gpu="confirm"]:hover {
+  background: var(--otv-text-1);
+  filter: brightness(0.92);
+}
+.team-gpu > .gpu-controls {
+  border-inline-start: 1px solid var(--otv-border-subtle);
 }
 .gpu-controls {
   display: flex;
@@ -59,6 +84,8 @@
 }
 .gpu-details .gpu-controls { margin-block: var(--od-space-12); flex-wrap: wrap; }
 .gpu-confirm { margin: auto; }
+.gpu-confirm h3 { font-size: var(--od-text-md); font-weight: 600; }
+.gpu-confirm p, .gpu-details p { margin-block: var(--od-space-8); }
 .gpu-confirm::backdrop { background: var(--od-overlay); }
 .gpu-confirm .gpu-controls { justify-content: flex-end; margin-top: var(--od-space-16); }
 .gpu-notice { position: absolute; top: 36px; right: 0; width: max-content; max-width: 300px; z-index: 20; }
