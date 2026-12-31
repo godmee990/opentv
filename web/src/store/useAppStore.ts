@@ -806,7 +806,7 @@ export interface AppState extends ConfirmationState {
   announcementDismissed: boolean;
 
   // Actions
-  bootstrap: (until?: 'local') => Promise<void>;
+  bootstrap: (until?: 'local', role?: import('../api/studio-auth').StudioRole | null) => Promise<void>;
   setTheme: (theme: ThemeMode, options?: { persist?: boolean }) => void;
   toggleTheme: () => void;
   setLocale: (locale: LanguagePreference, options?: { persist?: boolean }) => void;
@@ -1754,7 +1754,7 @@ function createAppStore(
   defaultResolution: '720p',
   announcementDismissed: false,
 
-  bootstrap: async (until) => {
+  bootstrap: async (until, role) => {
     const waitForLocal = !mountedBuild && until === 'local';
     if (bootstrapPromise) return waitForLocal ? localBootstrap : bootstrapPromise;
 
@@ -1817,7 +1817,7 @@ function createAppStore(
         get().refreshModels(),
         get().refreshAgents(),
         get().loadAgentTasks(),
-        get().refreshMcpConfig('boot'),
+        !mountedBuild && role === 'member' ? undefined : get().refreshMcpConfig('boot'),
         bootTemplatesSeq > 0
           ? api.listTemplates({ locale: get().locale }).then((templates) => {
               if (!signal.aborted && bootTemplatesSeq === templatesRequest) {

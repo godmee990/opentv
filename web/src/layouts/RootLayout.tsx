@@ -1,3 +1,4 @@
+import { StudioRoleContext } from '../v2/StudioRole';
 import { LoginButton } from '../components/common/LoginButton';
 import { PortalContainer } from '../productRoot';
 import { Suspense, lazy, use, useCallback, useEffect, useRef, useState } from 'react';
@@ -96,6 +97,7 @@ export function RootLayout() {
       : undefined,
   );
   const syncAccountOnReturn = useAppStore((s) => s.syncAccountOnReturn);
+  const studioRole = use(StudioRoleContext);
   const bootstrap = useAppStore((s) => s.bootstrap);
   const openProject = useAppStore((s) => s.openProject);
   const createProject = useAppStore((s) => s.createProject);
@@ -190,7 +192,7 @@ export function RootLayout() {
       setTheme(initialTheme, { persist: false });
     }
 
-    void bootstrap(initialParams?.get('projectId') ? 'local' : undefined).then(async () => {
+    void bootstrap(initialParams?.get('projectId') ? 'local' : undefined, studioRole).then(async () => {
       if (disposed) return;
       const pid = initialParams?.get('projectId');
       const cid = initialParams?.get('canvasId') ?? undefined;
@@ -270,6 +272,7 @@ export function RootLayout() {
   }, [
     openOrCreateDefaultCanvas,
     bootstrap,
+    studioRole,
     createProject,
     createProjectFromTemplate,
     hostChrome,

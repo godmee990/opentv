@@ -1,3 +1,4 @@
+import { beginRender } from './runpod-activity.ts';
 import { randomInt, randomUUID } from 'node:crypto';
 import { openAsBlob } from 'node:fs';
 import { extname } from 'node:path';
@@ -23,7 +24,9 @@ const models: ModelDescriptor[] = [ref, fl].map(id => {
 
 export class H3Video {
   private settings: ReturnType<typeof settingsStore>;
+  private dir: string;
   constructor(dir: string) {
+    this.dir = dir;
     this.settings = settingsStore(dir);
   }
 
@@ -75,6 +78,11 @@ export class H3Video {
   }
 
   async generate(req: VideoGenerationRequest) {
+    const finish = beginRender(this.dir);
+    return this.render(req).finally(finish);
+  }
+
+  private async render(req: VideoGenerationRequest) {
     const config = this.settings.read().localH3;
     const defaults = config.defaults;
     const images = [...new Set([req.image, ...req.referenceImages ?? [], req.lastImage].filter(x => x !== undefined))];

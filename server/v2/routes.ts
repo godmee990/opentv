@@ -1,3 +1,4 @@
+import { runPodManager } from './runpod-manager.ts';
 import { studioAccess } from './auth-gate.ts';
 import { canvasAdultRoutes } from './canvas-adult.ts';
 import type { ProjectStore } from '../projects/store.ts';
@@ -15,10 +16,12 @@ export function studioApp(dir: string, configDir = dir, env: NodeJS.ProcessEnv =
   const app = new Hono();
   app.use('*', (_, next) => withPromptDirectory(dir, next));
   const home = env.HOMEDRIVE && env.HOMEPATH ? env.HOMEDRIVE + env.HOMEPATH : env.HOME;
-  return { app, mountAuth: studioAccess(app, dir), studio: v2Routes(dir, fetch, configDir, home, store) };
+  const compute = runPodManager(dir, fetch, { home });
+  return { app, compute, mountAuth: studioAccess(app, dir), studio: v2Routes(dir, fetch, configDir, home, store, compute) };
 }
 
-export function v2Routes(dir: string, send: typeof fetch = fetch, configDir = dir, home?: string, store?: ProjectStore) {
+export function v2Routes(dir: string, send: typeof fetch = fetch, configDir = dir, home?: string, store?: ProjectStore,
+  compute = runPodManager(dir, send, { home })) {
   const api = new Hono();
   const settings = settingsStore(dir);
   const audit = auditStore(dir);
@@ -27,6 +30,7 @@ export function v2Routes(dir: string, send: typeof fetch = fetch, configDir = di
     await next();
   });
   api.onError(() => Response.json({ error: 'Cannot access v2 storage' }, { status: 500 }));
+  api.route('/runpod', compute.api);
   api.get('/settings', c => c.json(publicSettings(settings.read())));
   api.put('/settings', async c => {
     try {

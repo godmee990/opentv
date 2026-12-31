@@ -20,6 +20,7 @@ import { settingsStore } from './settings.ts';
 import { stage, timing } from './progress.ts';
 import { installRoutes } from './install-routes.ts';
 import { syncCatalog } from './catalog.ts';
+import { beginRender } from './runpod-activity.ts';
 import { discover, h3Summary, submission, renderStep } from './h3-render.ts';
 import { resolvePromptSlot } from './prompt-registry.ts';
 import { callOpenRouter } from './llm-gateway.ts';
@@ -190,6 +191,7 @@ export function labEngine(dir: string, configDir: string, send: typeof fetch) {
   const active = new Set<string>();
   async function advance(run: LoraRun, submit?: () => Promise<FormData>, signal?: AbortSignal) {
     if (active.has(run.runId)) return run;
+    const finish = beginRender(dir);
     active.add(run.runId);
     try {
       const poll: typeof fetch = signal ? (url, init) => send(url, { ...init,
@@ -203,6 +205,7 @@ export function labEngine(dir: string, configDir: string, send: typeof fetch) {
       run.error = error instanceof LabError ? error.message : 'H3 request failed';
     } finally {
       active.delete(run.runId);
+      finish();
     }
     if (signal?.aborted) return runs.get(run.runId);
     run.updatedAt = new Date().toISOString();

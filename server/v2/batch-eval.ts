@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { benchmarkCandidates, canRetryItem, type Batch, type BatchItem } from '../../shared/v2/batch-eval.ts';
 import { orderAssets, type LoraRun, type Transfer } from '../../shared/v2/lab.ts';
 import { qualityKeys, outputSize } from '../../shared/v2/quality.ts';
+import { beginRender } from './runpod-activity.ts';
 import { batchStore } from './batch-store.ts';
 import { prepareBatch } from './batch-prepare.ts';
 import { extractFrames, readFrame } from './batch-frames.ts';
@@ -36,9 +37,11 @@ export function batchRoutes(dir: string, send: typeof fetch, engine: QueueEngine
   const jobs: Partial<Record<Phase, { id: string; controller: AbortController }>> = {};
   function launch(id: string, phase: Phase, work: (signal: AbortSignal) => Promise<void>) {
     const controller = new AbortController();
+    const finish = phase === 'running' ? beginRender(dir) : undefined;
     store.status(id, phase);
     jobs[phase] = { id, controller };
     void work(controller.signal).catch(() => store.status(id, 'failed')).finally(() => {
+      finish?.();
       delete jobs[phase];
       if (controller.signal.aborted) store.status(id, 'cancelled');
     });

@@ -1,3 +1,4 @@
+import { RunPodCompute } from './RunPodCompute';
 import { OutputQuality } from './OutputQuality';
 import { ActionKB } from './ActionKB';
 import type { Lora } from '@shared/v2/lab';
@@ -21,7 +22,7 @@ export function StudioSettings() {
   const [key, setKey] = useState('');
   const [models, setModels] = useState<string[]>([]);
   const [health, setHealth] = useState<H3Health>();
-  const [tab, setTab] = useState<'settings' | 'director' | 'logs' | 'lab' | 'actions'>('settings');
+  const [tab, setTab] = useState<'settings' | 'director' | 'logs' | 'lab' | 'actions' | 'runpod'>('settings');
   const [reference, setReference] = useState<{ assetId: string; lora?: Lora }>();
   const [visitedLab, setVisitedLab] = useState(false);
   const [slot, setSlot] = useState('');
@@ -45,7 +46,7 @@ export function StudioSettings() {
     if (action === 'test') setTestResult(undefined);
     setMessage('');
     try {
-      const saved = await v2.save(settings, key);
+      const saved = await v2.save(settings, key, savedSettings);
       setSettings(saved);
       setSavedSettings(saved);
       setKey('');
@@ -64,7 +65,8 @@ export function StudioSettings() {
     setBusy(true);
     try {
       const saved = await v2.saveCivitai(clear ? '' : civitaiKey, clear);
-      setSettings({ ...settings, civitai: saved.civitai });
+      setSettings({ ...settings, civitai: saved.civitai, localH3: settings.localH3 === savedSettings?.localH3
+        ? saved.localH3 : settings.localH3 });
       setSavedSettings(saved);
       setCivitaiKey('');
       setMessage(t.saved);
@@ -87,9 +89,12 @@ export function StudioSettings() {
           setVisitedLab(true);
           setTab('lab');
         }}>{t.lab.title}</Button>
+        <Button data-rp="tab" variant={tab === 'runpod' ? 'primary' : 'secondary'}
+          onClick={() => setTab('runpod')}>{t.runpod.title}</Button>
         <Button data-kb="" variant={tab === 'actions' ? 'primary' : 'secondary'}
           onClick={() => setTab('actions')}>{t.actions.title}</Button>
       </div>
+      {tab === 'runpod' && (role === 'member' ? <p data-rp="restricted">{t.runpod.restricted}</p> : <RunPodCompute />)}
       {tab === 'actions' && savedSettings && <ActionKB
         model={savedSettings.openrouter.sensitiveModel || savedSettings.openrouter.defaultModel} openTrace={setTrace} openLab={(assetId, lora) => {
         setReference({ assetId, lora });

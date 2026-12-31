@@ -394,8 +394,7 @@ export async function createServer(
     mcpUrl: localMcpUrl(host, configuredPort || DEFAULT_OPENTV_PORT),
     repoRoot: REPO_ROOT,
   });
-
-  const { app, studio, mountAuth } = studioApp(v2Dir, path.dirname(providers.configPath), env, store);
+  const { app, studio, mountAuth, compute } = studioApp(v2Dir, path.dirname(providers.configPath), env, store);
   const { server, mountStream } = await createVoiceHttpServer(app, env, !!options.canAccessProject);
   boot?.watch(server);
   const http = httpShutdown(server);
@@ -3591,6 +3590,7 @@ export async function createServer(
       server.once('listening', onListening);
       server.listen(targetPort, targetHost);
     });
+    if (!env.NODE_TEST_CONTEXT && env.NODE_ENV !== 'test') compute.start();
     bound?.();
     const policy = boot?.begin('policy');
     const recoverSessions = managedSessionRecovery(desktopApp && shouldWriteRuntimeState, http.signal, autoDetect,
@@ -3639,13 +3639,13 @@ export async function createServer(
     }
     return { port: actualPort, url: currentBaseUrl };
   };
-
   created?.();
   const stopMonitor = desktopApp ? monitorDesktopStalls(diagnosticsRecorder) : undefined;
   const stopHeap = desktopApp ? monitorHeap(tracker) : undefined;
   const drain = async (): Promise<void> => {
     const deadline = performance.now() + 3000;
     // Agent shutdown cancels turns locally without new loopback MCP calls.
+    compute.close();
     const stopped = http.close();
     stopMonitor?.();
     stopHeap?.();

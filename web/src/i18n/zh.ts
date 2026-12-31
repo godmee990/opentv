@@ -1,3 +1,4 @@
+import { runpodZh } from './runpod.ts';
 import { batchZh } from './batch.ts';
 import { cardsZh } from './cards.ts';
 import { directorZh } from './director.ts';
@@ -63,8 +64,7 @@ export const zh = {
     needVideo: '请连接视频或选择独立镜头。', offset: '尾帧偏移（秒）', excellent: '优秀', good: '良好', unrated: '未评级',
   },
   v2: {
-    batch: batchZh,
-    cards: cardsZh,
+    runpod: runpodZh, batch: batchZh, cards: cardsZh,
     rated: directorZh,
     actions: actionsZh,
     lab: { ...labZh, character: '角色', scene: '场景', prop: '道具' },

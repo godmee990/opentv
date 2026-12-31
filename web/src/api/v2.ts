@@ -27,9 +27,14 @@ export const v2 = {
     request<{ traceId: string; status: string; httpStatus: number | null; preview: string }>(
       slotPath(id) + '/test', { method: 'POST', body: JSON.stringify({ variables, userMessage }) }),
   settings: () => request<PublicSettings>('/v2/settings'),
-  save: (settings: PublicSettings, apiKey: string) => request<PublicSettings>('/v2/settings', {
-    method: 'PUT', body: JSON.stringify({ ...settings, openrouter: { ...settings.openrouter, apiKey } }),
-  }),
+  save: (settings: PublicSettings, apiKey: string, baseline?: PublicSettings) => {
+    // A background provision may have switched the pod since the settings page opened.
+    const localH3 = Object.fromEntries(Object.entries(settings.localH3).filter(([name, value]) =>
+      value !== baseline?.localH3[name as keyof PublicSettings['localH3']]));
+    return request<PublicSettings>('/v2/settings', {
+      method: 'PUT', body: JSON.stringify({ localH3, openrouter: { ...settings.openrouter, apiKey } }),
+    });
+  },
   saveCivitai: (apiKey: string, clearApiKey: boolean) => request<PublicSettings>('/v2/settings', {
     method: 'PUT', body: JSON.stringify({ civitai: { apiKey, clearApiKey } }),
   }),

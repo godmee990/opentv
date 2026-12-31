@@ -5,7 +5,30 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { PublicSettings, V2Settings } from '../../shared/v2/types.ts';
 
+import { defaultGpuIds, type StoredCompute } from '../../shared/v2/runpod.ts';
+
+const id = z.string().trim().regex(/^[a-zA-Z0-9_-]*$/);
+const compute = z.object({
+  apiKey: z.string().trim().default(''), templateId: id.default(''), imageName: z.string().trim().default(''),
+  networkVolumeId: id.default(''), dataCenterId: id.default(''),
+  cloudType: z.enum(['SECURE', 'COMMUNITY', 'ALL']).default('SECURE'),
+  podNamePrefix: id.min(1).default('opentv-h3'),
+  containerDiskInGb: z.int().min(10).max(200).default(30),
+  preferredGpuIds: z.array(z.string().trim().min(1)).default(defaultGpuIds),
+  minVramGb: z.int().nonnegative().default(24), minRamGb: z.int().positive().default(64),
+  maxHourlyPriceUsd: z.number().nonnegative().default(2.5),
+  idleShutdownEnabled: z.boolean().default(true),
+  idleShutdownMinutes: z.int().transform(n => Math.max(5, Math.min(240, n))).default(20),
+  idleShutdownAction: z.enum(['terminate', 'stop']).default('terminate'),
+  autoBridgeSwitch: z.boolean().default(true),
+});
+
+export function publicCompute({ apiKey, ...prefs }: StoredCompute) {
+  return { ...prefs, apiKeyConfigured: !!apiKey, apiKeyPreview: apiKey.length > 4 ? '****' + apiKey.slice(-4) : undefined };
+}
+
 const defaults: V2Settings = {
+  runpodAuto: compute.parse({ networkVolumeId: 'q3gzmbb472' }),
   civitai: { apiKey: '' },
   openrouter: {
     apiKey: '', baseUrl: 'https://openrouter.ai/api/v1', defaultModel: 'google/gemini-3.5-flash',
@@ -24,6 +47,7 @@ const endpoint = z.url({ protocol: /^https?$/ }).refine(value => {
 }).transform(value => value.replace(/\/+$/, ''));
 const positive = z.int().positive();
 const schema = z.object({
+  runpodAuto: compute.optional(),
   civitai: z.object({ apiKey: z.string().trim() }).default(defaults.civitai),
   openrouter: z.object({
     apiKey: z.string().trim(), baseUrl: endpoint.refine(value => {
@@ -46,6 +70,7 @@ const schema = z.object({
 });
 
 const patchSchema = z.object({
+  runpodAuto: z.record(z.string(), z.unknown()).optional(),
   civitai: z.object({ apiKey: z.string().trim().optional(), clearApiKey: z.boolean().optional() }).optional(),
   openrouter: schema.shape.openrouter.partial().optional(),
   localH3: schema.shape.localH3.partial().extend({
@@ -57,12 +82,12 @@ function mask(apiKey: string) {
   return { hasApiKey: !!apiKey, last4: apiKey.length > 4 ? apiKey.slice(-4) : '' };
 }
 
-export function publicSettings({ civitai, openrouter, localH3 }: V2Settings): PublicSettings {
+export function publicSettings({ runpodAuto, civitai, openrouter, localH3 }: V2Settings): PublicSettings {
   const { apiKey, ...rest } = openrouter;
-  return { localH3, civitai: mask(civitai.apiKey), openrouter: { ...rest, ...mask(apiKey) } };
+  return { runpodAuto: publicCompute(runpodAuto), localH3, civitai: mask(civitai.apiKey), openrouter: { ...rest, ...mask(apiKey) } };
 }
 
-function saveJson(file: string, value: unknown) {
+export function saveJson(file: string, value: unknown) {
   const tmp = file + '.' + randomUUID();
   writeFileSync(tmp, JSON.stringify(value), { mode: 0o600 });
   renameSync(tmp, file);
@@ -73,7 +98,7 @@ export function settingsStore(dir: string) {
     const settings = schema.parse(value);
     const output = settings.localH3.defaults;
     Object.assign(output, outputSize(output.qualityPreset));
-    return settings;
+    return { ...settings, runpodAuto: settings.runpodAuto ?? compute.parse({ networkVolumeId: settings.localH3.networkVolumeId }) };
   }
   const file = join(dir, 'settings.json');
   function read(): V2Settings {
@@ -100,7 +125,13 @@ export function settingsStore(dir: string) {
     } else if (urlPod) localH3.podId = urlPod;
     const key = patch.civitai?.apiKey;
     const apiKey = patch.civitai?.clearApiKey ? '' : key && !/^[*?]{3,}/.test(key) ? key : old.civitai.apiKey;
-    const next = parse({ openrouter, localH3, civitai: { apiKey } });
+    const prefs = patch.runpodAuto;
+    const runpodAuto = compute.parse({ ...old.runpodAuto, ...prefs,
+      networkVolumeId: prefs?.networkVolumeId ?? (old.runpodAuto.networkVolumeId === old.localH3.networkVolumeId
+        ? localH3.networkVolumeId : old.runpodAuto.networkVolumeId),
+      apiKey: prefs?.clearApiKey === true ? '' : typeof prefs?.apiKey === 'string' && prefs.apiKey.trim() &&
+        !prefs.apiKey.startsWith('****') ? prefs.apiKey : old.runpodAuto.apiKey });
+    const next = parse({ runpodAuto, openrouter, localH3, civitai: { apiKey } });
     mkdirSync(dir, { recursive: true, mode: 0o700 });
     if (target && (target.podId || target.comfyUrl || target.networkVolumeId)) {
       const binding = join(dir, 'lora-runpod.json');

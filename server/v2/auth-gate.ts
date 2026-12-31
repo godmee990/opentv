@@ -34,7 +34,7 @@ function sessionCookie(c: Context, value: string, maxAge: number) {
 }
 
 async function adminOnly(c: Context, path: string) {
-  if (/^\/(mcp|diagnostics|v2\/h3\/ssh)(\/|$)/.test(path)) return true;
+  if (/^\/(mcp|diagnostics|v2\/runpod|v2\/h3\/ssh)(\/|$)/.test(path)) return true;
   if (['GET', 'HEAD'].includes(c.req.method)) return false;
   if (/^\/(settings|providers|skills|agents\/custom|agent-models|account|billing)(\/|$)/.test(path)) return true;
   if (/^\/v2\/(settings|prompts|civitai|loras|openrouter|llm-logs)(\/|$)/.test(path)) return true;

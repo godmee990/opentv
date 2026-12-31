@@ -1,3 +1,4 @@
+import { runpodEn } from './runpod.ts';
 import { batchEn } from './batch.ts';
 import { cardsEn } from './cards.ts';
 import { directorEn } from './director.ts';
@@ -66,8 +67,7 @@ export const en = {
     excellent: 'Excellent', good: 'Good', unrated: 'Unrated',
   },
   v2: {
-    batch: batchEn,
-    cards: cardsEn,
+    runpod: runpodEn, batch: batchEn, cards: cardsEn,
     rated: directorEn,
     actions: actionsEn,
     lab: { ...labEn, character: 'Character', scene: 'Scene', prop: 'Prop' },

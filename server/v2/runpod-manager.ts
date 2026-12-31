@@ -1,0 +1,267 @@
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { Hono, type Context } from 'hono';
+import { z } from 'zod';
+import type { ComputeStatus, Phase, Pod, StoredCompute } from '../../shared/v2/runpod.ts';
+import { runCommand } from '../child-processes.ts';
+import { legacyBinding } from './catalog.ts';
+import { labStore } from './lab-store.ts';
+import { bridgeUrl } from './h3-render.ts';
+import { publicCompute, settingsStore } from './settings.ts';
+import { lockShutdown, persist, renderingNow, runtime, touchRunPodActivity } from './runpod-activity.ts';
+import { ComputeError, runPodClient } from './runpod-client.ts';
+
+interface Options {
+  now?: () => number;
+  pollMs?: number;
+  timeoutMs?: number;
+  home?: string;
+  switcher?: (pod: Pod, volume: string) => Promise<void>;
+}
+
+function proxy(id: string) {
+  if (!/^[a-z0-9]+$/i.test(id)) throw new ComputeError('Invalid pod ID');
+  return 'https://' + id + '-8188.proxy.runpod.net';
+}
+
+const command = z.object({
+  dryRun: z.boolean().optional(), confirmed: z.boolean().optional(), gpuTypeId: z.string().optional(),
+  preview: z.object({}).passthrough().optional(), terminatePod: z.boolean().optional(), force: z.boolean().optional(),
+});
+async function body(c: Context) {
+  const raw = await c.req.text();
+  return command.parse(raw ? JSON.parse(raw) : {});
+}
+
+export function runPodManager(dir: string, send: typeof fetch, options: Options = {}) {
+  const api = new Hono();
+  const settings = settingsStore(dir);
+  const now = options.now ?? Date.now;
+  const events: ComputeStatus['events'] = [];
+  let job: ComputeStatus['job'];
+  let started = 0;
+  let task: AbortController | undefined;
+  let cleanup = false;
+  let shutting = false;
+  let timer: NodeJS.Timeout | undefined;
+  const prefs = () => settings.read().runpodAuto;
+  const touch = () => touchRunPodActivity(dir, now());
+  function log(message: string) {
+    events.unshift({ at: now(), message });
+    events.splice(30);
+  }
+  function step(phase: Phase, message: string) {
+    job = { phase, message, elapsedSeconds: Math.floor((now() - started) / 1000) };
+    log(message);
+  }
+  function bind(pod: Pod) {
+    persist(dir, { ...runtime(dir), activePodId: pod.id, activePodName: pod.name, activePodGpu: pod.gpu,
+      activePodHourlyUsd: pod.hourlyUsd, lastActivityAt: now() });
+  }
+  async function probe(url: string) {
+    try {
+      const response = await send(url, { redirect: 'error', signal: AbortSignal.timeout(4500) });
+      if (response.ok) return await response.json();
+    } catch (error) {
+      if (error instanceof Error && error.name === 'TimeoutError') log('Timed out checking ' + new URL(url).pathname);
+      return null;
+    }
+    return null;
+  }
+  const bridge = () => probe(bridgeUrl(settings.read().localH3));
+  async function healthy(id: string) {
+    const [stats, nodes] = await Promise.all([probe(proxy(id) + '/system_stats'),
+      probe(proxy(id) + '/object_info/MiniMaxH3ReferencePack')]);
+    return !!(stats && typeof stats === 'object' && nodes?.MiniMaxH3ReferencePack);
+  }
+  async function busy(id: string, creating = false) {
+    const [local, queue] = await Promise.all([bridge(), probe(proxy(id) + '/queue')]);
+    // A new, unbound pod may have no ComfyUI endpoint yet when its owner cancels.
+    const unknown = !creating && (local?.active !== 0 || !Array.isArray(queue?.queue_running) || !Array.isArray(queue?.queue_pending));
+    return unknown || renderingNow(dir) || local?.active > 0 || queue?.queue_running?.length > 0 ||
+      queue?.queue_pending?.length > 0 ||
+      labStore(dir).runs.list(" WHERE json_extract(record,'$.status') IN ('queued','running')").length > 0;
+  }
+  async function shutdown(id: string, action: 'stop' | 'terminate', force = false, auto = false) {
+    proxy(id);
+    if (shutting || task) throw new ComputeError('Compute operation in progress', 409);
+    shutting = true;
+    try {
+      if (!force && await busy(id)) {
+        touch();
+        throw new ComputeError('Render active or queues unavailable', 409);
+      }
+      const state = runtime(dir);
+      const config = prefs();
+      if (auto && (id !== state.activePodId || !config.idleShutdownEnabled || action !== config.idleShutdownAction ||
+        now() - (state.lastActivityAt ?? now()) < config.idleShutdownMinutes * 60_000)) return;
+      lockShutdown(dir, true);
+      await runPodClient(config, send).shutdown(id, action);
+      const reason = (auto ? 'Idle ' + config.idleShutdownMinutes + ' min: ' : '') + action + ' ' + id;
+      if (id === state.activePodId) persist(dir, {
+        lastAutoShutdownAt: auto ? now() : state.lastAutoShutdownAt,
+        lastAutoShutdownReason: auto ? reason : state.lastAutoShutdownReason,
+      });
+      log(reason);
+    } finally {
+      lockShutdown(dir, false);
+      shutting = false;
+    }
+  }
+  async function tick() {
+    if (task || shutting) return;
+    const state = runtime(dir);
+    if (!state.activePodId) return;
+    const config = prefs();
+    if (!config.idleShutdownEnabled) return;
+    if (now() - (state.lastActivityAt ?? now()) >= config.idleShutdownMinutes * 60_000) {
+      await shutdown(state.activePodId, config.idleShutdownAction, false, true);
+    } else if (await busy(state.activePodId)) touch();
+  }
+  async function switchBridge(pod: Pod, config: StoredCompute) {
+    const local = settings.read().localH3;
+    const previous = local.sshUser || legacyBinding(dir).login ||
+      (options.home && legacyBinding(join(options.home, '.opentv')).login);
+    const suffix = /^[a-z0-9]+-([a-z0-9]{4,32})$/i.exec(previous ?? '')?.[1];
+    const sshUser = pod.sshUser || (suffix ? pod.id + '-' + suffix : undefined);
+    const networkVolumeId = pod.networkVolumeId || config.networkVolumeId || local.networkVolumeId;
+    if (options.switcher) await options.switcher({ ...pod, sshUser }, networkVolumeId);
+    else {
+      if (!sshUser || !sshUser.startsWith(pod.id + '-') || !/^[a-z0-9]{8,32}-[a-z0-9]{4,32}$/i.test(sshUser)) {
+        throw new ComputeError('Configure the RunPod SSH login before switching');
+      }
+      await runCommand(process.execPath, [join(dir, 'switch-runpod.mjs'), sshUser, '--volume', networkVolumeId,
+        '--skip-probe'], { timeout: 120_000 });
+    }
+    settings.update({ localH3: { podId: pod.id, networkVolumeId, comfyUrl: proxy(pod.id), sshUser } });
+  }
+  function launch(config: StoredCompute, input: z.infer<typeof command>, adopt?: string) {
+    if (task || shutting || (!adopt && runtime(dir).activePodId)) throw new ComputeError('Check active pod first', 409);
+    const client = runPodClient(config, send);
+    const controller = new AbortController();
+    const signal = controller.signal;
+    task = controller;
+    cleanup = false;
+    started = now();
+    step('selecting_gpu', adopt ? 'Checking account pod' : 'Checking GPU availability and price');
+    let created: Pod | undefined;
+    async function wait<T>(check: () => Promise<T | undefined>) {
+      while (now() - started < (options.timeoutMs ?? 600_000)) {
+        signal.throwIfAborted();
+        const result = await check();
+        signal.throwIfAborted();
+        if (result) return result;
+        await delay(options.pollMs ?? 5000, undefined, { signal });
+      }
+      throw new ComputeError('Readiness timed out. Check pod billing.');
+    }
+    async function run() {
+      let pod;
+      if (adopt) {
+        pod = (await client.account()).pods.find(p => p.id === adopt && p.status === 'RUNNING');
+        if (!pod) throw new ComputeError('Pod is not running');
+        signal.throwIfAborted();
+      } else {
+        const plan = await client.preview(input.gpuTypeId);
+        signal.throwIfAborted();
+        if (input.preview && Object.entries(plan).some(([key, value]) => input.preview?.[key] !== value)) {
+          throw new ComputeError('Quote changed. Preview again.');
+        }
+        step('creating_pod', 'Creating ' + plan.gpuTypeId + ' at $' + plan.hourlyUsd + '/h');
+        created = await client.create(plan);
+        bind(created);
+        step('waiting_pod_running', 'Waiting for pod ' + created.id);
+        pod = await wait(async () => (await client.account()).pods.find(p => p.id === created?.id && p.status === 'RUNNING'));
+      }
+      step('waiting_comfyui', 'Checking system stats and H3 reference node on ' + pod.id);
+      await wait(() => healthy(pod.id));
+      if (config.autoBridgeSwitch || adopt) {
+        step('switching_bridge', 'Switching 8199 and syncing LoRAs');
+        await switchBridge(pod, config);
+      }
+      bind(pod);
+      signal.throwIfAborted();
+      step('ready', 'Ready: ' + pod.id);
+    }
+    void run().catch(async error => {
+      if (signal.aborted && cleanup && created) {
+        try {
+          if (await busy(created.id, settings.read().localH3.podId !== created.id)) throw new ComputeError('Render active');
+          lockShutdown(dir, true);
+          await client.shutdown(created.id, 'terminate');
+          const { lastAutoShutdownAt, lastAutoShutdownReason } = runtime(dir);
+          persist(dir, { lastAutoShutdownAt, lastAutoShutdownReason });
+          log('Terminated ' + created.id);
+        } catch {
+          step('failed', 'Cleanup failed. Check pod billing.');
+          return;
+        } finally {
+          lockShutdown(dir, false);
+        }
+      }
+      if (signal.aborted) step('cancelled', 'Cancelled. Check active pods.');
+      else step('failed', error instanceof ComputeError ? error.message : 'Operation failed. Check pod billing.');
+    }).finally(() => { task = undefined; });
+  }
+  async function status(): Promise<ComputeStatus> {
+    const id = runtime(dir).activePodId;
+    const [info, comfyOnline] = await Promise.all([bridge(), id ? healthy(id) : false]);
+    const state = runtime(dir);
+    const config = prefs();
+    const idleSeconds = Math.max(0, Math.floor((now() - (state.lastActivityAt ?? now())) / 1000));
+    return { ...state, settings: publicCompute(config), events, bridgeOnline: !!info, comfyOnline, idleSeconds,
+      remainingIdleSeconds: Math.max(0, config.idleShutdownMinutes * 60 - idleSeconds),
+      job: task && job ? { ...job, elapsedSeconds: Math.floor((now() - started) / 1000) } : job };
+  }
+  api.onError((error, c) => {
+    if (error instanceof ComputeError) return c.json({ error: error.message }, error.status);
+    if (error instanceof z.ZodError || error instanceof SyntaxError) return c.json({ error: 'Invalid RunPod input' }, 400);
+    return c.json({ error: 'RunPod operation failed' }, 502);
+  });
+  api.get('/status', async c => c.json(await status()));
+  api.get('/settings', c => c.json(publicCompute(prefs())));
+  api.put('/settings', async c => c.json(settings.update({ runpodAuto: await c.req.json() }).runpodAuto));
+  api.post('/catalog', async c => c.json(await runPodClient(prefs(), send).catalog()));
+  api.post('/provision', async c => {
+    const input = await body(c);
+    if (input.dryRun) return c.json(await runPodClient(prefs(), send).preview(input.gpuTypeId));
+    if (!input.confirmed) throw new ComputeError('Confirmation required');
+    launch(prefs(), input);
+    return c.json({ job }, 202);
+  });
+  api.post('/provision/cancel', async c => {
+    const input = await body(c);
+    if (!task) throw new ComputeError('No active provision', 409);
+    cleanup = !!input.terminatePod;
+    task.abort();
+    return c.json({ ok: true });
+  });
+  api.post('/pods/:id/adopt', c => {
+    const id = c.req.param('id');
+    proxy(id);
+    launch(prefs(), {}, id);
+    return c.json({ job }, 202);
+  });
+  api.post('/pods/:id/stop', async c => {
+    await shutdown(c.req.param('id'), 'stop', (await body(c)).force);
+    return c.json({ ok: true });
+  });
+  api.delete('/pods/:id', async c => {
+    await shutdown(c.req.param('id'), 'terminate', (await body(c)).force);
+    return c.json({ ok: true });
+  });
+  api.post('/idle/reset', c => {
+    touch();
+    return c.json({ ok: true });
+  });
+  return { api, status, tick,
+    start() {
+      timer ??= setInterval(() => void tick().catch(error => log(error instanceof ComputeError ? error.message :
+        'Idle check unavailable')), 60_000).unref();
+    },
+    close() {
+      clearInterval(timer);
+      task?.abort();
+    },
+  };
+}

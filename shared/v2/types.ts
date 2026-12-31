@@ -5,6 +5,7 @@ export interface SshBinding {
 }
 
 export interface V2Settings {
+  runpodAuto: import('./runpod.ts').StoredCompute;
   civitai: { apiKey: string };
   openrouter: {
     apiKey: string;
@@ -33,6 +34,7 @@ export interface V2Settings {
 }
 
 export type PublicSettings = {
+  runpodAuto: import('./runpod.ts').PublicCompute;
   civitai: { hasApiKey: boolean; last4: string };
   openrouter: Omit<V2Settings['openrouter'], 'apiKey'> & { hasApiKey: boolean; last4: string };
   localH3: V2Settings['localH3'];

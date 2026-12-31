@@ -61,7 +61,7 @@ test('access reloads, protects both API mounts and media, and separates creative
   save(config);
   assert.equal((await fetch(url)).status, 200);
   assert.deepEqual(await (await send('/v2/auth/status')).json(), { enabled: true, authenticated: false, role: null });
-  for (const path of ['/projects', '/opentv/projects', '/v2/settings', '/v2/loras', '/projects/p/assets/file', '/v2/lora-test/runs/id/video']) {
+  for (const path of ['/v2/runpod/status', '/projects', '/opentv/projects', '/v2/settings', '/v2/loras', '/projects/p/assets/file', '/v2/lora-test/runs/id/video']) {
     const response = await send(path);
     assert.equal(response.status, 401, path);
     assert.equal((await response.json()).code, 'auth_required');
@@ -79,11 +79,12 @@ test('access reloads, protects both API mounts and media, and separates creative
   for (const path of ['/projects', '/v2/loras', '/v2/actions/poses', '/v2/prompts', '/v2/llm-logs']) {
     assert.equal((await send(path, headers)).status, 200, path);
   }
-  for (const [method, path] of [['PUT', '/v2/settings'], ['PATCH', '/settings'], ['POST', '/providers'],
+  for (const [method, path] of [['GET', '/v2/runpod/status'], ['PUT', '/v2/runpod/settings'],
+    ['POST', '/v2/runpod/provision'], ['DELETE', '/opentv/v2/runpod/pods/test'], ['PUT', '/v2/settings'], ['PATCH', '/settings'], ['POST', '/providers'],
     ['POST', '/v2/h3/ssh/check'], ['PUT', '/v2/h3/ssh'], ['POST', '/v2/loras/sync'], ['POST', '/v2/loras/id/install'],
     ['DELETE', '/v2/loras/id'], ['POST', '/v2/loras/purge-rejected'], ['PUT', '/opentv/v2/prompts/id'],
     ['POST', '/v2/prompts/id/reset'], ['POST', '/projects/link'], ['POST', '/projects']]) {
-    const response = await send(path, headers, method, { rootDir: home });
+    const response = await send(path, headers, method, method === 'GET' ? undefined : { rootDir: home });
     assert.equal(response.status, 403, path);
     assert.equal((await response.json()).code, 'admin_required');
   }
@@ -108,7 +109,18 @@ test('access reloads, protects both API mounts and media, and separates creative
   const owner = await login(admin);
   assert.equal((await owner.json()).role, 'admin');
   const auth = { cookie: owner.headers.get('set-cookie')!.split(';')[0] };
-  assert.equal((await send('/v2/settings', auth, 'PUT', {})).status, 200);
+  const secret = random();
+  const update = await send('/v2/settings', auth, 'PUT', { runpodAuto: { apiKey: secret },
+    localH3: { bridgeUrl: 'http://127.0.0.1:1' } });
+  assert.equal(update.status, 200);
+  assert.ok(!(await update.text()).includes(secret));
+  for (const credential of [auth, ops]) {
+    for (const path of ['/v2/settings', '/v2/runpod/status', '/v2/runpod/settings']) {
+      const result = await send(path, credential);
+      assert.equal(result.status, 200);
+      assert.ok(!(await result.text()).includes(secret));
+    }
+  }
   assert.ok((await (await send('/health', auth)).json()).projectsDir);
   assert.match((await send('/v2/auth/logout', auth, 'POST')).headers.get('set-cookie')!, /Max-Age=0/);
   save({ ...config, tokenVersion: 1, adminPasswordHash: undefined });
@@ -250,5 +262,87 @@ test('bilingual access screen waits for status, signs in, signs out and handles 
     await page.click('[data-testid="nav-assets"]');
     await page.waitForSelector(input);
     await context.close();
+  }
+});
+
+
+test('RunPod compute preferences, stock preview and member boundary in both locales', async t => {
+  const { executablePath } = browserTestConfig;
+  if (!executablePath) return t.skip('Requires CHROME_PATH and web/dist');
+  const { save, server, url, fixture, send } = await setup(t);
+  save(config);
+  const browser = await fixture.launchBrowser({ executablePath, headless: true, args: ['--disable-gpu'] });
+  const ops = { 'x-opentv-local-token': config.localOpsToken };
+  await send('/v2/settings', ops, 'PUT', { localH3: { bridgeUrl: 'http://127.0.0.1:1' } });
+  for (const [locale, title, recommended] of [
+    ['zh-CN', 'RunPod 算力调度', '首选推荐'], ['en-US', 'RunPod Compute', 'Recommended'],
+  ] as const) {
+    await server.providers.updateUserSettings({ locale });
+    for (const role of ['admin', 'member'] as const) {
+      const context = await browser.createBrowserContext();
+      const page = await context.newPage();
+      page.setDefaultTimeout(12000);
+      await page.setViewport({ width: locale === 'zh-CN' ? 1280 : 960, height: 900 });
+      await context.setCookie({ domain: new URL(url).hostname, path: '/', name: 'opentv_session', value: signSessionToken({
+        role, exp: Math.floor(Date.now() / 1000) + 600, ver: 0,
+      }, config.sessionSecret) });
+      const errors: string[] = [];
+      const requests: string[] = [];
+      page.on('response', r => { if (r.status() >= 400) errors.push(role + ' ' + new URL(r.url()).pathname); });
+      page.on('pageerror', e => errors.push(String(e)));
+      page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+      await page.setRequestInterception(true);
+      page.on('request', req => {
+        const path = new URL(req.url()).pathname;
+        if (path.includes('/v2/runpod/')) requests.push(path);
+        const reply = (data: object) => req.respond({ contentType: 'application/json', body: JSON.stringify(data) });
+        if (path.endsWith('/runpod/catalog')) return reply({ dataCenterId: 'DC1', candidates: [{
+          id: 'Fixture GPU', hourlyUsd: 1.6, memoryInGb: 48, stockStatus: 'High', recommended: true,
+        }], rejected: [], pods: [{ id: 'existing', name: 'fixture', gpu: 'Fixture GPU', hourlyUsd: 1.6, status: 'RUNNING' }] });
+        if (path.endsWith('/runpod/provision')) {
+          if (JSON.parse(req.postData()!).dryRun !== true) errors.push('Unexpected paid request');
+          return reply({ gpuTypeId: 'Fixture GPU', hourlyUsd: 1.6, templateId: 'demo', networkVolumeId: 'volume', dataCenterId: 'DC1' });
+        }
+        return req.continue();
+      });
+      await page.goto(url + '/settings/v2');
+      const click = async (selector: string) => {
+        await page.waitForSelector(selector, { visible: true });
+        await page.click(selector);
+      };
+      await click('[data-rp="tab"]');
+      assert.equal(await page.$eval('[data-rp="tab"]', e => e.textContent), title);
+      if (role === 'member') {
+        await page.waitForSelector('[data-rp="restricted"]');
+        assert.equal(await page.$('.rp-panel'), null);
+        assert.deepEqual(requests, []);
+      } else {
+        const field = '.rp-panel input[name="templateId"]';
+        await click(field);
+        await page.keyboard.press('End');
+        await page.type(field, 'demo');
+        const second = await page.$eval('.rp-gpu:nth-of-type(3) label', e => e.textContent?.trim());
+        await click('.rp-gpu button:last-child');
+        const saved = page.waitForResponse(r => r.url().endsWith('/runpod/settings') && r.request().method() === 'PUT');
+        await click('[data-rp="save"]');
+        const result = await (await saved).json();
+        assert.equal(result.preferredGpuIds[0], second);
+        assert.ok(result.templateId.endsWith('demo'));
+        await page.waitForSelector('[data-rp="catalog"]:enabled');
+        await click('[data-rp="catalog"]');
+        await page.waitForSelector('.rp-panel tbody');
+        assert.ok((await page.$eval('.rp-panel', e => e.textContent))?.includes(recommended));
+        await page.waitForSelector('[data-rp="launch"]:enabled');
+        await click('[data-rp="launch"]');
+        await page.waitForSelector('.rp-panel dialog[open]');
+        assert.match((await page.$eval('.rp-panel dialog', e => e.textContent))!, /Fixture GPU.*1\.6.*volume.*demo/s);
+        await click('[data-rp="dismiss"]');
+        await page.waitForSelector('.rp-panel dialog', { hidden: true });
+        assert.equal(requests.filter(path => path.endsWith('/provision')).length, 1);
+      }
+      assert.doesNotMatch(await page.$eval('.v2-studio', el => el.textContent ?? ''), /\?{2}|\uFFFD|Ã.|â€/);
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
   }
 });
