@@ -47,6 +47,9 @@ export function RunPodCompute() {
   const { job, activePodId: id, remainingIdleSeconds: seconds } = state;
   const step = phases.findIndex(p => p === job?.phase);
   const running = step >= 0;
+  const failed = job?.phase === 'failed';
+  const switchFailed = failed && job.failedPhase === 'switching_bridge';
+  const recovered = failed && id && state.comfyOnline && state.bridgeOnline;
   const order = prefs.preferredGpuIds;
   const update = (value: Partial<PublicCompute>) => {
     setPrefs({ ...prefs, ...value });
@@ -111,17 +114,19 @@ export function RunPodCompute() {
         {id && actions(id)}
       </div>
       <div className="v2-actions">
+        {id && !running && (!state.bridgeOnline || switchFailed) &&
+          <Button data-rp="reconnect" onClick={() => run(api.reconnect)}>{t.reconnect}</Button>}
         <Button data-rp="catalog" variant="secondary" disabled={dirty} onClick={() => run(async () =>
           setCatalog(await api.catalog()))}>{t.catalog}</Button>
         <Button data-rp="launch" disabled={dirty || !!id || running} onClick={() => preview()}>{t.launch}</Button>
       </div>
       {job && <div className="lab-progress">
-        <strong>{t[job.phase]} · {job.elapsedSeconds}s</strong>
+        <strong>{recovered ? t.recovered : switchFailed ? t.connectFailed : t[job.phase]} · {job.elapsedSeconds}s</strong>
         {running && <><progress max={5} value={step + 1} />
           <div className="v2-actions"><label><input type="checkbox" checked={cleanup}
             onChange={e => setCleanup(e.target.checked)} />{t.cleanup}</label>
             <Button variant="secondary" onClick={() => run(() => api.cancel(cleanup))}>{t.cancel}</Button></div></>}
-        <small>{job.message}</small>
+        <small>{job.failedPhase ? t[job.failedPhase] + ' · ' + job.reason : job.message}</small>
       </div>}
       {state.events.length > 0 && <details><summary>{t.history}</summary>{state.events.map(event =>
         <p key={event.at + event.message}>{new Date(event.at).toLocaleTimeString()} · {event.message}</p>)}</details>}

@@ -11,6 +11,7 @@ export const computeApi = {
   preview: (gpuTypeId?: string) => call<Preview>('provision', { dryRun: true, gpuTypeId }),
   launch: (preview: Preview) => call('provision', { confirmed: true, gpuTypeId: preview.gpuTypeId, preview }),
   cancel: (terminatePod: boolean) => call('provision/cancel', { terminatePod }),
+  reconnect: () => call('reconnect', {}),
   reset: () => call('idle/reset', {}),
   pod: (id: string, action: 'adopt' | 'terminate' | 'stop') => {
     const path = 'pods/' + encodeURIComponent(id);

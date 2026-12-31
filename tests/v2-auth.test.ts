@@ -274,8 +274,8 @@ test('RunPod compute preferences, stock preview and member boundary in both loca
   const browser = await fixture.launchBrowser({ executablePath, headless: true, args: ['--disable-gpu'] });
   const ops = { 'x-opentv-local-token': config.localOpsToken };
   await send('/v2/settings', ops, 'PUT', { localH3: { bridgeUrl: 'http://127.0.0.1:1' } });
-  for (const [locale, title, recommended] of [
-    ['zh-CN', 'RunPod 算力调度', '首选推荐'], ['en-US', 'RunPod Compute', 'Recommended'],
+  for (const [locale, title, recommended, reconnect] of [
+    ['zh-CN', 'RunPod 算力调度', '首选推荐', '重新接入 8199'], ['en-US', 'RunPod Compute', 'Recommended', 'Reconnect 8199'],
   ] as const) {
     await server.providers.updateUserSettings({ locale });
     for (const role of ['admin', 'member'] as const) {
@@ -288,6 +288,8 @@ test('RunPod compute preferences, stock preview and member boundary in both loca
       }, config.sessionSecret) });
       const errors: string[] = [];
       const requests: string[] = [];
+      let failedStatus: object | undefined;
+      let recovered = false;
       page.on('response', r => { if (r.status() >= 400) errors.push(role + ' ' + new URL(r.url()).pathname); });
       page.on('pageerror', e => errors.push(String(e)));
       page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
@@ -296,6 +298,11 @@ test('RunPod compute preferences, stock preview and member boundary in both loca
         const path = new URL(req.url()).pathname;
         if (path.includes('/v2/runpod/')) requests.push(path);
         const reply = (data: object) => req.respond({ contentType: 'application/json', body: JSON.stringify(data) });
+        if (path.endsWith('/runpod/reconnect')) {
+          recovered = true;
+          return reply({});
+        }
+        if (failedStatus && path.endsWith('/runpod/status')) return reply({ ...failedStatus, bridgeOnline: recovered });
         if (path.endsWith('/runpod/catalog')) return reply({ dataCenterId: 'DC1', candidates: [{
           id: 'Fixture GPU', hourlyUsd: 1.6, memoryInGb: 48, stockStatus: 'High', recommended: true,
         }], rejected: [], pods: [{ id: 'existing', name: 'fixture', gpu: 'Fixture GPU', hourlyUsd: 1.6, status: 'RUNNING' }] });
@@ -338,6 +345,15 @@ test('RunPod compute preferences, stock preview and member boundary in both loca
         assert.match((await page.$eval('.rp-panel dialog', e => e.textContent))!, /Fixture GPU.*1\.6.*volume.*demo/s);
         await click('[data-rp="dismiss"]');
         await page.waitForSelector('.rp-panel dialog', { hidden: true });
+        failedStatus = { settings: result, activePodId: 'fixture', comfyOnline: true, events: [],
+          job: { phase: 'failed', failedPhase: 'switching_bridge', elapsedSeconds: 1, reason: 'ENOENT' } };
+        const retry = '[data-rp="reconnect"]';
+        await page.waitForSelector(retry);
+        assert.equal(await page.$eval(retry, el => el.textContent), reconnect);
+        assert.match(await page.$eval('.lab-progress', el => el.textContent ?? ''), /(?:计费|billing).*ENOENT/);
+        await click(retry);
+        await page.waitForFunction(() => /已恢复|restored/.test(document.querySelector('.lab-progress')?.textContent ?? ''));
+        assert.equal(requests.filter(path => path.endsWith('/reconnect')).length, 1);
         assert.equal(requests.filter(path => path.endsWith('/provision')).length, 1);
       }
       assert.doesNotMatch(await page.$eval('.v2-studio', el => el.textContent ?? ''), /\?{2}|\uFFFD|Ã.|â€/);

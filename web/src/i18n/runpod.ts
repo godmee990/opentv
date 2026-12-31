@@ -18,6 +18,8 @@ export const runpodEn = {
   stopNote: 'Storage charges may continue after stopping.', adoptNote: 'This changes the local H3 bridge and idle shutdown target.',
   selecting_gpu: 'Selecting GPU', creating_pod: 'Creating pod', waiting_pod_running: 'Starting pod',
   waiting_comfyui: 'Checking ComfyUI H3', switching_bridge: 'Switching bridge', ready: 'Ready', cancelled: 'Cancelled',
+  reconnect: 'Reconnect 8199', recovered: 'Connection restored. Previous failure details follow.',
+  connectFailed: 'Pod is ready and billing. Local 8199 connection failed. Retry without creating another pod.',
   failed: 'Failed', history: 'Recent activity', unsaved: 'Save preferences before checking stock or provisioning.',
 };
 export const runpodZh: typeof runpodEn = {
@@ -40,5 +42,7 @@ export const runpodZh: typeof runpodEn = {
   adoptNote: '将切换本机 H3 转接服务，并更改闲置自动关机的目标。',
   selecting_gpu: '选择 GPU', creating_pod: '创建 Pod', waiting_pod_running: '等待 Pod 启动',
   waiting_comfyui: '检查 ComfyUI H3', switching_bridge: '切换转接服务', ready: '就绪', cancelled: '已取消',
+  reconnect: '重新接入 8199', recovered: '接入已恢复。上次失败详情如下。',
+  connectFailed: 'Pod 已开机并就绪，正在计费，但本地 8199 接入失败。可直接重试接入，无需重复开机。',
   failed: '失败', history: '最近活动', unsaved: '请先保存偏好，再查库存或开机。',
 }
