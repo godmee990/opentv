@@ -217,6 +217,26 @@ test('signed-out adult director builds and edits a sequence in both languages', 
       assert.equal(second.continuityMode, continuity);
       assert.ok(second.expandTraceId);
       await page.locator('.v2-detail header button').click();
+      const target = saved.nodes.filter(n => n.type === 'video')[1].id;
+      await page.setViewport({ width: 3200, height: 2000 });
+      await page.waitForSelector('.react-flow__node[data-id="' + target + '"]');
+      const dock = '.otv-param-dock select:has(option[value="prev_last_frame"])';
+      await page.$eval('.react-flow__node[data-id="' + target + '"]', el => (el as HTMLElement).click());
+      await page.waitForSelector(dock);
+      for (const value of ['none', continuity]) {
+        const persisted = page.waitForResponse(response => response.url().endsWith('/canvases/' + canvas.id) &&
+          ['PUT', 'PATCH'].includes(response.request().method()) && response.ok());
+        await page.select(dock, value);
+        await persisted;
+        const changed = await server.store.getCanvas(project.id, canvas.id);
+        assert.equal(changed.nodes.find(n => n.type === 'script')!.data.scriptShots![1].continuityMode, value);
+        assert.equal(changed.edges.some(e => e.id === 'continuity-' + target), value !== 'none');
+        assert.equal(changed.nodes.find(n => n.id === target)!.data.adultVideo!.ref2vaPromptEn, second.ref2vaPromptEn);
+      }
+      await server.store.updateCanvas(project.id, canvas.id, {
+        edges: saved.edges.filter(e => e.id !== 'continuity-' + target),
+      });
+      await page.reload({ waitUntil: 'networkidle2' });
       const count = requests;
       await click(render);
       await answerAppConfirmation(page, 'confirm');
@@ -227,6 +247,7 @@ test('signed-out adult director builds and edits a sequence in both languages', 
       else assert.match(String(forms.at(-1)?.get('prompt')), /<Picture 3> attribute_transfer/);
       assert.ok((forms.at(-1)!.get(frame) as File).size > 0);
       const rendered = await server.store.getCanvas(project.id, canvas.id);
+      assert.ok(rendered.edges.some(e => e.id === 'continuity-' + target));
       for (const video of rendered.nodes.filter(n => n.type === 'video')) {
         assert.equal(video.data.takeHistory?.[video.data.activeTakeIndex!]?.providerId, 'local-minimax-h3');
       }

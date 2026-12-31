@@ -1,3 +1,4 @@
+import { adultScriptForVideo, syncAdultVideoContinuity } from '@shared/v2/canvas-adult-script';
 import { startTask, taskKey, useElapsed, usePromptTask } from './adultProgress';
 import { VisualStyleSelect } from './VisualStyleSelect';
 import { inferProjectVisualStyle, resolveRecommendedLoraStrength, strengthAfterStyleChange } from '@shared/v2/visual-style';
@@ -159,7 +160,8 @@ export function DockAdultVideoPanel({ node, canvas, running }: { node: CanvasNod
     const reset = data.references || data.visualStyle
       ? { ref2vaPromptZh: '', ref2vaPromptEn: '', ref2vaZhDirty: false, expandTraceId: null, translateTraceId: null }
       : undefined;
-    update(node.id, { adultVideo: { ...config, ...current.data.adultVideo, qualityPreset, ...reset, ...data } });
+    update(node.id, { adultVideo: { ...config, ...current.data.adultVideo, qualityPreset, ...reset, ...data } },
+      true, !!data.continuityMode, data.continuityMode ? syncAdultVideoContinuity : undefined);
   }
   const [picker, setPicker] = useState(false);
   const [loras, setLoras] = useState<Lora[]>([]);
@@ -313,7 +315,7 @@ export function DockAdultVideoPanel({ node, canvas, running }: { node: CanvasNod
           <option value="standard">{t.standard}</option><option value="replacement">{t.replacement}</option>
         </select>
       </div>
-      {(video || continuityMode !== 'none') && <div className="otv-h3-row">
+      {(video || continuityMode !== 'none' || adultScriptForVideo(canvas, node)) && <div className="otv-h3-row">
         <label>{t.continuity}<select value={continuityMode} onChange={e => patch({ continuityMode: e.target.value as typeof continuityMode })}>
           <option value="none">{t.independent}</option><option value="prev_last_frame">{t.soft}</option>
           <option value="prev_last_frame_first">{t.hard}</option>

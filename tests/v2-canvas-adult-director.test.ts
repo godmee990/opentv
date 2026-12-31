@@ -131,6 +131,14 @@ test('adult plan, edit, expand and render a mixed canvas in dependency order', a
   labStore(dir).loras.save(other.id, { ...other, installStatus: 'installed' });
   const edited = structuredClone(scriptNode);
   Object.assign(edited.data.scriptShots![1], { loraId: other.id, continuityMode: 'prev_last_frame_first' });
+  const appended = structuredClone(edited);
+  appended.data.scriptShots!.push({ ...shots[1], id: 'third', index: 3, videoNodeId: undefined, continuityMode: 'prev_last_frame' });
+  const repaired = syncAdultScript({ ...plan.canvas, edges: plan.canvas.edges.filter(e => e.target !== b) }, appended, shots);
+  const third = repaired.nodes.find(n => n.id === scriptNode.id)!.data.scriptShots![2].videoNodeId;
+  assert.equal(repaired.nodes.filter(n => n.type === 'video').length, 3);
+  for (const [source, target] of [[scriptNode.id, b], [a, b], [b, third]]) {
+    assert.equal(repaired.edges.filter(e => e.source === source && e.target === target).length, 1);
+  }
   const independent = structuredClone(edited);
   independent.data.scriptShots![1].continuityMode = 'none';
   const disconnected = syncAdultScript(plan.canvas, independent, shots);

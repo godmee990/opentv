@@ -137,14 +137,26 @@ export function BatchPrompts({ id, data }: Props) {
     const { signal } = controller;
     setRun({ controller, start: Date.now(), render });
     report('');
+    progress({ phase: 'expanding', index: 1, done: 0, reused: 0 });
     let finish: ReturnType<typeof startTask> | undefined;
     try {
       await runAdultBatch(shots, render, signal, {
-        scriptId: id, invalid: t.invalidShot, progress,
+        scriptId: id, errors: t, progress,
+        canvas: () => {
+          const latest = useAppStore.getState();
+          if (latest.activeProjectId === projectId && latest.activeCanvasId === canvasId) return latest.getActiveCanvas();
+        },
+        apply: canvas => {
+          state.setNodes(canvas.nodes, false, true);
+          state.setEdges(canvas.edges);
+        },
         current: async () => {
-          if (!await state.flushBeforeMutation(projectId, canvasId)) throw new Error(t.invalidShot);
+          const saved = await state.flushBeforeMutation(projectId, canvasId).catch(cause => {
+            throw new Error(t.saveFailed, { cause });
+          });
+          if (!saved) throw new Error(t.saveFailed);
           const canvas = useAppStore.getState().getActiveCanvas();
-          if (!canvas) throw new Error(t.invalidShot);
+          if (!canvas) throw new Error(t.saveFailed);
           return canvas;
         },
         expand: async shot => {
@@ -155,7 +167,7 @@ export function BatchPrompts({ id, data }: Props) {
           finish = undefined;
         },
         render: async (canvas, nodeId) => {
-          if (!canvas.revision) throw new Error(t.invalidShot);
+          if (!canvas.revision) throw new Error(t.missingRevision);
           finish = startTask(taskKey(nodeId), 'rendering');
           let cancel: (() => void) | undefined;
           const result = await api.runNode(projectId, canvasId, nodeId, undefined, canvas.revision,

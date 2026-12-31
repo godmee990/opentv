@@ -2,6 +2,59 @@ import { inferProjectVisualStyle, resolveRecommendedLoraStrength, strengthAfterS
 import type { CanvasDocument, CanvasNode, ProjectMetadata, ScriptShot } from '../types.ts';
 import { adultInputs, defaultAdultDirectorConfig, defaultAdultVideoConfig } from './canvas-adult.ts';
 
+function belongsTo(script: CanvasNode, video: CanvasNode) {
+  return !video.data.adultDirectorId || video.data.adultDirectorId === (script.data.adultDirectorId ?? script.id);
+}
+
+export function adultScriptForVideo(canvas: CanvasDocument, video: CanvasNode) {
+  return canvas.nodes.find(n => n.type === 'script' && n.data.contentRating === 'adult' &&
+    belongsTo(n, video) && n.data.scriptShots?.some(s => s.videoNodeId === video.id));
+}
+
+export function syncAdultVideoContinuity(canvas: CanvasDocument, video: CanvasNode) {
+  const script = adultScriptForVideo(canvas, video);
+  return script ? repairAdultScriptContinuityEdges(canvas, script.id, video.id) : canvas;
+}
+
+export function repairAdultScriptContinuityEdges(canvas: CanvasDocument, scriptId: string, onlyVideoId?: string) {
+  const nodes = new Map(canvas.nodes.map(n => [n.id, n]));
+  const script = nodes.get(scriptId);
+  if (script?.type !== 'script' || script.data.contentRating !== 'adult' || !script.data.scriptShots) return canvas;
+  const ordered = [...script.data.scriptShots].sort((a, b) => a.index - b.index);
+  const videos = ordered.map(shot => {
+    const node = shot.videoNodeId && nodes.get(shot.videoNodeId);
+    if (node && node.type === 'video' && node.data.contentRating === 'adult' &&
+      node.data.adultVideo && belongsTo(script, node)) return node;
+  });
+  const updates = new Map<ScriptShot, ScriptShot>();
+  let edges = canvas.edges;
+  for (const [i, shot] of ordered.entries()) {
+    const video = videos[i];
+    if (!video || (onlyVideoId && video.id !== onlyVideoId)) continue;
+    const target = video.id;
+    const mode = video.data.adultVideo!.continuityMode;
+    if (mode !== shot.continuityMode) updates.set(shot, { ...shot, continuityMode: mode });
+    if (!edges.some(e => e.source === scriptId && e.target === target)) {
+      edges = [...edges, { id: 'script-' + target, source: scriptId, target }];
+    }
+    const previous = videos[i - 1];
+    const id = 'continuity-' + target;
+    if (mode === 'none') {
+      const managed = edges.filter(e => e.target === target && e.id?.startsWith('continuity-'));
+      if (managed.length) edges = edges.filter(e => !managed.includes(e));
+    } else if (previous && previous.id !== target) {
+      const incoming = edges.filter(e => e.target === target &&
+        (e.id === id || nodes.get(e.source)?.type === 'video'));
+      if (incoming.length === 1 && incoming[0].source === previous.id) continue;
+      edges = [...edges.filter(e => !incoming.includes(e)), { id, source: previous.id, target }];
+    }
+  }
+  if (!updates.size && edges === canvas.edges) return canvas;
+  const scriptShots = script.data.scriptShots.map(s => updates.get(s) ?? s);
+  return { ...canvas, edges, nodes: updates.size ? canvas.nodes.map(n => n === script
+    ? { ...script, data: { ...script.data, scriptShots } } : n) : canvas.nodes };
+}
+
 export function syncAdultScript(canvas: CanvasDocument, script: CanvasNode, previous: ScriptShot[] = [],
   { refresh, project, previousStyle }: { refresh?: boolean; project?: ProjectMetadata | null; previousStyle?: ScriptShot['visualStyle'] } = {}) {
   const resolved = inferProjectVisualStyle({ project, canvas, node: script });
@@ -9,8 +62,8 @@ export function syncAdultScript(canvas: CanvasDocument, script: CanvasNode, prev
   const owner = script.data.adultDirectorId ?? script.id;
   const nodes = [...canvas.nodes];
   const links = [...canvas.edges];
-  const linked = new Set(links.filter(e => e.source === script.id).map(e => e.target));
-  const existing = new Map(nodes.filter(n => n.type === 'video' && n.data.contentRating === 'adult' && linked.has(n.id))
+  const existing = new Map(nodes.filter(n => n.type === 'video' && n.data.contentRating === 'adult' &&
+    belongsTo(script, n))
     .map(n => [n.id, n]));
   const { images, video: prior } = adultInputs(canvas, owner);
   let editor = nodes.find(n => n.type === 'editor' && n.data.adultDirectorId === owner);
@@ -37,8 +90,6 @@ export function syncAdultScript(canvas: CanvasDocument, script: CanvasNode, prev
   const positions = shots.map(s => existing.get(s.videoNodeId!)!.position).sort((a, b) => a.y - b.y || a.x - b.x);
   const reordered = previous.length === shots.length && previous.some((s, i) => s.id !== shots[i].id);
   const videos = new Map<string, CanvasNode>();
-  const ids = new Set(shots.map(s => s.videoNodeId).filter(Boolean));
-  const edges = links.filter(e => !(ids.has(e.source) && ids.has(e.target)));
   const old = new Map(previous.map((s, i) => [s.id, { shot: s, before: previous[i - 1]?.id }]));
   let invalidateNext = false;
   const updated = shots.map((input, index) => {
@@ -79,15 +130,13 @@ export function syncAdultScript(canvas: CanvasDocument, script: CanvasNode, prev
       qualityPreset: config.qualityPreset, durationSec: shot.durationSec, continuityMode: shot.continuityMode,
       ref2vaPromptZh: shot.ref2vaPromptZh ?? '', ref2vaPromptEn: shot.ref2vaPromptEn ?? '',
       expandTraceId: shot.expandTraceId, translateTraceId: shot.translateTraceId, ref2vaZhDirty: false };
-    videos.set(video.id, busy || unchanged ? video : { ...video, position: reordered ? positions[index] : video.position,
+    videos.set(video.id, busy || (unchanged && video.data.adultVideo) ? video : { ...video, position: reordered ? positions[index] : video.position,
       data: { ...video.data, adultVideo,
       prompt: shot.visualPrompt, durationSec: shot.durationSec } });
-    if (prev?.videoNodeId && videos.has(prev.videoNodeId) && shot.continuityMode !== 'none') {
-      edges.push({ id: 'continuity-' + video.id, source: prev.videoNodeId, target: video.id });
-    }
     return shot;
   });
   const updatedNodes = nodes.map(n => n.id === script.id ? { ...script, data: { ...script.data, scriptShots: updated } }
     : videos.get(n.id) ?? n);
-  return { nodes: updatedNodes, edges };
+  const { nodes: synced, edges } = repairAdultScriptContinuityEdges({ ...canvas, nodes: updatedNodes, edges: links }, script.id);
+  return { nodes: synced, edges };
 }
