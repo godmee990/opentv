@@ -1,5 +1,5 @@
 import { VisualStyleSelect } from './VisualStyleSelect';
-import { inferProjectVisualStyle } from '@shared/v2/visual-style';
+import { inferProjectVisualStyle, resolveRecommendedLoraStrength, strengthAfterStyleChange } from '@shared/v2/visual-style';
 import { canvasButton, canvasField, ImeSafeTextarea, ImeSafeInput } from './CanvasField';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from 'open-design-ui/button';
@@ -141,10 +141,10 @@ export function DockAdultVideoPanel({ node, canvas, running }: { node: CanvasNod
   const projectId = useAppStore(s => s.activeProjectId);
   const update = useAppStore(s => s.updateNode);
   const run = useAppStore(s => s.runNode);
-  const config = { ...defaultAdultVideoConfig(), ...node.data.adultVideo };
   const project = useAppStore(s => s.getActiveProject());
   const aspect = project?.aspectRatio;
   const style = inferProjectVisualStyle({ project, canvas, node });
+  const config = { ...defaultAdultVideoConfig(style), ...node.data.adultVideo };
   const { keys: qualityKeys, qualityPreset } = projectQuality(aspect, config.qualityPreset);
   config.qualityPreset = qualityPreset;
   const { references, continuityMode, loraId } = config;
@@ -271,7 +271,8 @@ export function DockAdultVideoPanel({ node, canvas, running }: { node: CanvasNod
         <select aria-label="LoRA" disabled={transfer?.status === 'downloading'} value={loraId ?? ''} onChange={e => {
           const item = loras.find(l => l.id === e.target.value);
           setTransfer(undefined);
-          patch({ loraId: item?.id ?? null, loraName: item?.displayName || item?.fileName, customTriggerWords: null });
+          patch({ loraId: item?.id ?? null, loraName: item?.displayName || item?.fileName, customTriggerWords: null,
+            loraStrength: resolveRecommendedLoraStrength(style, item?.defaultStrength) });
         }}>
           <option value="">{t.none}</option>
           {loras.filter(l => l === lora || (l.displayName + l.fileName).toLowerCase().includes(query.toLowerCase())).map(l =>
@@ -283,7 +284,7 @@ export function DockAdultVideoPanel({ node, canvas, running }: { node: CanvasNod
       </div>
       {transfer?.status === 'downloading' && <progress max={100} value={transfer.percent} />}
       {lora && <div className="otv-h3-row">
-        <label>{t.strength}<input {...canvasField()} type="number" min={0} max={2} step={0.1} value={config.loraStrength}
+        <label>{t.strength}<input {...canvasField()} type="number" min={0} max={2} step={0.05} value={config.loraStrength}
           onChange={e => patch({ loraStrength: Math.max(0, Math.min(2, +e.target.value)) })} /></label>
         <label><input {...canvasField()} type="checkbox" checked={config.useLoraCard} onChange={e => patch({ useLoraCard: e.target.checked })} />{t.card}</label>
         <label><input {...canvasField()} type="checkbox" checked={config.includeTriggerWords} onChange={e => patch({ includeTriggerWords: e.target.checked })} />{t.triggers}</label>
@@ -291,7 +292,11 @@ export function DockAdultVideoPanel({ node, canvas, running }: { node: CanvasNod
           onCommit={text => patch({ customTriggerWords: text })} />
       </div>}
       <div className="otv-h3-row">
-        <VisualStyleSelect value={config.visualStyle} resolved={style} change={visualStyle => patch({ visualStyle })} />
+        <VisualStyleSelect value={config.visualStyle} resolved={style} change={visualStyle => {
+          const next = inferProjectVisualStyle({ project, canvas,
+            node: { ...node, data: { ...node.data, adultVideo: { ...config, visualStyle } } } });
+          patch({ visualStyle, loraStrength: strengthAfterStyleChange(style, next, config.loraStrength, lora?.defaultStrength) });
+        }} />
         <select aria-label={t.quality} value={config.qualityPreset} onChange={e => patch({ qualityPreset: e.target.value as AdultVideoConfig['qualityPreset'] })}>
           {qualityKeys.map(key => <option key={key} value={key}>{qualities[key]} · {qualityPresets[key].width}×{qualityPresets[key].height}</option>)}
         </select>

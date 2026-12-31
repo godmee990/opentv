@@ -2631,7 +2631,7 @@ function createAppStore(
     const script = nextNodes.find(n => n.id === nodeId);
     if (script && sync) {
       const graph = sync({ ...current, nodes: nextNodes }, script,
-        dataPatch.adultDirector ? [] : existingNode.data.scriptShots);
+        existingNode.data.scriptShots, { refresh: !!dataPatch.adultDirector, project: get().getActiveProject() });
       nextNodes = graph.nodes;
       nextEdges = graph.edges;
     }

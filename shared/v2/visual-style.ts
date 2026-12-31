@@ -3,6 +3,18 @@ import type { CanvasDocument, CanvasNode, ProjectMetadata } from '../types.ts';
 export const visualStyles = ['auto', 'anime_2d', 'live_action', '3d_cg', 'claymation', 'watercolor', 'vintage_film'] as const;
 export type VisualStyle = typeof visualStyles[number];
 
+export const ANIME_2D_LORA_STRENGTH = 0.35;
+
+export function resolveRecommendedLoraStrength(style: VisualStyle | undefined, fallback = 0.8) {
+  return style === 'anime_2d' ? ANIME_2D_LORA_STRENGTH : fallback;
+}
+
+export function strengthAfterStyleChange(before: VisualStyle | undefined, after: VisualStyle, current: number, fallback = 0.8) {
+  if (before === after) return current;
+  if (before === 'anime_2d' && current === ANIME_2D_LORA_STRENGTH) return fallback;
+  return resolveRecommendedLoraStrength(after, current);
+}
+
 const cues = [
   ['anime_2d', /动漫|二次元|国漫|日漫|新海诚|\b(?:anime|2d[- ]animated|cel[- ]shaded|shinkai|manga)\b/gi],
   ['3d_cg', /\b3d[ -]?cg\b|3D动画|三维动画/gi],

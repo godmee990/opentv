@@ -1,4 +1,5 @@
 import { ImeSafeTextarea } from '../CanvasField';
+import { inferProjectVisualStyle, resolveRecommendedLoraStrength } from '@shared/v2/visual-style';
 import { syncAdultScript } from '@shared/v2/canvas-adult-script';
 import { Rating, BatchPrompts, ShotBadges, useShotLoras } from '../AdultDirectorControls';
 import React, { useState } from 'react';
@@ -78,7 +79,10 @@ export const ScriptNode: React.FC<NodeProps> = ({ id, data, selected }) => {
 
   const addShot = () => {
     const index = shots.reduce((max, shot) => Math.max(max, shot.index), 0) + 1;
+    const canvas = useAppStore.getState().getActiveCanvas();
+    const visualStyle = adult ? inferProjectVisualStyle({ project, canvas, node: canvas?.nodes.find(n => n.id === id) }) : undefined;
     setEditor({ shot: {
+      ...(adult && { visualStyle, loraStrength: resolveRecommendedLoraStrength(visualStyle) }),
       id: 'shot-' + (globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)),
       index, title: shotNames[locale].shot + ' ' + index,
       scene: '', visualPrompt: '', dialogue: '', durationSec: 5,

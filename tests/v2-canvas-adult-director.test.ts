@@ -1,3 +1,4 @@
+import { resolveRecommendedLoraStrength } from '../shared/v2/visual-style.ts';
 import { projectQuality, outputSize } from '../shared/v2/quality.ts';
 import { directorWriter, newShot } from '../server/v2/director-writer.ts';
 import { getDirectorBranches } from '../shared/canvas-graph.ts';
@@ -35,6 +36,22 @@ function setup(t: TestContext) {
     enabledByDefault: true, sortOrder: 0, mediaKind: 'image', mimeType: 'image/png', byteSize: png.length, createdAt: '' });
   return { dir, config, lora };
 }
+
+test('anime overrides card and writer strengths only when resolved', async t => {
+  assert.equal(resolveRecommendedLoraStrength('anime_2d', 1), 0.35);
+  assert.equal(resolveRecommendedLoraStrength('live_action'), 0.8);
+  assert.equal(resolveRecommendedLoraStrength('3d_cg', 0.9), 0.9);
+  const { dir, lora } = setup(t);
+  const writer = directorWriter(dir, async () => Response.json({ choices: [{ message: { content: JSON.stringify({
+    storyBible: {}, shots: ['setup', 'warmup'].map((phase, i) => ({ phase, title: phase, loraId: lora.id,
+      shotScript: 'Walk', durationSec: 5, loraStrength: i ? 0.9 : undefined })),
+  }) } }] }));
+  for (const visualStyle of ['anime_2d', 'auto', 'live_action'] as const) {
+    const { shots } = await writer.plan({ sessionId: 'test', selectedAssetIds: [] },
+      { ...defaultAdultDirectorConfig().storyBible, visualStyle, premise: visualStyle === 'anime_2d' ? 'Walk' : 'Anime walk' }, 'fast');
+    assert.deepEqual(shots.map(s => s.loraStrength), visualStyle === 'live_action' ? [lora.defaultStrength, 0.9] : [0.35, 0.35]);
+  }
+});
 
 test('adult plan, edit, expand and render a mixed canvas in dependency order', async t => {
   const { dir, config, lora } = setup(t);
@@ -88,6 +105,26 @@ test('adult plan, edit, expand and render a mixed canvas in dependency order', a
   const scriptNode = plan.canvas.nodes.find(n => n.type === 'script')!;
   const shots = scriptNode.data.scriptShots!;
   const [a, b] = shots.map(s => s.videoNodeId!);
+  assert.deepEqual(shots.map(s => s.loraStrength), [0.35, 0.35]);
+  const linked = structuredClone(plan.canvas);
+  const first = linked.nodes.find(n => n.id === a)!;
+  const second = linked.nodes.find(n => n.id === b)!;
+  assert.equal(first.data.adultVideo!.loraStrength, 0.35);
+  first.data.adultVideo!.loraStrength = 0.55;
+  second.data.status = 'running';
+  const manual = syncAdultScript(linked, scriptNode, shots, { refresh: true });
+  assert.equal(manual.nodes.find(n => n.id === a)!.data.adultVideo!.loraStrength, 0.55);
+  first.data.adultVideo!.loraStrength = 0.35;
+  const live = structuredClone(scriptNode);
+  live.data.adultDirector!.visualStyle = 'live_action';
+  const switched = syncAdultScript(linked, live, shots);
+  assert.equal(switched.nodes.find(n => n.id === a)!.data.adultVideo!.loraStrength, 0.8);
+  assert.deepEqual(switched.nodes.find(n => n.id === b), second);
+  const restored = switched.nodes.find(n => n.id === live.id)!;
+  const anime = structuredClone(restored);
+  anime.data.adultDirector!.visualStyle = 'anime_2d';
+  const back = syncAdultScript({ ...linked, ...switched }, anime, restored.data.scriptShots);
+  assert.equal(back.nodes.find(n => n.id === a)!.data.adultVideo!.loraStrength, 0.35);
   assert.equal(plan.canvas.nodes.filter(n => n.type === 'video').length, 2);
   assert.ok(plan.canvas.edges.some(e => e.source === a && e.target === b));
   const other = labStore(dir).upsert({ fileName: 'moon.safetensors', rating: 'good' });

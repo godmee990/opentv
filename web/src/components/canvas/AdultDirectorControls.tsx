@@ -1,5 +1,5 @@
 import { VisualStyleSelect } from './VisualStyleSelect';
-import { inferProjectVisualStyle } from '@shared/v2/visual-style';
+import { inferProjectVisualStyle, resolveRecommendedLoraStrength } from '@shared/v2/visual-style';
 import { canvasField, ImeSafeTextarea, ImeSafeInput } from './CanvasField';
 import { syncAdultScript } from '@shared/v2/canvas-adult-script';
 import { useEffect, useState } from 'react';
@@ -7,7 +7,7 @@ import { Button } from 'open-design-ui/button';
 import { Badge } from 'open-design-ui/badge';
 import { Tabs, TabsIndicator, TabsList, TabsTrigger } from 'open-design-ui/tabs';
 import type { CanvasNodeData, ScriptShot } from '@shared/types';
-import { adultInputs, defaultAdultDirectorConfig } from '@shared/v2/canvas-adult';
+import { adultInputs, defaultAdultDirectorConfig, defaultAdultVideoConfig } from '@shared/v2/canvas-adult';
 import { groupDirectorLoras, type StoryBible } from '@shared/v2/director-studio';
 import type { Lora } from '@shared/v2/lab';
 import { projectQuality, qualityPresets } from '@shared/v2/quality';
@@ -27,10 +27,17 @@ export function Rating({ id, data }: Props) {
   const t = useI18n().canvasAdult;
   const update = useAppStore(s => s.updateNode);
   const aspect = useAppStore(s => s.getActiveProject()?.aspectRatio);
+  function videoRating(value: string): Partial<CanvasNodeData> {
+    if (value !== 'adult') return { contentRating: 'normal' };
+    const state = useAppStore.getState();
+    const canvas = state.getActiveCanvas();
+    const style = inferProjectVisualStyle({ project: state.getActiveProject(), canvas, node: canvas?.nodes.find(n => n.id === id) });
+    return { contentRating: 'adult', adultVideo: data.adultVideo ?? defaultAdultVideoConfig(style) };
+  }
   const video = data.nodeType === 'video';
   return <div className="nodrag">
     <Tabs variant="pill" size="mini" value={data.contentRating ?? 'normal'}
-      onValueChange={value => update(id, video ? { contentRating: value === 'adult' ? 'adult' : 'normal' } : value === 'adult'
+      onValueChange={value => update(id, video ? videoRating(value) : value === 'adult'
         ? { contentRating: 'adult', adultDirector: data.adultDirector ?? defaultAdultDirectorConfig(aspect) }
         : { contentRating: 'normal' }, true, true, value === 'adult' && data.nodeType === 'script' ? syncAdultScript : undefined)}>
       <TabsList aria-label={video ? t.mode : data.nodeType === 'director' ? t.director : t.script}>
@@ -57,7 +64,9 @@ export function DirectorSettings({ id, data }: Props) {
   const [picker, show] = useState(false);
   const [trace, open] = useState('');
   const update = useAppStore(s => s.updateNode);
-  const patch = (fields: Partial<typeof config>) => update(id, { adultDirector: { ...config, ...fields } }, true, false, data.nodeType === 'script' ? syncAdultScript : undefined);
+  const patch = (fields: Partial<typeof config>) => update(id, { adultDirector: { ...config, ...fields } }, true, false,
+    data.nodeType === 'script' ? (graph, script, previous, options) =>
+      syncAdultScript(graph, script, previous, { ...options, previousStyle: resolved }) : undefined);
   const story = (fields: Partial<StoryBible>) => patch({ storyBible: { ...bible, ...fields } });
   return <div className="otv-h3 nodrag nowheel">
     <LazyStyle id="dock-adult" css={adultCss} />
@@ -172,7 +181,7 @@ export function ShotFields({ shot, change }: { shot: ScriptShot; change: (shot: 
   return <>
     <label>LoRA<select className="otv-input" name="lora" value={shot.loraId ?? ''} onChange={e => {
       const item = loras.find(l => l.id === e.target.value);
-      patch({ loraId: item?.id ?? null, customTriggerWords: item?.triggerWords ?? null, loraStrength: item?.defaultStrength ?? 0.8 });
+      patch({ loraId: item?.id ?? null, customTriggerWords: item?.triggerWords ?? null, loraStrength: resolveRecommendedLoraStrength(shot.visualStyle, item?.defaultStrength) });
     }}>
       <option value="">{t.none}</option>
       {loras.map(l => <option key={l.id} value={l.id}>{l.displayName || l.fileName} · {l.installStatus === 'installed' ? t.installed : t.missingInstall}</option>)}

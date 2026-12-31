@@ -1,4 +1,4 @@
-import { inferProjectVisualStyle, visualStyles } from '../../shared/v2/visual-style.ts';
+import { inferProjectVisualStyle, resolveRecommendedLoraStrength, visualStyles } from '../../shared/v2/visual-style.ts';
 import { guardStyle, styleDirection } from './visual-style.ts';
 import { randomInt, randomUUID } from 'node:crypto';
 import { copyFile, mkdir, readFile, rm, stat } from 'node:fs/promises';
@@ -167,7 +167,9 @@ export async function runCanvasAdultVideoNode({ dir, configDir = dir, send = fet
   if (!finalPrompt) throw new LabError('Missing H3 prompt');
   const scratch = 'canvas-' + randomUUID();
   const project = await store.getProject(projectId);
-  finalPrompt = guardStyle(finalPrompt, inferProjectVisualStyle({ project, canvas, node }));
+  const style = inferProjectVisualStyle({ project, canvas, node });
+  finalPrompt = guardStyle(finalPrompt, style);
+  if (node.data.adultVideo?.loraStrength == null) options.loraStrength = resolveRecommendedLoraStrength(style, lora?.defaultStrength);
   const size = outputSize(projectQuality(project.aspectRatio, options.qualityPreset).qualityPreset);
   const engine = labEngine(dir, configDir, (url, init) => send(url, { ...init,
     signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal }));

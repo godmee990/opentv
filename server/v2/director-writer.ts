@@ -1,4 +1,4 @@
-import { visualStyles } from '../../shared/v2/visual-style.ts';
+import { inferProjectVisualStyle, resolveRecommendedLoraStrength, visualStyles } from '../../shared/v2/visual-style.ts';
 import { guardStyle, styleDirection } from './visual-style.ts';
 import { referenceGuidance, rolePolicy } from './reference-guidance.ts';
 import type { compileCanvasAdultManifest } from '../../shared/v2/canvas-adult.ts';
@@ -105,6 +105,7 @@ export function directorWriter(dir: string, send: typeof fetch) {
   }
 
   async function plan(base: Base, storyBible: StoryBible, preset: QualityPreset, shotCountHint?: number, manifest?: Manifest, projectContext?: ProjectContext) {
+    const visualStyle = inferProjectVisualStyle({ visualStyle: storyBible.visualStyle, premise: storyBible.premise });
     const pool = candidates(dir, storyBible);
     if (!pool.length) throw new LabError('No eligible LoRA');
     const poses = actionStore(dir).list(true);
@@ -128,7 +129,8 @@ export function directorWriter(dir: string, send: typeof fetch) {
       const lora = pool.find(a => a.id === row.loraId) ?? pool.find(a => pose?.bindings.some(b => b.loraId === a.id)) ?? pool[0];
       return { ...newShot(base, i + 1, preset), ...row, status: 'script_ready' as const, poseId: pose?.poseId ?? null,
         poseImageId: pose?.images.find(a => a.imageId === row.poseImageId && a.downloadStatus === 'downloaded')?.imageId ?? null,
-        loraId: lora.id, customTriggerWords: lora.triggerWords, loraStrength: row.loraStrength ?? lora.defaultStrength };
+        loraId: lora.id, customTriggerWords: lora.triggerWords,
+        loraStrength: resolveRecommendedLoraStrength(visualStyle, row.loraStrength ?? lora.defaultStrength) };
     });
     if (shots.some(s => s.phase === 'climax') && !shots.some(s => s.phase === 'warmup' || s.phase === 'buildup')) {
       throw new LabError('Plan needs a lead-in before climax · ' + traceId, 502);

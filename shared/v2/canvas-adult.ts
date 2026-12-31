@@ -1,4 +1,4 @@
-import type { VisualStyle } from './visual-style.ts';
+import { resolveRecommendedLoraStrength, type VisualStyle } from './visual-style.ts';
 import type { CanvasDocument, CanvasNode } from '../types.ts';
 import { defaultBible, type StoryBible, type ContinuityMode } from './director-studio.ts';
 import { projectQuality, type QualityPreset } from './quality.ts';
@@ -73,9 +73,9 @@ export interface AdultVideoConfig {
   references: CanvasAdultReference[];
 }
 
-export function defaultAdultVideoConfig(): AdultVideoConfig {
+export function defaultAdultVideoConfig(style?: VisualStyle): AdultVideoConfig {
   return {
-    loraId: null, loraStrength: 0.8, includeTriggerWords: true, useLoraCard: true,
+    loraId: null, loraStrength: resolveRecommendedLoraStrength(style), includeTriggerWords: true, useLoraCard: true,
     continuityMode: 'none', continuityFrameOffsetSec: 0.15, qualityPreset: 'fast',
     durationSec: 8, jobType: 'standard', ref2vaPromptZh: '', ref2vaPromptEn: '', references: [],
   };
