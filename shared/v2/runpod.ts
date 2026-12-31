@@ -40,6 +40,7 @@ export interface Pod {
   status: string;
   hourlyUsd: number;
   uptime?: number;
+  machineId?: string;
   sshUser?: string;
   sshHost?: string;
   sshPort?: number;
@@ -80,6 +81,6 @@ export interface ComputeStatus extends Runtime {
   comfyOnline: boolean;
   idleSeconds: number;
   remainingIdleSeconds: number;
-  job?: { phase: Phase; elapsedSeconds: number; message: string };
+  job?: { phase: Phase; failedPhase?: Phase; reason?: string; elapsedSeconds: number; message: string };
   events: { at: number; message: string }[];
 }

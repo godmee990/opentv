@@ -16,6 +16,7 @@ export interface V2Settings {
     maxRetries: number;
   };
   localH3: Partial<SshBinding> & {
+    machineId?: string;
     bridgeUrl: string;
     comfyUrl: string;
     podId: string;

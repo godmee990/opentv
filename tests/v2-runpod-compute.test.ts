@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
@@ -8,7 +8,12 @@ import { defaultGpuIds } from '../shared/v2/runpod.ts';
 import { settingsStore } from '../server/v2/settings.ts';
 import { beginRender, touchRunPodActivity } from '../server/v2/runpod-activity.ts';
 import { rankGpuCandidates } from '../server/v2/runpod-client.ts';
-import { runPodManager } from '../server/v2/runpod-manager.ts';
+import { Hono } from 'hono';
+import { randomBytes } from 'node:crypto';
+import { signSessionToken } from '../server/v2/auth.ts';
+import { studioAccess } from '../server/v2/auth-gate.ts';
+import { persist } from '../server/v2/runpod-activity.ts';
+import { healthTimeoutMs, runPodManager } from '../server/v2/runpod-manager.ts';
 
 const key = 'synthetic-credential';
 const gpu = { id: defaultGpuIds[0], memoryInGb: 32, securePrice: 1.6, stockStatus: 'High' };
@@ -74,7 +79,7 @@ function setup(t: TestContext) {
     }
     assert.fail('Missing phase ' + target);
   }
-  return { dir, store, mock, manager, post, phase };
+  return { dir, store, mock, manager, post, phase, send };
 }
 
 test('GPU priority, regional availability, price, VRAM and unlimited budget', t => {
@@ -171,4 +176,93 @@ test('adopt, render, bridge, queue and fail-closed guards, force, GraphQL fallba
   assert.equal((await post(path + '/stop', { force: true })).status, 200);
   assert.equal(mock.stopped, 1);
   assert.equal((await manager.status()).activePodId, undefined);
+});
+
+test('reconnect uses active ID without SSH or paid requests and resolves the profile outside redirected HOME', async t => {
+  const { dir, store } = setup(t);
+  const home = join(dir, 'OpenTV-V2-Data');
+  const dot = join(dir, 'profile', '.opentv');
+  const cwd = join(dir, 'mixed');
+  const launcher = join(cwd, 'launch-int8.mjs');
+  const workflow = join(dir, 'ref2va', 'workflow-original-int8.json');
+  const config = join(dot, 'config.json');
+  for (const path of [dot, cwd, join(dir, 'ref2va')]) mkdirSync(path, { recursive: true });
+  writeFileSync(config, JSON.stringify({ providers: [{ id: 'local-minimax-h3', enabled: true }], keep: 1 }));
+  writeFileSync(launcher, '');
+  writeFileSync(workflow, '{}');
+  store.update({ localH3: { sshKeyPath: 'keep' } });
+  persist(dir, { activePodId: 'pod12345' });
+  const sessionSecret = randomBytes(32).toString('hex');
+  writeFileSync(join(dir, 'auth.json'), JSON.stringify({ enabled: true, sessionSecret }));
+  const origin = 'https://pod12345-8188.proxy.runpod.net';
+  const calls: string[] = [];
+  let args: string[] = [];
+  let active = 1;
+  const manager = runPodManager(dir, async url => {
+    const path = new URL(String(url)).pathname;
+    calls.push(path);
+    if (path === '/api/ref2va') return Response.json({ origin, active });
+    if (path === '/models/loras') return Response.json([]);
+    return Response.json({ MiniMaxH3ReferencePack: {} });
+  }, { home, env: { HOME: 'E:/OpenTV-V2-Data', USERPROFILE: 'E:/OpenTV-V2-Data', HOMEDRIVE: dir, HOMEPATH: '/profile', OPENTV_BRIDGE_DIR: cwd },
+    restart: async argv => { args = argv; } });
+  t.after(manager.close);
+  const app = new Hono();
+  studioAccess(app, dir);
+  app.route('/api/v2/runpod', manager.api);
+  for (const role of [undefined, 'member', 'admin'] as const) {
+    const cookie = role ? 'opentv_session=' + signSessionToken({ role, ver: 0, exp: Date.now() }, sessionSecret) : '';
+    const result = await app.request('http://127.0.0.1/api/v2/runpod/reconnect', {
+      method: 'POST', headers: { cookie, origin: 'http://127.0.0.1', host: '127.0.0.1' },
+    }, { incoming: { socket: { remoteAddress: '127.0.0.1' } } });
+    assert.equal(result.status, !role ? 401 : role === 'member' ? 403 : 200);
+  }
+  await delay(20);
+  const blocked = await manager.status();
+  assert.match(blocked.job!.message, /rendering/);
+  assert.deepEqual(args, []);
+  assert.equal(JSON.parse(readFileSync(config, 'utf8')).providers[0].baseUrl, undefined);
+  active = 0;
+  await manager.api.request('/reconnect', { method: 'POST' });
+  await delay(20);
+  const status = await manager.status();
+  assert.equal(status.job?.phase, 'ready', status.job?.message);
+  assert.deepEqual(args, [launcher, workflow, config]);
+  const updated = JSON.parse(readFileSync(config, 'utf8'));
+  assert.equal(updated.providers[0].baseUrl, origin);
+  assert.equal(updated.keep, 1);
+  assert.equal(store.read().localH3.sshKeyPath, 'keep');
+  assert.equal(store.read().localH3.podId, 'pod12345');
+  assert.equal(store.read().localH3.comfyUrl, origin);
+  assert.ok(calls.includes('/models/loras'));
+  assert.ok(!calls.includes('/graphql'));
+});
+
+test('billing warning retains safe bridge error and never leaks credentials', async t => {
+  const { dir, send, mock } = setup(t);
+  const manager = runPodManager(dir, send, { switcher: async () => {
+    throw new Error('ENOENT config.json Authorization: Bearer ' + key + ' localOpsToken=fixture-value');
+  } });
+  t.after(manager.close);
+  await manager.api.request('/provision', { method: 'POST', body: JSON.stringify({ confirmed: true }) });
+  await delay(20);
+  const status = await manager.status();
+  assert.equal(mock.created, 1);
+  assert.equal(status.activePodId, 'pod12345');
+  assert.equal(status.job?.failedPhase, 'switching_bridge');
+  assert.match(status.job!.message, /billing.*8199.*ENOENT/);
+  assert.doesNotMatch(JSON.stringify(status), /synthetic-credential|fixture-value|Authorization|Bearer/);
+});
+
+test('remote probes allow cross-region latency and limit simultaneous timeouts', async t => {
+  assert.ok(healthTimeoutMs >= 15000);
+  const { dir, mock } = setup(t);
+  persist(dir, { activePodId: 'pod12345' });
+  const manager = runPodManager(dir, async () => { throw new DOMException('probe', 'TimeoutError'); },
+    { now: () => mock.now });
+  t.after(manager.close);
+  await manager.status();
+  assert.equal((await manager.status()).events.length, 1);
+  mock.now += 60000;
+  assert.equal((await manager.status()).events.length, 2);
 });

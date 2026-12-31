@@ -97,6 +97,16 @@ export class ChildProcessRegistry {
   }
 }
 
+// The standalone bridge must survive restarts of the studio server.
+export function launchDetachedNode(args: string[], cwd: string) {
+  assertActiveLibrary();
+  const child = spawn(process.execPath, args, { cwd, windowsHide: true, detached: true, stdio: 'ignore' });
+  return new Promise<void>((resolve, reject) => {
+    child.once('error', reject);
+    child.once('spawn', () => { child.unref(); resolve(); });
+  });
+}
+
 // Keep the spawn overloads for callers with typed stdio tuples.
 export const spawnManaged = ((file: string, args: string[] | SpawnOptions = [], options: SpawnOptions = {}) => {
   const signal = jobSignals.getStore();

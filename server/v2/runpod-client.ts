@@ -15,7 +15,7 @@ interface RemotePod {
   id: string; name: string; desiredStatus: string; costPerHr: number;
   machine?: { gpuDisplayName: string }; runtime?: { uptimeInSeconds: number;
     ports?: { ip: string; privatePort: number; publicPort: number; isIpPublic: boolean }[] };
-  sshUser?: string; networkVolumeId?: string;
+  machineId?: string; sshUser?: string; networkVolumeId?: string;
 }
 
 function offer(gpu: Gpu, cloudType: Candidate['cloudType']): Candidate {
@@ -75,14 +75,14 @@ export function runPodClient(prefs: StoredCompute, send: typeof fetch) {
   async function account() {
     const { myself } = await graphql<{ myself: { pods: RemotePod[]; networkVolumes: Catalog['networkVolumes'] } }>(
       `query Account { myself { networkVolumes { id name dataCenterId }
-        pods { id name desiredStatus costPerHr networkVolumeId machine { gpuDisplayName } runtime { uptimeInSeconds ports { ip privatePort publicPort isIpPublic } } }
+        pods { id name desiredStatus costPerHr networkVolumeId machineId machine { gpuDisplayName } runtime { uptimeInSeconds ports { ip privatePort publicPort isIpPublic } } }
       } }`);
     const pods: Pod[] = myself.pods.map(p => {
       const ssh = p.runtime?.ports?.find(port => port.privatePort === 22 && port.isIpPublic);
       return {
         id: p.id, name: p.name, gpu: p.machine?.gpuDisplayName ?? '', status: p.desiredStatus, hourlyUsd: p.costPerHr,
         uptime: p.runtime?.uptimeInSeconds, networkVolumeId: p.networkVolumeId,
-        sshUser: p.sshUser, sshHost: p.sshUser ? 'ssh.runpod.io' : ssh?.ip, sshPort: p.sshUser ? 22 : ssh?.publicPort,
+        machineId: p.machineId, sshUser: p.sshUser, sshHost: p.sshUser ? 'ssh.runpod.io' : ssh?.ip, sshPort: p.sshUser ? 22 : ssh?.publicPort,
       };
     });
     return { pods, networkVolumes: myself.networkVolumes.map(({ id, name, dataCenterId }) => ({ id, name, dataCenterId })) };

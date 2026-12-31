@@ -16,12 +16,12 @@ export function studioApp(dir: string, configDir = dir, env: NodeJS.ProcessEnv =
   const app = new Hono();
   app.use('*', (_, next) => withPromptDirectory(dir, next));
   const home = env.HOMEDRIVE && env.HOMEPATH ? env.HOMEDRIVE + env.HOMEPATH : env.HOME;
-  const compute = runPodManager(dir, fetch, { home });
+  const compute = runPodManager(dir, fetch, { env, configDir });
   return { app, compute, mountAuth: studioAccess(app, dir), studio: v2Routes(dir, fetch, configDir, home, store, compute) };
 }
 
 export function v2Routes(dir: string, send: typeof fetch = fetch, configDir = dir, home?: string, store?: ProjectStore,
-  compute = runPodManager(dir, send, { home })) {
+  compute = runPodManager(dir, send, { home, configDir })) {
   const api = new Hono();
   const settings = settingsStore(dir);
   const audit = auditStore(dir);

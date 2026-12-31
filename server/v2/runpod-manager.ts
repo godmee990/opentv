@@ -1,22 +1,43 @@
-import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { ComputeStatus, Phase, Pod, StoredCompute } from '../../shared/v2/runpod.ts';
-import { runCommand } from '../child-processes.ts';
-import { legacyBinding } from './catalog.ts';
+import { connectBridge, type BridgeOptions } from './runpod-bridge.ts';
+import { syncCatalog } from './catalog.ts';
 import { labStore } from './lab-store.ts';
-import { bridgeUrl } from './h3-render.ts';
+import { bridgeUrl, discover } from './h3-render.ts';
 import { publicCompute, settingsStore } from './settings.ts';
 import { lockShutdown, persist, renderingNow, runtime, touchRunPodActivity } from './runpod-activity.ts';
 import { ComputeError, runPodClient } from './runpod-client.ts';
 
-interface Options {
+interface Options extends BridgeOptions {
   now?: () => number;
   pollMs?: number;
   timeoutMs?: number;
-  home?: string;
   switcher?: (pod: Pod, volume: string) => Promise<void>;
+}
+
+export const healthTimeoutMs = 18_000;
+
+function reason(error: unknown) {
+  // Only expose controlled diagnostics. Subprocess output and response bodies may contain credentials.
+  if (error instanceof ComputeError) {
+    const detail = error.message.split(/authorization|bearer|token|api[_ -]?key\s*[=:]|password|secret|https?:|[\r\n]/i)[0];
+    return detail.trim().slice(0, 180) || 'Request rejected';
+  }
+  if (error instanceof SyntaxError) return 'Invalid JSON';
+  if (error instanceof z.ZodError) return 'Invalid settings or response format';
+  if (error instanceof Error) {
+    const code = String('code' in error ? error.code : '');
+    if (/^(ENOENT|EACCES|EPERM|EBUSY|EADDRINUSE|ENOSPC|ECONNREFUSED|ETIMEDOUT|ENOTFOUND)$/.test(code)) return code;
+    if (error.name === 'TimeoutError') return 'Request timed out';
+    if ('stderr' in error && 'code' in error && typeof error.code === 'number') return 'PowerShell listener check failed (exit ' + Number(code) + ')';
+    if (error instanceof TypeError && 'cause' in error) return 'Network request failed';
+    const detail = error.message.split(/authorization|bearer|token|api[_ -]?key|password|secret|https?:|[\r\n]/i)[0];
+    const known = detail.match(/\b(ENOENT|EACCES|EPERM|ECONNREFUSED|ETIMEDOUT|HTTP \d{3}|permission denied|missing config\.json|bridge unavailable|origin mismatch|LoRA discovery failed)\b/i);
+    if (known) return known[0];
+  }
+  return 'Unexpected runtime error';
 }
 
 function proxy(id: string) {
@@ -58,12 +79,16 @@ export function runPodManager(dir: string, send: typeof fetch, options: Options 
     persist(dir, { ...runtime(dir), activePodId: pod.id, activePodName: pod.name, activePodGpu: pod.gpu,
       activePodHourlyUsd: pod.hourlyUsd, lastActivityAt: now() });
   }
+  let lastTimeout = -Infinity;
   async function probe(url: string) {
     try {
-      const response = await send(url, { redirect: 'error', signal: AbortSignal.timeout(4500) });
+      const response = await send(url, { redirect: 'error', signal: AbortSignal.timeout(url.startsWith('https:') ? healthTimeoutMs : 4500) });
       if (response.ok) return await response.json();
     } catch (error) {
-      if (error instanceof Error && error.name === 'TimeoutError') log('Timed out checking ' + new URL(url).pathname);
+      if (error instanceof Error && error.name === 'TimeoutError' && now() - lastTimeout >= 60_000) {
+        lastTimeout = now();
+        log('Timed out checking ' + new URL(url).pathname);
+      }
       return null;
     }
     return null;
@@ -120,30 +145,43 @@ export function runPodManager(dir: string, send: typeof fetch, options: Options 
   }
   async function switchBridge(pod: Pod, config: StoredCompute) {
     const local = settings.read().localH3;
-    const previous = local.sshUser || legacyBinding(dir).login ||
-      (options.home && legacyBinding(join(options.home, '.opentv')).login);
-    const suffix = /^[a-z0-9]+-([a-z0-9]{4,32})$/i.exec(previous ?? '')?.[1];
-    const sshUser = pod.sshUser || (suffix ? pod.id + '-' + suffix : undefined);
     const networkVolumeId = pod.networkVolumeId || config.networkVolumeId || local.networkVolumeId;
-    if (options.switcher) await options.switcher({ ...pod, sshUser }, networkVolumeId);
-    else {
-      if (!sshUser || !sshUser.startsWith(pod.id + '-') || !/^[a-z0-9]{8,32}-[a-z0-9]{4,32}$/i.test(sshUser)) {
-        throw new ComputeError('Configure the RunPod SSH login before switching');
-      }
-      await runCommand(process.execPath, [join(dir, 'switch-runpod.mjs'), sshUser, '--volume', networkVolumeId,
-        '--skip-probe'], { timeout: 120_000 });
+    const comfyUrl = proxy(pod.id);
+    const sshUser = pod.sshUser?.startsWith(pod.id + '-') && /^[a-z0-9]+-[a-z0-9]{4,32}$/i.test(pod.sshUser)
+      ? pod.sshUser : undefined;
+    const target = { podId: pod.id, networkVolumeId, comfyUrl,
+      ...(pod.machineId ? { machineId: pod.machineId } : {}),
+      ...(sshUser ? { sshUser, sshHost: 'ssh.runpod.io', sshPort: 22 } : {}) };
+    if (options.switcher) {
+      await options.switcher(pod, networkVolumeId);
+      settings.update({ localH3: target });
+      return;
     }
-    settings.update({ localH3: { podId: pod.id, networkVolumeId, comfyUrl: proxy(pod.id), sshUser } });
+    if (bridgeUrl(local) !== 'http://127.0.0.1:8199/api/ref2va') throw new ComputeError('Expected local bridge on port 8199');
+    if (renderingNow(dir)) throw new ComputeError('Render active');
+    lockShutdown(dir, true);
+    try {
+      await connectBridge(options, pod.id, comfyUrl, networkVolumeId, sshUser, bridge);
+      const { localH3 } = settings.update({ localH3: target });
+      try {
+        const names = await discover(localH3, send);
+        syncCatalog(dir, options.configDir ?? dir, localH3, names);
+      } catch (error) {
+        throw new ComputeError('LoRA sync failed: ' + reason(error));
+      }
+    } finally {
+      lockShutdown(dir, false);
+    }
   }
-  function launch(config: StoredCompute, input: z.infer<typeof command>, adopt?: string) {
-    if (task || shutting || (!adopt && runtime(dir).activePodId)) throw new ComputeError('Check active pod first', 409);
+  function launch(config: StoredCompute, input: z.infer<typeof command>, adopt?: string, reconnect?: Pod) {
+    if (task || shutting || (!adopt && !reconnect && runtime(dir).activePodId)) throw new ComputeError('Check active pod first', 409);
     const client = runPodClient(config, send);
     const controller = new AbortController();
     const signal = controller.signal;
     task = controller;
     cleanup = false;
     started = now();
-    step('selecting_gpu', adopt ? 'Checking account pod' : 'Checking GPU availability and price');
+    if (!reconnect) step('selecting_gpu', adopt ? 'Checking account pod' : 'Checking GPU availability and price');
     let created: Pod | undefined;
     async function wait<T>(check: () => Promise<T | undefined>) {
       while (now() - started < (options.timeoutMs ?? 600_000)) {
@@ -157,7 +195,8 @@ export function runPodManager(dir: string, send: typeof fetch, options: Options 
     }
     async function run() {
       let pod;
-      if (adopt) {
+      if (reconnect) pod = reconnect;
+      else if (adopt) {
         pod = (await client.account()).pods.find(p => p.id === adopt && p.status === 'RUNNING');
         if (!pod) throw new ComputeError('Pod is not running');
         signal.throwIfAborted();
@@ -175,7 +214,7 @@ export function runPodManager(dir: string, send: typeof fetch, options: Options 
       }
       step('waiting_comfyui', 'Checking system stats and H3 reference node on ' + pod.id);
       await wait(() => healthy(pod.id));
-      if (config.autoBridgeSwitch || adopt) {
+      if (config.autoBridgeSwitch || adopt || reconnect) {
         step('switching_bridge', 'Switching 8199 and syncing LoRAs');
         await switchBridge(pod, config);
       }
@@ -200,7 +239,15 @@ export function runPodManager(dir: string, send: typeof fetch, options: Options 
         }
       }
       if (signal.aborted) step('cancelled', 'Cancelled. Check active pods.');
-      else step('failed', error instanceof ComputeError ? error.message : 'Operation failed. Check pod billing.');
+      else {
+        const failedPhase = job?.phase;
+        const diagnostic = reason(error);
+        const detail = config.apiKey ? diagnostic.replaceAll(config.apiKey, '[redacted]') : diagnostic;
+        const prefix = failedPhase === 'switching_bridge'
+          ? 'Pod ready and billing. Local 8199 connection failed. Retry reconnect: ' : failedPhase + ': ';
+        step('failed', prefix + detail);
+        if (job) Object.assign(job, { failedPhase, reason: detail });
+      }
     }).finally(() => { task = undefined; });
   }
   async function status(): Promise<ComputeStatus> {
@@ -209,14 +256,16 @@ export function runPodManager(dir: string, send: typeof fetch, options: Options 
     const state = runtime(dir);
     const config = prefs();
     const idleSeconds = Math.max(0, Math.floor((now() - (state.lastActivityAt ?? now())) / 1000));
-    return { ...state, settings: publicCompute(config), events, bridgeOnline: !!info, comfyOnline, idleSeconds,
+    const bridgeOnline = !!info && (!state.activePodId || info.origin === proxy(state.activePodId));
+    return { ...state, settings: publicCompute(config), events, bridgeOnline,
+      comfyOnline: state.activePodId === id && comfyOnline, idleSeconds,
       remainingIdleSeconds: Math.max(0, config.idleShutdownMinutes * 60 - idleSeconds),
       job: task && job ? { ...job, elapsedSeconds: Math.floor((now() - started) / 1000) } : job };
   }
   api.onError((error, c) => {
-    if (error instanceof ComputeError) return c.json({ error: error.message }, error.status);
+    if (error instanceof ComputeError) return c.json({ error: reason(error) }, error.status);
     if (error instanceof z.ZodError || error instanceof SyntaxError) return c.json({ error: 'Invalid RunPod input' }, 400);
-    return c.json({ error: 'RunPod operation failed' }, 502);
+    return c.json({ error: 'RunPod: ' + reason(error) }, 502);
   });
   api.get('/status', async c => c.json(await status()));
   api.get('/settings', c => c.json(publicCompute(prefs())));
@@ -228,6 +277,16 @@ export function runPodManager(dir: string, send: typeof fetch, options: Options 
     if (!input.confirmed) throw new ComputeError('Confirmation required');
     launch(prefs(), input);
     return c.json({ job }, 202);
+  });
+  api.post('/reconnect', c => {
+    const state = runtime(dir);
+    if (!state.activePodId) throw new ComputeError('No active pod', 409);
+    proxy(state.activePodId);
+    const local = settings.read().localH3;
+    launch(prefs(), {}, undefined, { id: state.activePodId, name: state.activePodName ?? '',
+      networkVolumeId: local.podId === state.activePodId ? local.networkVolumeId : undefined,
+      gpu: state.activePodGpu ?? '', hourlyUsd: state.activePodHourlyUsd ?? 0, status: 'RUNNING' });
+    return c.json({ job });
   });
   api.post('/provision/cancel', async c => {
     const input = await body(c);
@@ -256,8 +315,7 @@ export function runPodManager(dir: string, send: typeof fetch, options: Options 
   });
   return { api, status, tick,
     start() {
-      timer ??= setInterval(() => void tick().catch(error => log(error instanceof ComputeError ? error.message :
-        'Idle check unavailable')), 60_000).unref();
+      timer ??= setInterval(() => void tick().catch(error => log('Idle check: ' + reason(error))), 60_000).unref();
     },
     close() {
       clearInterval(timer);
