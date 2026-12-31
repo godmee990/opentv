@@ -26,6 +26,7 @@ export const v2 = {
   testPrompt: (id: string, variables: Record<string, string>, userMessage: string) =>
     request<{ traceId: string; status: string; httpStatus: number | null; preview: string }>(
       slotPath(id) + '/test', { method: 'POST', body: JSON.stringify({ variables, userMessage }) }),
+  creativeDefaults: () => request<import('@shared/v2/types').CreativeDefaults>('/v2/creative-defaults'),
   settings: () => request<PublicSettings>('/v2/settings'),
   save: (settings: PublicSettings, apiKey: string, baseline?: PublicSettings) => {
     // A background provision may have switched the pod since the settings page opened.

@@ -7,7 +7,7 @@ import { LoraLab } from './LoraLab';
 import { use, useEffect, useState } from 'react';
 import { StudioRoleContext } from './StudioRole';
 import { Button } from 'open-design-ui/button';
-import type { H3Health, PublicSettings } from '@shared/v2/types';
+import type { CreativeDefaults, H3Health, PublicSettings } from '@shared/v2/types';
 import { v2 } from '../api/v2';
 import { useI18n } from '../store/useI18n';
 import { AuditDrawer, AuditLog } from './AuditLog';
@@ -17,6 +17,7 @@ export function StudioSettings() {
   const { v2: t, access } = useI18n();
   const role = use(StudioRoleContext);
   const [settings, setSettings] = useState<PublicSettings>();
+  const [creative, setCreative] = useState<CreativeDefaults>();
   const [savedSettings, setSavedSettings] = useState<PublicSettings>();
   const [civitaiKey, setCivitaiKey] = useState('');
   const [key, setKey] = useState('');
@@ -35,11 +36,16 @@ export function StudioSettings() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   useEffect(() => {
+    if (role === 'member') {
+      void v2.creativeDefaults().then(setCreative).catch(error => setMessage(error.message));
+      return;
+    }
     v2.settings().then(value => {
       setSettings(value);
       setSavedSettings(value);
     }).catch(error => setMessage(error.message));
-  }, []);
+  }, [role]);
+  const defaults = role === 'member' ? creative : savedSettings;
   async function run(action: 'save' | 'test' | 'health' | 'models') {
     if (!settings) return;
     setBusy(true);
@@ -95,19 +101,19 @@ export function StudioSettings() {
           onClick={() => setTab('actions')}>{t.actions.title}</Button>
       </div>
       {tab === 'runpod' && (role === 'member' ? <p data-rp="restricted">{t.runpod.restricted}</p> : <RunPodCompute />)}
-      {tab === 'actions' && savedSettings && <ActionKB
-        model={savedSettings.openrouter.sensitiveModel || savedSettings.openrouter.defaultModel} openTrace={setTrace} openLab={(assetId, lora) => {
+      {tab === 'actions' && defaults && <ActionKB
+        model={defaults.openrouter.sensitiveModel || defaults.openrouter.defaultModel} openTrace={setTrace} openLab={(assetId, lora) => {
         setReference({ assetId, lora });
         setVisitedLab(true);
         setTab('lab');
       }} />}
-      {visitedLab && savedSettings && <div hidden={tab !== 'lab'}>
-        <LoraLab reference={reference} settings={savedSettings} openTrace={setTrace} configure={() => setTab('settings')} />
+      {visitedLab && defaults && <div hidden={tab !== 'lab'}>
+        <LoraLab reference={reference} settings={defaults} openTrace={setTrace} configure={() => setTab('settings')} />
       </div>}
       {tab === 'director' && <DirectorCenter openLogs={openLogs} openTrace={setTrace} />}
       {tab === 'logs' && <AuditLog key={slot} openTrace={setTrace} slot={slot} />}
       {trace && <AuditDrawer trace={trace} onClose={() => setTrace('')} />}
-      {tab === 'settings' && <>
+      {tab === 'settings' && role !== 'member' && <>
         <p className="otv-sc-page-desc">{t.note}</p>
         {settings && router && h3 && <fieldset disabled={busy}>
           <h1 className="otv-sc-page-title">OpenRouter</h1>

@@ -34,6 +34,11 @@ export interface V2Settings {
   };
 }
 
+export type CreativeDefaults = {
+  openrouter: Pick<V2Settings['openrouter'], 'defaultModel' | 'sensitiveModel'>;
+  localH3: Pick<V2Settings['localH3'], 'defaults'>;
+};
+
 export type PublicSettings = {
   runpodAuto: import('./runpod.ts').PublicCompute;
   civitai: { hasApiKey: boolean; last4: string };

@@ -101,7 +101,7 @@ export function runPodClient(prefs: StoredCompute, send: typeof fetch) {
       }`, { secure: { ...filter, secureCloud: true }, community: { ...filter, secureCloud: false } });
     return { ...snapshot, dataCenterId, ...rankGpuCandidates(gpuTypes, { ...prefs, dataCenterId }) };
   }
-  async function preview(gpuTypeId?: string): Promise<Preview> {
+  async function recommendation(gpuTypeId?: string) {
     const { templateId, imageName, networkVolumeId, containerDiskInGb, minRamGb } = prefs;
     if (!templateId && !imageName) throw new ComputeError('Set a template ID or image first');
     const data = await catalog();
@@ -111,9 +111,17 @@ export function runPodClient(prefs: StoredCompute, send: typeof fetch) {
     }
     const pick = gpuTypeId ? data.candidates.find(row => row.id === gpuTypeId) : data.candidates[0];
     if (!pick) throw new ComputeError('No eligible GPU');
-    return { gpuTypeId: pick.id, cloudType: pick.cloudType, hourlyUsd: pick.hourlyUsd!, templateId,
+    return { pick, plan: { gpuTypeId: pick.id, cloudType: pick.cloudType, hourlyUsd: pick.hourlyUsd!, templateId,
       imageName: templateId ? '' : imageName, networkVolumeId, dataCenterId: data.dataCenterId,
-      containerDiskInGb, minMemoryInGb: minRamGb };
+      containerDiskInGb, minMemoryInGb: minRamGb } };
+  }
+  async function preview(gpuTypeId?: string): Promise<Preview> {
+    return (await recommendation(gpuTypeId)).plan;
+  }
+  async function offer() {
+    const { pick, plan } = await recommendation();
+    return { gpuTypeId: pick.id, hourlyUsd: plan.hourlyUsd, memoryInGb: pick.memoryInGb,
+      minRamGb: plan.minMemoryInGb, stockStatus: pick.stockStatus };
   }
   async function create(plan: Preview) {
     const input = {
@@ -141,5 +149,5 @@ export function runPodClient(prefs: StoredCompute, send: typeof fetch) {
       : 'mutation Terminate($input: PodTerminateInput!) { podTerminate(input: $input) }', { input: { podId: id } });
     if (stop ? result.podStop?.id !== id : !('podTerminate' in result)) throw new ComputeError('Shutdown failed', 502);
   }
-  return { account, catalog, preview, create, shutdown };
+  return { offer, account, catalog, preview, create, shutdown };
 }

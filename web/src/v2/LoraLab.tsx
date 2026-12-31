@@ -7,7 +7,7 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { Button } from 'open-design-ui/button';
 import { buildRef2vaManifest, expansionModel, roles, type Expansion, type Lora, type LoraRun,
   type ReferenceAsset, type Render } from '@shared/v2/lab';
-import type { PublicSettings } from '@shared/v2/types';
+import type { CreativeDefaults } from '@shared/v2/types';
 import { lab } from '../api/lab';
 import { useI18n } from '../store/useI18n';
 import { LabLibrary } from './LabLibrary';
@@ -23,7 +23,7 @@ const sampleDraft = (item: Lora) => item.recommendedParams?.samplePrompt?.trim()
 
 export function LoraLab({ settings, openTrace, configure, reference }: {
   reference?: { assetId: string; lora?: Lora };
-  settings: PublicSettings; openTrace: (id: string) => void; configure: () => void;
+  settings: CreativeDefaults; openTrace: (id: string) => void; configure: () => void;
 }) {
   const t = useI18n().v2;
   const copy = t.lab;

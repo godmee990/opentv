@@ -5,7 +5,7 @@ import { API_ENV } from '@shared/api-environment';
 import { Badge } from 'open-design-ui/badge';
 import { PortalContainer } from "../../productRoot";
 import { useWindowInsets } from './useWindowInsets';
-import { use, useEffect, useState } from 'react';
+import { lazy, Suspense, use, useEffect, useState } from 'react';
 import RiArrowDownSLine from 'open-design-ui/icons/arrow-down-s-line';
 import RiArrowRightLine from 'open-design-ui/icons/arrow-right-line';
 import RiChat3Line from 'open-design-ui/icons/chat-3-line';
@@ -36,6 +36,8 @@ import { GlobalAccountMenu } from './GlobalAccountMenu';
 import { HomeCampaignBanner, HomeCampaignDialog } from './HomeCampaignDialog';
 import { useHomePlacements } from './useHomePlacements';
 import { useProjectActions } from './ProjectActions';
+
+const TeamGpu = lazy(() => import('./TeamGpu'));
 
 const compactStars = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
 
@@ -300,6 +302,7 @@ export function ProjectTabBar() {
       <div className="otv-row1-right">
         {isHome && (
           <>
+            <Suspense fallback={null}><TeamGpu /></Suspense>
             <CommunityChat header />
             <GitHubStarLink />
           </>

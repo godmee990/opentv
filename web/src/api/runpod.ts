@@ -1,10 +1,15 @@
-import type { Catalog, ComputePatch, ComputeStatus, Preview, PublicCompute } from '@shared/v2/runpod';
+import type { GpuOffer, TeamStatus, Catalog, ComputePatch, ComputeStatus, Preview, PublicCompute } from '@shared/v2/runpod';
 import { apiRequest } from './client';
 
 function call<T>(path: string, data?: object, method = 'POST') {
   return apiRequest<T>('/v2/runpod/' + path, { method, body: JSON.stringify(data) });
 }
 export const computeApi = {
+  team: () => call<TeamStatus>('status', undefined, 'GET'),
+  offers: () => call<GpuOffer>('offers', undefined, 'GET'),
+  start: ({ gpuTypeId, hourlyUsd }: GpuOffer) => call('provision', { confirmed: true, gpuTypeId, hourlyUsd }),
+  touch: () => call('touch', {}),
+  terminate: (podId: string, confirmInterrupt: boolean) => call('terminate', { confirmed: true, podId, confirmInterrupt }),
   status: () => call<ComputeStatus>('status', undefined, 'GET'),
   save: (data: ComputePatch) => call<PublicCompute>('settings', data, 'PUT'),
   catalog: () => call<Catalog>('catalog', {}),

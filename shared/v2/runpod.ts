@@ -77,10 +77,16 @@ export interface Runtime {
 }
 export interface ComputeStatus extends Runtime {
   settings: PublicCompute;
+  busy?: boolean;
   bridgeOnline: boolean;
   comfyOnline: boolean;
   idleSeconds: number;
   remainingIdleSeconds: number;
   job?: { phase: Phase; failedPhase?: Phase; reason?: string; elapsedSeconds: number; message: string };
-  events: { at: number; message: string }[];
+  events: { at: number; message: string; phase?: Phase }[];
 }
+
+export type TeamStatus = Omit<ComputeStatus, 'settings'> & {
+  settings: Pick<PublicCompute, 'apiKeyConfigured' | 'idleShutdownEnabled' | 'idleShutdownMinutes' | 'maxHourlyPriceUsd'>;
+};
+export type GpuOffer = { gpuTypeId: string; hourlyUsd: number; memoryInGb: number; minRamGb: number; stockStatus: string };

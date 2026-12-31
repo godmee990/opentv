@@ -3,6 +3,8 @@ import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import type { ComputeStatus, Phase, Pod, StoredCompute } from '../../shared/v2/runpod.ts';
 import { connectBridge, type BridgeOptions } from './runpod-bridge.ts';
+import { memberRequest } from './auth-gate.ts';
+import { teamStatus } from './runpod-team.ts';
 import { syncCatalog } from './catalog.ts';
 import { labStore } from './lab-store.ts';
 import { bridgeUrl, discover } from './h3-render.ts';
@@ -46,7 +48,7 @@ function proxy(id: string) {
 }
 
 const command = z.object({
-  dryRun: z.boolean().optional(), confirmed: z.boolean().optional(), gpuTypeId: z.string().optional(),
+  hourlyUsd: z.number().positive().optional(), dryRun: z.boolean().optional(), confirmed: z.boolean().optional(), gpuTypeId: z.string().optional(),
   preview: z.object({}).passthrough().optional(), terminatePod: z.boolean().optional(), force: z.boolean().optional(),
 });
 async function body(c: Context) {
@@ -67,13 +69,13 @@ export function runPodManager(dir: string, send: typeof fetch, options: Options 
   let timer: NodeJS.Timeout | undefined;
   const prefs = () => settings.read().runpodAuto;
   const touch = () => touchRunPodActivity(dir, now());
-  function log(message: string) {
-    events.unshift({ at: now(), message });
+  function log(message: string, phase?: Phase) {
+    events.unshift({ at: now(), message, phase });
     events.splice(30);
   }
   function step(phase: Phase, message: string) {
     job = { phase, message, elapsedSeconds: Math.floor((now() - started) / 1000) };
-    log(message);
+    log(message, phase);
   }
   function bind(pod: Pod) {
     persist(dir, { ...runtime(dir), activePodId: pod.id, activePodName: pod.name, activePodGpu: pod.gpu,
@@ -99,20 +101,20 @@ export function runPodManager(dir: string, send: typeof fetch, options: Options 
       probe(proxy(id) + '/object_info/MiniMaxH3ReferencePack')]);
     return !!(stats && typeof stats === 'object' && nodes?.MiniMaxH3ReferencePack);
   }
-  async function busy(id: string, creating = false) {
-    const [local, queue] = await Promise.all([bridge(), probe(proxy(id) + '/queue')]);
+  async function busy(id: string, creating = false, info = bridge()) {
+    const [local, queue] = await Promise.all([info, probe(proxy(id) + '/queue')]);
     // A new, unbound pod may have no ComfyUI endpoint yet when its owner cancels.
     const unknown = !creating && (local?.active !== 0 || !Array.isArray(queue?.queue_running) || !Array.isArray(queue?.queue_pending));
     return unknown || renderingNow(dir) || local?.active > 0 || queue?.queue_running?.length > 0 ||
       queue?.queue_pending?.length > 0 ||
       labStore(dir).runs.list(" WHERE json_extract(record,'$.status') IN ('queued','running')").length > 0;
   }
-  async function shutdown(id: string, action: 'stop' | 'terminate', force = false, auto = false) {
+  async function shutdown(id: string, action: 'stop' | 'terminate', force = false, auto = false, confirmInterrupt = false) {
     proxy(id);
     if (shutting || task) throw new ComputeError('Compute operation in progress', 409);
     shutting = true;
     try {
-      if (!force && await busy(id)) {
+      if (!force && await busy(id) && !confirmInterrupt) {
         touch();
         throw new ComputeError('Render active or queues unavailable', 409);
       }
@@ -123,10 +125,13 @@ export function runPodManager(dir: string, send: typeof fetch, options: Options 
       lockShutdown(dir, true);
       await runPodClient(config, send).shutdown(id, action);
       const reason = (auto ? 'Idle ' + config.idleShutdownMinutes + ' min: ' : '') + action + ' ' + id;
-      if (id === state.activePodId) persist(dir, {
-        lastAutoShutdownAt: auto ? now() : state.lastAutoShutdownAt,
-        lastAutoShutdownReason: auto ? reason : state.lastAutoShutdownReason,
-      });
+      if (id === state.activePodId) {
+        job = undefined;
+        persist(dir, {
+          lastAutoShutdownAt: auto ? now() : state.lastAutoShutdownAt,
+          lastAutoShutdownReason: auto ? reason : state.lastAutoShutdownReason,
+        });
+      }
       log(reason);
     } finally {
       lockShutdown(dir, false);
@@ -203,7 +208,8 @@ export function runPodManager(dir: string, send: typeof fetch, options: Options 
       } else {
         const plan = await client.preview(input.gpuTypeId);
         signal.throwIfAborted();
-        if (input.preview && Object.entries(plan).some(([key, value]) => input.preview?.[key] !== value)) {
+        if ((input.hourlyUsd !== undefined && plan.hourlyUsd !== input.hourlyUsd) ||
+            (input.preview && Object.entries(plan).some(([key, value]) => input.preview?.[key] !== value))) {
           throw new ComputeError('Quote changed. Preview again.');
         }
         step('creating_pod', 'Creating ' + plan.gpuTypeId + ' at $' + plan.hourlyUsd + '/h');
@@ -252,12 +258,13 @@ export function runPodManager(dir: string, send: typeof fetch, options: Options 
   }
   async function status(): Promise<ComputeStatus> {
     const id = runtime(dir).activePodId;
-    const [info, comfyOnline] = await Promise.all([bridge(), id ? healthy(id) : false]);
+    const local = bridge();
+    const [info, comfyOnline, occupied] = await Promise.all([local, id ? healthy(id) : false, id ? busy(id, false, local) : false]);
     const state = runtime(dir);
     const config = prefs();
     const idleSeconds = Math.max(0, Math.floor((now() - (state.lastActivityAt ?? now())) / 1000));
     const bridgeOnline = !!info && (!state.activePodId || info.origin === proxy(state.activePodId));
-    return { ...state, settings: publicCompute(config), events, bridgeOnline,
+    return { ...state, settings: publicCompute(config), events, bridgeOnline, busy: occupied,
       comfyOnline: state.activePodId === id && comfyOnline, idleSeconds,
       remainingIdleSeconds: Math.max(0, config.idleShutdownMinutes * 60 - idleSeconds),
       job: task && job ? { ...job, elapsedSeconds: Math.floor((now() - started) / 1000) } : job };
@@ -267,21 +274,47 @@ export function runPodManager(dir: string, send: typeof fetch, options: Options 
     if (error instanceof z.ZodError || error instanceof SyntaxError) return c.json({ error: 'Invalid RunPod input' }, 400);
     return c.json({ error: 'RunPod: ' + reason(error) }, 502);
   });
-  api.get('/status', async c => c.json(await status()));
+  api.get('/status', async c => {
+    const current = await status();
+    return c.json(memberRequest() ? teamStatus(current) : current);
+  });
+  api.get('/offers', async c => c.json(await runPodClient(prefs(), send).offer()));
   api.get('/settings', c => c.json(publicCompute(prefs())));
   api.put('/settings', async c => c.json(settings.update({ runpodAuto: await c.req.json() }).runpodAuto));
   api.post('/catalog', async c => c.json(await runPodClient(prefs(), send).catalog()));
   api.post('/provision', async c => {
     const input = await body(c);
-    if (input.dryRun) return c.json(await runPodClient(prefs(), send).preview(input.gpuTypeId));
+    if (input.dryRun) {
+      if (memberRequest()) throw new ComputeError('Use the team GPU offers endpoint');
+      return c.json(await runPodClient(prefs(), send).preview(input.gpuTypeId));
+    }
     if (!input.confirmed) throw new ComputeError('Confirmation required');
-    launch(prefs(), input);
+    const { confirmed, gpuTypeId, hourlyUsd } = input;
+    launch(prefs(), memberRequest() ? { confirmed, gpuTypeId, hourlyUsd } : input);
     return c.json({ job }, 202);
   });
-  api.post('/reconnect', c => {
+  api.post('/touch', c => {
+    if (!runtime(dir).activePodId) throw new ComputeError('No active pod', 409);
+    touch();
+    return c.json({ ok: true });
+  });
+  api.post('/terminate', async c => {
+    const input = z.object({ podId: z.string(), confirmed: z.literal(true), confirmInterrupt: z.boolean().optional() })
+      .parse(await c.req.json());
+    if (input.podId !== runtime(dir).activePodId) throw new ComputeError('Active pod changed', 409);
+    await shutdown(input.podId, 'terminate', false, false, input.confirmInterrupt);
+    return c.json({ ok: true });
+  });
+  api.post('/reconnect', async c => {
     const state = runtime(dir);
     if (!state.activePodId) throw new ComputeError('No active pod', 409);
     proxy(state.activePodId);
+    if (memberRequest()) {
+      const current = await status();
+      if (current.activePodId !== state.activePodId || !current.comfyOnline || current.bridgeOnline) {
+        throw new ComputeError('Reconnect requires an online pod and disconnected bridge', 409);
+      }
+    }
     const local = settings.read().localH3;
     launch(prefs(), {}, undefined, { id: state.activePodId, name: state.activePodName ?? '',
       networkVolumeId: local.podId === state.activePodId ? local.networkVolumeId : undefined,

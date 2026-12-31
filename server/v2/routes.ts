@@ -31,6 +31,10 @@ export function v2Routes(dir: string, send: typeof fetch = fetch, configDir = di
   });
   api.onError(() => Response.json({ error: 'Cannot access v2 storage' }, { status: 500 }));
   api.route('/runpod', compute.api);
+  api.get('/creative-defaults', c => {
+    const { openrouter: { defaultModel, sensitiveModel }, localH3: { defaults } } = settings.read();
+    return c.json({ openrouter: { defaultModel, sensitiveModel }, localH3: { defaults } });
+  });
   api.get('/settings', c => c.json(publicSettings(settings.read())));
   api.put('/settings', async c => {
     try {

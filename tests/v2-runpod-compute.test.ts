@@ -215,7 +215,7 @@ test('reconnect uses active ID without SSH or paid requests and resolves the pro
     const result = await app.request('http://127.0.0.1/api/v2/runpod/reconnect', {
       method: 'POST', headers: { cookie, origin: 'http://127.0.0.1', host: '127.0.0.1' },
     }, { incoming: { socket: { remoteAddress: '127.0.0.1' } } });
-    assert.equal(result.status, !role ? 401 : role === 'member' ? 403 : 200);
+    assert.equal(result.status, !role ? 401 : role === 'member' ? 409 : 200);
   }
   await delay(20);
   const blocked = await manager.status();
@@ -265,4 +265,63 @@ test('remote probes allow cross-region latency and limit simultaneous timeouts',
   assert.equal((await manager.status()).events.length, 1);
   mock.now += 60000;
   assert.equal((await manager.status()).events.length, 2);
+});
+
+test('team GPU controls enforce saved policy, active target, private settings and interruption consent', async t => {
+  const { manager, mock, dir, store, phase } = setup(t);
+  const sessionSecret = randomBytes(32).toString('hex');
+  writeFileSync(join(dir, 'auth.json'), JSON.stringify({ enabled: true, sessionSecret }));
+  const app = new Hono();
+  studioAccess(app, dir);
+  app.route('/api/v2/runpod', manager.api);
+  const cookie = 'opentv_session=' + signSessionToken({ role: 'member', ver: 0, exp: Date.now() }, sessionSecret);
+  const call = (path: string, data?: object, auth = true, method = data ? 'POST' : 'GET') =>
+    app.request('http://127.0.0.1/api/v2/runpod/' + path, {
+      method, body: JSON.stringify(data), headers: { cookie: auth ? cookie : '', host: '127.0.0.1' },
+    }, { incoming: { socket: { remoteAddress: '127.0.0.1' } } });
+  for (const path of ['status', 'offers', 'provision', 'touch', 'reconnect', 'terminate', 'settings', 'switch', 'stop']) {
+    assert.equal((await call(path, ['status', 'offers'].includes(path) ? undefined : {}, false)).status, 401);
+  }
+  for (const path of ['switch', 'stop', 'catalog', 'pods/pod12345/adopt', 'provision/cancel']) {
+    assert.equal((await call(path, {})).status, 403);
+  }
+  assert.equal((await call('settings', {}, true, 'PUT')).status, 403);
+  assert.equal((await call('settings')).status, 403);
+  const offer = await (await call('offers')).json();
+  assert.deepEqual(offer, { gpuTypeId: gpu.id, memoryInGb: 32, minRamGb: 64, hourlyUsd: 1.6, stockStatus: 'High' });
+  assert.equal((await call('provision', { dryRun: true, confirmed: true })).status, 400);
+  assert.equal((await call('provision', { confirmed: true, gpuTypeId: 'disallowed' })).status, 202);
+  await phase('failed');
+  assert.equal(mock.created, 0);
+  store.update({ runpodAuto: { maxHourlyPriceUsd: 1 } });
+  await call('provision', { confirmed: true, maxHourlyPriceUsd: 200 });
+  await phase('failed');
+  assert.equal(mock.created, 0);
+  store.update({ runpodAuto: { maxHourlyPriceUsd: 2 } });
+  await call('provision', { confirmed: true, hourlyUsd: 0.5 });
+  await phase('failed');
+  assert.equal(mock.created, 0);
+  const result = await call('provision', { confirmed: true, templateId: 'bad', networkVolumeId: 'other', imageName: 'bad',
+    cloudType: 'COMMUNITY', preferredGpuIds: [], maxHourlyPriceUsd: 0, gpuTypeId: gpu.id, hourlyUsd: offer.hourlyUsd });
+  assert.equal(result.status, 202);
+  await phase('ready');
+  const status = await (await call('status')).json();
+  assert.equal(status.activePodId, 'pod12345');
+  assert.equal(status.settings.apiKeyConfigured, true);
+  assert.doesNotMatch(JSON.stringify(status), /apiKeyPreview|templateId|networkVolumeId|q3gzmbb472|synthetic-credential|dataCenterId/);
+  mock.now += 10000;
+  assert.equal((await call('touch', {})).status, 200);
+  assert.equal((await manager.status()).idleSeconds, 0);
+  assert.equal((await call('reconnect', {})).status, 200);
+  await phase('ready');
+  assert.equal(mock.created, 1);
+  assert.equal((await call('terminate', { confirmed: true, podId: 'other' })).status, 409);
+  assert.equal((await call('terminate', { podId: 'pod12345' })).status, 400);
+  mock.active = 1;
+  const target = { confirmed: true, podId: 'pod12345' };
+  assert.equal((await (await call('status')).json()).busy, true);
+  assert.equal((await call('terminate', { ...target, force: true })).status, 409);
+  assert.equal(mock.deleted, 0);
+  assert.equal((await call('terminate', { ...target, confirmInterrupt: true })).status, 200);
+  assert.equal(mock.deleted, 1);
 });

@@ -79,8 +79,8 @@ test('access reloads, protects both API mounts and media, and separates creative
   for (const path of ['/projects', '/v2/loras', '/v2/actions/poses', '/v2/prompts', '/v2/llm-logs']) {
     assert.equal((await send(path, headers)).status, 200, path);
   }
-  for (const [method, path] of [['GET', '/v2/runpod/status'], ['PUT', '/v2/runpod/settings'],
-    ['POST', '/v2/runpod/provision'], ['DELETE', '/opentv/v2/runpod/pods/test'], ['PUT', '/v2/settings'], ['PATCH', '/settings'], ['POST', '/providers'],
+  for (const [method, path] of [['GET', '/v2/settings'], ['PUT', '/v2/runpod/settings'],
+    ['POST', '/v2/runpod/stop'], ['POST', '/v2/runpod/switch'], ['DELETE', '/opentv/v2/runpod/pods/test'], ['PUT', '/v2/settings'], ['PATCH', '/settings'], ['POST', '/providers'],
     ['POST', '/v2/h3/ssh/check'], ['PUT', '/v2/h3/ssh'], ['POST', '/v2/loras/sync'], ['POST', '/v2/loras/id/install'],
     ['DELETE', '/v2/loras/id'], ['POST', '/v2/loras/purge-rejected'], ['PUT', '/opentv/v2/prompts/id'],
     ['POST', '/v2/prompts/id/reset'], ['POST', '/projects/link'], ['POST', '/projects']]) {
@@ -357,6 +357,105 @@ test('RunPod compute preferences, stock preview and member boundary in both loca
         assert.equal(requests.filter(path => path.endsWith('/provision')).length, 1);
       }
       assert.doesNotMatch(await page.$eval('.v2-studio', el => el.textContent ?? ''), /\?{2}|\uFFFD|Ã.|â€/);
+      assert.deepEqual(errors, []);
+      await context.close();
+    }
+  }
+});
+
+test('home GPU controls use confirmed team operations across roles, widths and languages', async t => {
+  const { executablePath } = browserTestConfig;
+  if (!executablePath) return t.skip('Requires CHROME_PATH and web/dist');
+  const { save, server, url, fixture } = await setup(t);
+  save(config);
+  const browser = await fixture.launchBrowser({ executablePath, headless: true, args: ['--disable-gpu'] });
+  for (const [locale, start, warning, waiting] of [
+    ['zh-CN', '一键开机', '立即中断', '等待 Pod 启动'], ['en-US', 'Start GPU', 'interrupt', 'Starting pod'],
+  ] as const) {
+    await server.providers.updateUserSettings({ locale });
+    for (const role of ['member', 'admin'] as const) {
+      const context = await browser.createBrowserContext();
+      await context.setCookie({ domain: new URL(url).hostname, path: '/', name: 'opentv_session',
+        value: signSessionToken({ role, ver: 0, exp: Math.floor(Date.now() / 1000) + 600 }, config.sessionSecret) });
+      const page = await context.newPage();
+      page.setDefaultTimeout(12000);
+      const errors: string[] = [];
+      page.on('pageerror', () => errors.push('page error'));
+      page.on('console', m => { if (m.type() === 'error') errors.push(m.type()); });
+      const calls: string[] = [];
+      let mode = 'disabled';
+      await page.setRequestInterception(true);
+      page.on('request', req => {
+        const path = new URL(req.url()).pathname;
+        if (!path.includes('/v2/runpod/')) return req.continue();
+        const action = path.split('/').at(-1)!;
+        const data = JSON.parse(req.postData() || '{}');
+        const reply = (value: object) => req.respond({ contentType: 'application/json', body: JSON.stringify(value) });
+        if (action === 'status') {
+          const active = ['online', 'failed'].includes(mode);
+          return reply({ settings: { apiKeyConfigured: mode !== 'disabled', idleShutdownEnabled: true },
+            activePodId: active ? 'pod12345' : undefined, activePodGpu: 'NVIDIA A100 80GB PCIe', activePodHourlyUsd: 2.09,
+            busy: true, comfyOnline: active, bridgeOnline: mode === 'online', remainingIdleSeconds: 1984,
+            events: [{ phase: 'creating_pod', at: 1000 }], job: mode === 'progress' ? { phase: 'waiting_pod_running', elapsedSeconds: 24 }
+              : mode === 'failed' ? { phase: 'failed', elapsedSeconds: 55, failedPhase: 'switching_bridge', reason: 'ENOENT' } : undefined });
+        }
+        calls.push(action);
+        if (action === 'offers') return reply({ gpuTypeId: 'NVIDIA A100 80GB PCIe', hourlyUsd: 2.09 });
+        if (action === 'provision' && data.confirmed && data.hourlyUsd === 2.09) mode = 'progress';
+        if (action === 'reconnect') mode = 'online';
+        if (action === 'terminate' && data.podId === 'pod12345' && data.confirmed && data.confirmInterrupt) mode = 'offline';
+        return reply({});
+      });
+      const wait = (selector: string) => page.waitForSelector(selector, { visible: true });
+      const click = async (selector: string) => { await wait(selector); await page.click(selector); };
+      const panel = '.team-gpu';
+      const fit = async () => {
+        for (const width of [1280, 1440, 1920, 960]) {
+          await page.setViewport({ width, height: 900 });
+          assert.ok(await page.evaluate(() => {
+            const rect = (s: string) => document.querySelector(s)!.getBoundingClientRect();
+            const gpu = rect('.team-gpu');
+            const chat = rect('[data-testid=community-chat]');
+            const stars = rect('[data-testid=github-stars-link]');
+            return gpu.right <= chat.left && chat.right <= stars.left && stars.right <= innerWidth &&
+              Math.abs(gpu.top - chat.top) < 5 && document.documentElement.scrollWidth <= innerWidth;
+          }), role + locale + width);
+        }
+      };
+      await page.goto(url + '/');
+      await wait('[data-gpu=start]:disabled');
+      assert.equal(await page.$eval('[data-gpu=start]', e => e.textContent), start);
+      mode = 'offline';
+      await page.reload();
+      await click('[data-gpu=start]:enabled');
+      await wait('.gpu-confirm[open]');
+      assert.match(await page.$eval('.gpu-confirm', e => e.textContent ?? ''), /A100.*2\.09/);
+      assert.deepEqual(calls, ['offers']);
+      await click('[data-gpu=confirm]');
+      await page.waitForFunction(label => document.querySelector('.team-gpu')?.textContent?.includes(label), {}, waiting);
+      await click('[data-gpu=status]');
+      await wait('.gpu-details progress');
+      mode = 'failed';
+      await page.reload();
+      await wait('[data-gpu=reconnect]');
+      await fit();
+      await click('[data-gpu=status]');
+      await wait('.gpu-details [role=alert]');
+      assert.match(await page.$eval('.gpu-details', e => e.textContent ?? ''), /ENOENT/);
+      await page.keyboard.press('Escape');
+      await click('.team-gpu [data-gpu=reconnect]');
+      await wait('[data-status=online]');
+      await fit();
+      await click('.team-gpu [data-gpu=reset]');
+      await wait('.gpu-notice');
+      await click('.team-gpu [data-gpu=end]');
+      await wait('[data-gpu=confirm]:disabled');
+      assert.ok((await page.$eval('.gpu-confirm', e => e.textContent ?? '')).includes(warning));
+      assert.doesNotMatch(await page.$eval(panel, e => e.textContent ?? ''), /\?{2}|\uFFFD|Ã.|â€/);
+      await click('.gpu-confirm input');
+      await click('[data-gpu=confirm]:enabled');
+      await wait('[data-gpu=start]');
+      assert.deepEqual(calls, ['offers', 'provision', 'reconnect', 'touch', 'terminate']);
       assert.deepEqual(errors, []);
       await context.close();
     }

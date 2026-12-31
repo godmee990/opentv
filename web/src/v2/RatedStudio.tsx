@@ -17,7 +17,7 @@ import ratedStyles from './rated.css?inline';
 
 async function load() {
   const [sessions, poses, loras, assets, settings] = await Promise.all([
-    director.list(), actions.list(), lab.loras(), lab.assets(), v2.settings(),
+    director.list(), actions.list(), lab.loras(), lab.assets(), v2.creativeDefaults(),
   ]);
   return { sessions, poses, loras, assets, model: settings.openrouter.sensitiveModel || settings.openrouter.defaultModel };
 }
