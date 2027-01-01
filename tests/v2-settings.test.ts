@@ -4,6 +4,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { settingsStore } from '../server/v2/settings.ts';
+import { adultAgentOptions } from '../shared/v2/adult-agent-models.ts';
+
+test('adult agent recommendations preserve version order, context and input/output prices', () => {
+  for (const language of ['en', 'zh'] as const) {
+    const options = adultAgentOptions(language);
+    assert.deepEqual(options.map(({ id, label }) => [id, ...label.split(' · ').slice(-2)]), [
+      ['x-ai/grok-4.20', '2M', '$1.25/$2.50'],
+      ['x-ai/grok-4.7', '500K', '$2.00/$6.00'],
+      ['x-ai/grok-4.3', '1M', '$1.25/$2.50'],
+      ['deepseek/deepseek-v4-flash', '1M', '$0.09/$0.18'],
+      ['deepseek/deepseek-v4-pro-0813', '1M', '$1.32/$3.96'],
+      ['z-ai/glm-5.4', '1M', '$1.40/$4.40'],
+    ]);
+    for (const { label } of options) assert.equal(/\p{Script=Han}/u.test(label), language === 'zh');
+  }
+});
 
 test('v2 settings mask and preserve credentials while enforcing H3 and endpoint constraints', t => {
   const dir = mkdtempSync(join(tmpdir(), 'v2-settings-'));

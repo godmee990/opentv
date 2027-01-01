@@ -1,3 +1,4 @@
+import { adultAgentOptions } from '../../../shared/v2/adult-agent-models.ts';
 import { canvasAdultZh } from './canvas-adult.ts';
 import { runpodZh } from './runpod.ts';
 import { batchZh } from './batch.ts';
@@ -82,6 +83,11 @@ export const zh = {
     defaultModel: '默认多模态模型',
     configured: '已配置', missingKey: '未配置', clearKey: '清除密钥', saveKey: '保存密钥',
     adultAgentModel: '成人 Agent 对话模型',
+    adultAgentOptions: adultAgentOptions('zh'),
+    adultAgentFallback: '跟随敏感导演模型（留空回落）',
+    adultAgentGroup: '实测推荐（零拒答 + 支持工具调用）',
+    adultAgentCustom: '自定义 OpenRouter 模型 ID…',
+    adultAgentHint: '以上模型均已通过 OpenRouter 工具调用与成年向虚构剧本编排实测。价格按每百万输入/输出 token 计，切换后点击「保存」即生效。',
     sensitiveModel: '敏感内容扩写模型（可选）',
     timeoutMs: '超时（毫秒）',
     maxRetries: '重试次数',

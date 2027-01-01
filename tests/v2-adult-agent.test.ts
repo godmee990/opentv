@@ -10,6 +10,7 @@ import { auditStore } from '../server/v2/llm-audit-store.ts';
 import { settingsStore } from '../server/v2/settings.ts';
 import { promptStore, withPromptDirectory, resolvePromptSlot } from '../server/v2/prompt-registry.ts';
 import { browserTestConfig } from './helpers/browser.ts';
+import { checkAdultAgentModel } from './helpers/v2-agent-model.ts';
 import { manageOpenDesignFixture } from './opendesign-fixture.ts';
 
 const toolNames = ['search_loras', 'search_poses', 'build_adult_storyboard', 'update_adult_shot', 'expand_and_render_adult'].map(n => 'opentv_v2_' + n);
@@ -175,8 +176,12 @@ test('bilingual home launch carries adult mode to canvas and exposes the model f
     await page.reload({ waitUntil: 'networkidle2' });
     await check(adult);
     await page.goto(url + '/settings/v2', { waitUntil: 'networkidle2' });
-    await page.waitForFunction(label => [...document.querySelectorAll('label')].some(el =>
-      el.textContent === label && el.querySelector('input')?.value === 'fixture/adult'), {}, field);
+    await page.waitForFunction(label => {
+      const select = document.querySelector<HTMLSelectElement>('select[name=adultAgentModel]');
+      return select?.labels?.[0].firstChild?.textContent === label && select.value === '__custom__'
+        && document.querySelector<HTMLInputElement>('input[name=customAdultAgentModel]')?.value === 'fixture/adult';
+    }, {}, field);
+    await checkAdultAgentModel(page, locale);
     assert.deepEqual(errors, []);
     await page.close();
   }

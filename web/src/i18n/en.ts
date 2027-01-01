@@ -1,3 +1,4 @@
+import { adultAgentOptions } from '../../../shared/v2/adult-agent-models.ts';
 import { canvasAdultEn } from './canvas-adult.ts';
 import { runpodEn } from './runpod.ts';
 import { batchEn } from './batch.ts';
@@ -82,6 +83,11 @@ export const en = {
     defaultModel: 'Default multimodal model',
     configured: 'Configured', missingKey: 'Not configured', clearKey: 'Clear key', saveKey: 'Save key',
     adultAgentModel: 'Adult Agent Chat Model',
+    adultAgentOptions: adultAgentOptions('en'),
+    adultAgentFallback: 'Follow Sensitive Model (fallback)',
+    adultAgentGroup: 'Tested recommendations (no refusals + tool calling)',
+    adultAgentCustom: 'Custom OpenRouter model ID…',
+    adultAgentHint: 'These models passed OpenRouter tool calling and adult fiction storyboarding tests. Prices are per million input/output tokens. Click Save to apply.',
     sensitiveModel: 'Sensitive content expansion model (optional)',
     timeoutMs: 'Timeout (ms)',
     maxRetries: 'Retries',
