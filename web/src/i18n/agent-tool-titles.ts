@@ -1,4 +1,7 @@
 export const enAgentToolTitles = {
+  opentv_v2_runpod_status: 'Check RunPod GPU status',
+  opentv_v2_runpod_provision: 'Launch RunPod GPU',
+  opentv_v2_runpod_terminate: 'Terminate RunPod GPU',
   opentv_v2_search_loras: 'Search Available LoRAs',
   opentv_v2_search_poses: 'Search the Pose Library',
   opentv_v2_build_adult_storyboard: 'Build Adult Storyboard',
@@ -17,6 +20,9 @@ export const enAgentToolTitles = {
 };
 
 export const zhAgentToolTitles = {
+  opentv_v2_runpod_status: '查看 RunPod 算力状态',
+  opentv_v2_runpod_provision: '一键开机 RunPod',
+  opentv_v2_runpod_terminate: '销毁 RunPod 止费',
   opentv_v2_search_loras: '检索可用 LoRA',
   opentv_v2_search_poses: '检索动作姿势库',
   opentv_v2_build_adult_storyboard: '搭建成人分镜画布',

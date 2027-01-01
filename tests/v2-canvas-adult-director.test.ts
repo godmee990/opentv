@@ -289,6 +289,38 @@ test('a pose-only manifest transfers geometry without preserving mannequin ident
   assert.doesNotMatch(payloads[0], /fully_preserved/);
 });
 
+for (const expanded of [false, true]) {
+  test('adult Pi promotes a Home director ' + (expanded ? 'only with explicit replacement' : 'on first use'), async t => {
+    const { store, ids, service, executor, image } = await mockDirector(t);
+    const { node } = await store.addNode(...ids, { type: 'director', data: expanded ? { contentRating: 'normal' } : {} });
+    if (expanded) await store.connectNodes(...ids, { source: node.id, target: image.id });
+    const before = await store.getCanvas(...ids);
+    const tool = createOpenTvAgentTools({ projectStore: store, providers: service, executor, contentRating: 'adult' })
+      .find(t => t.name === 'opentv_v2_build_adult_storyboard')!;
+    const build = (directorNodeId: string, replaceExisting?: boolean) => tool.execute(
+      { premise: 'Walk', directorNodeId, replaceExisting },
+      { projectId: ids[0], canvasId: ids[1], mode: 'canvas-only', confirm: async () => assert.fail() });
+    for (const id of [image.id, 'missing']) {
+      const result = await build(id, true);
+      assert.ok(result.isError);
+      assert.match(JSON.stringify(result.content), /Adult director required/);
+    }
+    if (expanded) {
+      const result = await build(node.id);
+      assert.ok(result.isError);
+      assert.match(JSON.stringify(result.content), /replaceExisting/);
+    }
+    assert.deepEqual(await store.getCanvas(...ids), before);
+    const result = await build(node.id, expanded || undefined);
+    assert.ok(!result.isError, JSON.stringify(result.content));
+    const graph = await store.getCanvas(...ids);
+    const director = graph.nodes.find(n => n.id === node.id)!;
+    assert.equal(director.data.contentRating, 'adult');
+    assert.equal(director.data.adultDirector?.qualityPreset, 'portrait_fast');
+    assert.ok(graph.nodes.some(n => n.type === 'script' && n.data.adultDirectorId === node.id));
+  });
+}
+
 test('adult Pi tools search, build, repair, expand once and render serially with a persisted tail frame', async t => {
   const { dir, lora, ffmpeg, ffprobe, clip, store, ids, forms, payloads, service, executor, image } = await mockDirector(t);
   const [projectId, canvasId] = ids;

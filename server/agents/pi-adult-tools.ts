@@ -69,7 +69,8 @@ export const adultTools = [
             .map(({ imageId, angleZh, angleEn }) => ({ imageId, angleZh, angleEn })),
           bindings: p.bindings.filter(b => eligible.has(b.loraId)).map(({ loraId, displayName }) => ({ loraId, displayName })) })) };
     }),
-  define('build_adult_storyboard', 'Plan an adult storyboard with linked image references, script, videos and editor. Rebuilding requires replaceExisting.', build, storyboard),
+  define('build_adult_storyboard', 'Plan an adult storyboard with linked image references, script, videos and editor. ' +
+    'Set directorNodeId to a blank director’s ID to upgrade it to adult mode, or omit it to create one. Rebuilding requires replaceExisting.', build, storyboard),
   define('update_adult_shot', 'Edit by videoNodeId or scriptNodeId and 1-based shotIndex or shotId. Repeat per selected shot. Null clears LoRA or pose.', updateShot,
     async (args, ctx) => editShot(await current(ctx), args, ctx.deps, ctx.signal)),
   define('expand_and_render_adult', 'Expand bilingual six-section prompts and render local H3 shots in order. Shot indices start at 1.', render, sequence),
@@ -91,16 +92,17 @@ async function storyboard(args: z.output<typeof build>, ctx: Context) {
   const canvas = await current(ctx);
   const project = await store.getProject(projectId);
   let director = canvas.nodes.find(n => n.id === args.directorNodeId);
-  if (args.directorNodeId && (director?.type !== 'director' || director.data.contentRating !== 'adult')) {
+  if (args.directorNodeId && director?.type !== 'director') {
     throw new Error('Adult director required');
   }
-  if (director && !args.replaceExisting && canvas.nodes.some(n => n.data.adultDirectorId === director?.id)) {
+  if (director && !args.replaceExisting && (director.data.scriptShots?.length ||
+    canvas.edges.some(e => e.source === args.directorNodeId) || canvas.nodes.some(n => n.data.adultDirectorId === args.directorNodeId))) {
     throw new Error('Existing storyboard requires replaceExisting');
   }
   if (!director) {
     const x = canvas.nodes.reduce((x, n) => Math.max(x, n.position.x + getNodeDimensions(n, {}).width + 100), 0);
     director = { id: 'director-' + randomUUID(), type: 'director', position: { x, y: 0 },
-      data: { nodeType: 'director', label: 'Director', contentRating: 'adult', status: 'idle' } };
+      data: { nodeType: 'director', label: 'Director', status: 'idle' } };
     canvas.nodes.push(director);
   }
   const config = director.data.adultDirector ?? defaultAdultDirectorConfig(project.aspectRatio);
@@ -123,7 +125,7 @@ async function storyboard(args: z.output<typeof build>, ctx: Context) {
       config.references.push({ id: refId, source: 'upstream_image_node', refId, role, label: image.data.label });
     }
   }
-  Object.assign(director.data, { prompt: args.premise, adultDirector: config });
+  Object.assign(director.data, { prompt: args.premise, contentRating: 'adult', adultDirector: config });
   const { graph, patch } = await runCanvasAdultDirectorNode(cancellable(executor.canvasH3, signal), canvas, director, args.premise, true, project, []);
   if (!graph) throw new Error('Missing storyboard');
   Object.assign(director.data, patch, { status: 'completed' });

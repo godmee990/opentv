@@ -125,6 +125,8 @@ test('adult session routes Pi, summaries and extraction and audits upstream refu
     assert.equal(adult.messages.at(-1)?.modelId, 'byok:openrouter:fixture/adult', adult.error);
     assert.equal(requests.at(-1)?.model, 'fixture/adult');
     assert.deepEqual(names(), [...gpuTools, ...toolNames]);
+    assert.match(resolvePromptSlot('opentv.agent.adult').effectivePrompt,
+      /RunPod cloud GPU.*8199 bridge.*never on the host PC GPU.*opentv_v2_runpod_status/);
     assert.match(requests.at(-1)!.messages[0].content, /opentv_v2_runpod_status.*opentv_v2_runpod_provision.*opentv_v2_runpod_terminate/);
     assert.match(requests.at(-1)!.messages[0].content, /一键开机 RunPod/);
     assert.match(JSON.stringify(requests.at(-1)), /contentRating.{1,8}adult/);
@@ -243,17 +245,22 @@ test('bilingual home launch carries adult mode to canvas and exposes the model f
   const { executablePath } = browserTestConfig;
   if (!executablePath) return t.skip('Requires Edge or Chrome');
   const { studio, fixture, state } = await setup(t);
-  state.calls = async () => toolNames.map((name, index) =>
-    [name, [{}, {}, { premise: 'Walk' }, { videoNodeId: 'missing', title: 'Edit' }, { scriptNodeId: 'missing' }][index]]);
+  const compute = studio.agentRuntime.compute!;
+  t.mock.method(compute, 'getStatus', async () => ({ settings: { apiKeyConfigured: false } }));
+  t.mock.method(compute, 'previewProvision', async () => { throw Error('Offline fixture'); });
+  state.calls = async () => [...toolNames, ...gpuTools].map((name, index) =>
+    [name, [{}, {}, { premise: 'Walk' }, { videoNodeId: 'missing', title: 'Edit' }, { scriptNodeId: 'missing' }][index] ?? {}]);
   const { url } = await studio.listen(0, '127.0.0.1');
   const browser = await fixture.launchBrowser({ executablePath, headless: true, args: ['--disable-gpu'] });
   for (const [locale, normal, adult, field, labels, expected] of [
     ['en-US', 'Mode: Normal', 'Mode: Adult', 'Adult Agent Chat Model',
       ['Start RunPod', 'Reconnect 8199', 'Terminate & stop billing'],
-      ['Search Available LoRAs', 'Search the Pose Library', 'Build Adult Storyboard', 'Update adult shot', 'Expand Prompts and Render Adult Shots in Sequence']],
+      ['Check RunPod GPU status', 'Launch RunPod GPU', 'Terminate RunPod GPU',
+        'Search Available LoRAs', 'Search the Pose Library', 'Build Adult Storyboard', 'Update adult shot', 'Expand Prompts and Render Adult Shots in Sequence']],
     ['zh-CN', '模式：正常', '模式：成人', '成人 Agent 对话模型',
       ['一键开机 RunPod', '重连 8199', '销毁止费'],
-      ['检索可用 LoRA', '检索动作姿势库', '搭建成人分镜画布', '修改成人分镜配置', '扩写并串联生成成人视频']],
+      ['查看 RunPod 算力状态', '一键开机 RunPod', '销毁 RunPod 止费',
+        '检索可用 LoRA', '检索动作姿势库', '搭建成人分镜画布', '修改成人分镜配置', '扩写并串联生成成人视频']],
   ] as const) {
     await studio.providers.updateUserSettings({ locale });
     const page = await browser.newPage();
