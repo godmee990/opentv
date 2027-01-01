@@ -19,7 +19,7 @@ import RiUpload2Line from 'open-design-ui/icons/upload-2-line';
 import { Button } from 'open-design-ui/button';
 import { IconButton } from 'open-design-ui/icon-button';
 import { useNavigate } from 'react-router';
-import type { AgentPermissionMode } from '@shared/agent-types';
+import type { AgentContentSettings, AgentPermissionMode } from '@shared/agent-types';
 import { getAgentModelItems } from '@shared/agent-utils';
 import {
   HOME_IMPORT_ACCEPT,
@@ -137,7 +137,7 @@ export function HomeView() {
   const [isImportDragOver, setIsImportDragOver] = useState(false);
   const [executionMode, setExecutionMode] = useState<AgentExecutionMode>('auto');
   const [localPermissionMode, setPermissionMode] = useState<AgentPermissionMode | null>(null);
-  const [contentRating, setContentRating] = useState<'normal' | 'adult'>('normal');
+  const [contentRating, setContentRating] = useState<NonNullable<AgentContentSettings['contentRating']>>('auto');
   const [manualModel, setManualModel] = useState(false);
   const userPermissionMode = useAppStore((s) => s.userSettings.permissionMode);
   const permissionMode: AgentPermissionMode = localPermissionMode ?? userPermissionMode ?? 'auto';
@@ -859,7 +859,7 @@ export function HomeView() {
                   title={t.agentStatus.change}
                 >
                   <RiShieldCheckLine size={11} />
-                  <span>{permissionMode === 'on-request' ? t.agentStatus.step : t.agentStatus.auto}</span>
+                  <span>{permissionMode === 'on-request' ? t.agentStatus.step : t.agentStatus.autoApprove}</span>
                 </Button>
                 <ContentMode rating={contentRating} onChange={setContentRating} />
                 {executionMode !== 'auto' && (
@@ -1235,7 +1235,7 @@ export function HomeView() {
                         setPermissionMode('auto');
                       }}
                     >
-                      {t.agentStatus.auto}
+                      {t.agentStatus.autoApprove}
                     </Button>
                   </div>
                   <p className="otv-composer-settings-hint">

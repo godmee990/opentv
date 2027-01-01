@@ -60,7 +60,7 @@ export async function callOpenRouter(config: Router, audit: ReturnType<typeof au
       const choice = data?.choices?.[0];
       const error = data?.error ?? choice?.error;
       const text = choice?.message?.content ?? choice?.message?.refusal;
-      const refused = !!choice?.message?.refusal || ['content_filter', 'refusal'].includes(choice?.finish_reason);
+      const refused = !!choice?.message?.refusal || /^(content_filter|refusal|safety|prohibited_content|blocklist|image_safety)$/i.test(choice?.finish_reason);
       if (choice?.finish_reason === 'error') {
         record.rawResponse = {
           text: typeof text === 'string' ? text : '', finishReason: 'error', usage: data.usage, modelReturned: data.model,

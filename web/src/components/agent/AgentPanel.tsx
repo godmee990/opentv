@@ -1951,7 +1951,7 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
                   data-active={currentPermissionMode === 'auto' || undefined}
                   onClick={() => void handleUpdatePermissionMode('auto')}
                 >
-                  {t.agentStatus.auto}
+                  {t.agentStatus.autoApprove}
                 </Button>
               </div>
               <p className="otv-composer-settings-hint">
@@ -2091,7 +2091,7 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
               title={t.agentStatus.change}
             >
               <RiShieldCheckLine size={11} />
-              <span>{currentPermissionMode === 'on-request' ? t.agentStatus.step : t.agentStatus.auto}</span>
+              <span>{currentPermissionMode === 'on-request' ? t.agentStatus.step : t.agentStatus.autoApprove}</span>
             </PopoverTrigger>
             <SessionContentMode session={activeSession} projectId={activeProjectId} canvasId={activeCanvasId}
               agentId={currentAgentId} modelId={currentModelId} />

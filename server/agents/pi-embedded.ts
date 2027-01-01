@@ -1,4 +1,5 @@
 import { requiresRunPodApproval } from '../../shared/v2/runpod.ts';
+import { turnRating } from './adult-mode.ts';
 import { auditPiResponse } from './pi-audit.ts';
 import { promptDirectory, resolvePromptSlot } from '../v2/prompt-registry.ts';
 import { amrHeaders } from '../providers/amr-request.ts';
@@ -315,7 +316,7 @@ async function executeTurn(turn: PiTurn): Promise<void> {
   });
 
   await turn.callbacks.onModelResolved?.(assistantMsg.modelId);
-  const agentDeps = { ...deps, contentRating: session.contentRating };
+  const agentDeps = { ...deps, contentRating: turnRating(session) };
   if (session.contentRating === 'adult') agentDeps.locale = turn.language.locale;
   const tools = [...createOpenTvAgentTools(agentDeps), ...turn.extraTools].filter((tool) => modeAllows(context.mode, tool.name));
   const director = OPENTV_MCP_RESOURCES.find((item) => item.name === 'opentv-director')!;

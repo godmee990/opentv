@@ -1025,7 +1025,7 @@ export type AppEventType =
   | 'agent:tool'
   | 'agent:done'
   | 'agent:error'
-  | 'agent:session';
+  | 'agent:session' | 'session:updated';
 
 export interface AppEvent {
   type: AppEventType;

@@ -1,5 +1,6 @@
 import { requiresRunPodApproval } from '../../shared/v2/runpod.ts';
-import { adultChatOverride, adultModel, framedPrompt } from './adult-mode.ts';
+import { decideContentRating } from './adult-decision.ts';
+import { adultChatOverride, adultModel, framedPrompt, modelAfterRatingChange, nativeContentModel, turnRating } from './adult-mode.ts';
 import { outputLocale } from '../../shared/output-language.ts';
 import { resolvePromptSlot } from '../v2/prompt-registry.ts';
 import { inLibrary, mkdir, rmdir, rm, writeFile, mkdtemp, readdir, readFile, stat } from '../projects/project-files.ts';
@@ -1342,7 +1343,7 @@ export class AgentRuntime {
       session.state = 'idle';
       dirty = true;
     }
-    if (session.contentRating !== 'adult') session.contentRating = 'normal';
+    if (session.contentRating !== 'adult' && session.contentRating !== 'auto') session.contentRating = 'normal';
     if (!session.permissionMode) {
       session.permissionMode = 'auto';
       dirty = true;
@@ -1527,12 +1528,11 @@ export class AgentRuntime {
     const defaults = !input.permissionMode || autoAdult || (!input.modelId && agentId === NATIVE_AGENT_ID)
       ? await this.providers.getUserSettings()
       : undefined;
-    const modelId = autoAdult
-      ? adultChatOverride({ contentRating: 'adult', modelId: '' }) ||
-        (defaults?.defaultAgent?.agentId === NATIVE_AGENT_ID && defaults.defaultAgent.modelId) || defaults?.defaultModels?.text || ''
-      : input.modelId || (agentId === NATIVE_AGENT_ID ? defaults?.defaultModels?.text || '' : 'default');
+    const auto = input.contentRating === 'auto' && agentId === NATIVE_AGENT_ID && !input.textOnlyTarget;
+    const modelId = autoAdult ? adultChatOverride({ contentRating: 'adult', modelId: '' }) || nativeContentModel(defaults)
+      : input.modelId || (auto ? nativeContentModel(defaults) : agentId === NATIVE_AGENT_ID ? defaults?.defaultModels?.text || '' : 'default');
     const first = input.firstTurn;
-    if (first && agentId === NATIVE_AGENT_ID && !input.id && !input.textOnlyTarget) {
+    if (first && !(auto && this.usePi()) && agentId === NATIVE_AGENT_ID && !input.id && !input.textOnlyTarget) {
       if (this.closing) throw new TurnInProgressError('Agent session is closing');
       const signal = connection ? AbortSignal.any([lifetime, connection]) : lifetime;
       const { textModelOverride } = await this.resolveMentions(projectId, resolvedCanvasId, first.models,
@@ -1549,7 +1549,7 @@ export class AgentRuntime {
       ...(title ? { title, titleCustomized: true } : { title: (await this.projectStore.creationNames(input.locale)).session }),
       agentId,
       modelId,
-      contentRating: input.contentRating === 'adult' ? 'adult' : 'normal',
+      contentRating: input.contentRating ?? 'normal',
       manualModel: input.manualModel === true && modelId !== 'default',
       reasoning: input.reasoning,
       mode: target.agentSourceCanvasId && input.mode !== 'plan' ? 'canvas-only' : input.mode || 'auto',
@@ -1582,7 +1582,7 @@ export class AgentRuntime {
     sessionId: string,
     patch: UpdateAgentSessionPatch,
   ): Promise<AgentSession | null> {
-    if (!patch.modelId && !patch.agentId && patch.contentRating !== 'adult') return this.applySessionPatch(projectId, sessionId, patch);
+    if (!patch.modelId && !patch.agentId && !patch.contentRating) return this.applySessionPatch(projectId, sessionId, patch);
     const key = runKey(projectId, sessionId);
     if (this.funding.cancel(key)) await this.starting.get(key);
     if (this.selecting.has(key) || this.starting.has(key) || this.preparing.has(key)) throw new SessionProviderMismatchError();
@@ -1604,11 +1604,8 @@ export class AgentRuntime {
     const agentId = typeof patch.agentId === 'string' ? patch.agentId.trim() : '';
     const nextAgent = agentId ? resolveAgentIdAlias(agentId) : session.agentId;
     let nextModel = modelId || session.modelId;
-    if (patch.contentRating === 'adult' && nextAgent === NATIVE_AGENT_ID && !session.textOnly && !session.textTarget &&
-        !session.messages.length && session.state === 'idle' && !modelId && !session.manualModel) {
-      const defaults = await this.providers.getUserSettings();
-      nextModel = adultChatOverride({ ...session, contentRating: 'adult' }, undefined,
-        defaults.defaultAgent?.modelId, defaults.defaultModels?.text) || nextModel;
+    if (patch.contentRating && nextAgent === NATIVE_AGENT_ID && !session.textOnly && !modelId && !session.manualModel) {
+      nextModel = modelAfterRatingChange(session, patch.contentRating, await this.providers.getUserSettings()) ?? nextModel;
     }
     if (session.textOnly && (nextAgent !== NATIVE_AGENT_ID || nextModel !== session.modelId)) {
       throw new SessionProviderMismatchError();
@@ -1632,7 +1629,7 @@ export class AgentRuntime {
     if (typeof patch.mode === 'string') {
       session.mode = patch.mode;
     }
-    if (patch.contentRating === 'adult' || patch.contentRating === 'normal') session.contentRating = patch.contentRating;
+    if (patch.contentRating !== undefined) session.contentRating = patch.contentRating;
     if (modelId) session.manualModel = modelId !== 'default' && (patch.manualModel ??
       modelId !== (await this.providers.getUserSettings()).defaultAgent?.modelId);
     if (typeof patch.permissionMode === 'string') {
@@ -3205,7 +3202,7 @@ export class AgentRuntime {
           createWorkflowProviderAdapter(this.providers),
           projectId,
           {
-            ...options, locale, contentRating: session.contentRating,
+            ...options, locale, contentRating: turnRating(session),
             conversationKey: conversationKey(session),
             text: sourceText || undefined,
             canvasId: defaultCanvasId,
@@ -4557,6 +4554,28 @@ export class AgentRuntime {
       input = queued;
     }
     await this.assertAndBindSessionCanvas(projectId, session, input.canvasId);
+    const abortController = new AbortController();
+    if (input.signal) {
+      if (input.signal.aborted) abortController.abort();
+      else input.signal.addEventListener('abort', () => abortController.abort(), { once: true });
+    }
+    const native = session.agentId === NATIVE_AGENT_ID;
+    const pi = native && this.usePi();
+    const language = await this.resolveLanguage(input.locale, native);
+    const { attachmentOnly } = await import('./turn-language.ts');
+    if (attachmentOnly(input)) input = { ...input, content: '' };
+    const content = () => input.content.trim() || (input.attachments?.length
+      ? language.copy.files.replace('{files}', () => input.attachments!.map(a => a.name).join(language.copy.separator)) : '');
+    if (!existingRun && pi && session.contentRating === 'auto' && !session.textOnly && content()) {
+      const signal = combineAdmissionSignal(abortController.signal, prepareSignal);
+      if (await decideContentRating(content(), signal) === 'adult') {
+        session.contentRating = 'adult';
+        session.updatedAt = new Date().toISOString();
+        await this.saveSession(session);
+        this.emitSessionSnapshot(session);
+        emitEvent({ type: 'session:updated', projectId, sessionId, canvasId: session.canvasId, payload: { session } });
+      }
+    }
     input = checkSessionProvider(session, input);
     await this.checkTextBinding(session, input);
     const canvas = await this.turnCanvas(projectId, session.canvasId, input);
@@ -4581,13 +4600,8 @@ export class AgentRuntime {
       session.threadId = undefined;
     }
     if (input.modelId !== undefined) session.modelId = input.modelId;
-    const native = session.agentId === NATIVE_AGENT_ID;
-    const pi = native && this.usePi();
     const sameOrigin = (m: { agentId?: string; canvasId?: string }) =>
       m.agentId === session.agentId && m.canvasId === canvas.id;
-    const { attachmentOnly } = await import('./turn-language.ts');
-    if (attachmentOnly(input)) input = { ...input, content: '' };
-    const language = await this.resolveLanguage(input.locale, native);
     const resolved: ResolvedMentions = session.textOnly ? { contextLines: [], preferredMediaModels: [], localImagePaths: [] } : await this.resolveMentions(projectId, canvas.id, input.content, input.mentions, [], canvas,
       input.attachments, pi && !input.mentions?.some(m => m.kind === 'model') && !/@model:/i.test(input.content));
     const switchedModel = native ? undefined : await readSwitchedAgentModel(session.agentId);
@@ -4616,11 +4630,6 @@ export class AgentRuntime {
       if (preview.blocked) throw new DirectorShortfallError('Insufficient balance.');
       selection = preview.selection;
     }
-    const abortController = new AbortController();
-    if (input.signal) {
-      if (input.signal.aborted) abortController.abort();
-      else input.signal.addEventListener('abort', () => abortController.abort(), { once: true });
-    }
     prepareSignal?.throwIfAborted();
     if (!session.textOnly && session.agentId === NATIVE_AGENT_ID && session.mode !== 'plan') {
       input = {
@@ -4629,11 +4638,7 @@ export class AgentRuntime {
       };
     }
     prepareSignal?.throwIfAborted();
-    const effectiveContent =
-      input.content.trim() ||
-      (input.attachments?.length
-        ? language.copy.files.replace('{files}', () => input.attachments!.map(a => a.name).join(language.copy.separator))
-        : '');
+    const effectiveContent = content();
     const userMsg: AgentMessage = {
       id: `msg-${randomUUID().slice(0, 8)}`, role: 'user', content: effectiveContent,
       createdAt: new Date().toISOString(), status: 'completed',
@@ -4678,7 +4683,7 @@ export class AgentRuntime {
     const project = await this.projectStore.getProject(projectId);
     const buildTurn = (canvas: CanvasDocument) => session.textOnly ? userMsg.content : buildTurnContext({
       adultDir: session.contentRating === 'adult' ? this.executor?.canvasH3.dir : undefined,
-      project, canvas, contentRating: session.contentRating, mode: effectiveMode, selectedNodeIds: selected, explicitSettings: input.explicitSettings,
+      project, canvas, contentRating: turnRating(session), mode: effectiveMode, selectedNodeIds: selected, explicitSettings: input.explicitSettings,
       decisions, summary, choiceCardResponse: input.choiceCardResponse,
       previousMessages: stdinHistory && !session.threadId ? prior.filter(m => m.role === 'user') : undefined,
       recentHistory: oneShot || leadingReplies.length
@@ -5133,7 +5138,7 @@ export class AgentRuntime {
           prompt: context.turn, prior: context.prior,
           assistantMsg: { id: messageId, role: 'assistant', content: '', createdAt: new Date().toISOString() },
           deps: {
-            compute: this.compute, contentRating: turn.contentRating, conversationKey: conversationKey(turn), turn: context.guard, locale: context.language.creationLocale,
+            compute: this.compute, contentRating: turnRating(turn), conversationKey: conversationKey(turn), turn: context.guard, locale: context.language.creationLocale,
             projectStore: this.projectStore, providers: this.providers, templateStore: this.templateStore, skillStore: this.skillStore,
             tracker: this.tracker,
             trackingContext: turnTrackingContext,

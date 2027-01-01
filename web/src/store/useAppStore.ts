@@ -849,7 +849,7 @@ export interface AppState extends ConfirmationState {
     explicitSettings?: AgentExplicitSettings;
     reasoning?: string;
     mode?: AgentExecutionMode;
-    contentRating?: 'normal' | 'adult';
+    contentRating?: AgentSession['contentRating'];
     manualModel?: boolean;
     permissionMode?: AgentPermissionMode;
     mentions?: MentionItem[];
@@ -4111,7 +4111,7 @@ function createAppStore(
     if (resolvedCanvasId) bumpSessionLoadSeq(canvasKey(projectId, resolvedCanvasId));
     bumpSessionLoadSeq(`project:${projectId}`);
     const session = await api.createAgentSession(projectId, {
-      ...opts, locale: opts?.locale ?? get().locale,
+      ...opts, contentRating: opts?.contentRating ?? 'auto', locale: opts?.locale ?? get().locale,
       permissionMode: opts?.permissionMode ?? get().userSettings.permissionMode,
       canvasId: resolvedCanvasId,
     }, get().standalone ? get().accountStatus?.accountScope : undefined, signal);

@@ -27,13 +27,17 @@ async function setup(t: TestContext) {
   const settings = settingsStore(dir);
   settings.update({ openrouter: { adultAgentModel: 'fixture/adult', sensitiveModel: 'fixture/sensitive', defaultModel: 'fixture/normal' } });
   const requests: { model: string; tools: { function: { name: string } }[]; messages: { content: string }[] }[] = [];
-  const state = { status: 200, finish: 'stop', reply: 'Director reply',
+  const state = { decision: 'normal', status: 200, finish: 'stop', reply: 'Director reply',
     calls: async (): Promise<[string, object][]> => [] };
   t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
     if (!String(url).endsWith('/chat/completions')) return Response.json({ data:
       ['normal', 'adult', 'sensitive'].map(id => ({ id: 'fixture/' + id, modality: 'text' })) });
     const body = JSON.parse(String(init?.body));
     requests.push(body);
+    if (body.model === 'google/gemini-3.5-flash' && !body.stream) {
+      return state.decision === '403' ? new Response('', { status: 403 })
+        : Response.json({ choices: [{ message: { content: JSON.stringify({ rating: state.decision }) } }] });
+    }
     if (state.status !== 200) return Response.json({ error: { message: 'Moderation denied. Authorization: Bearer fake-private' } },
       { status: state.status });
     if (!body.stream) return Response.json({ choices: [{ message: { content: '[]' } }] });
@@ -84,6 +88,44 @@ test('signed-out adult Pi turns use OpenRouter for new, switched and persisted d
     const manual = await runtime.createSession(project.id, { contentRating: 'adult', modelId, manualModel: true });
     await runtime.sendMessage(project.id, manual.id, { content: 'Write a scene' });
     assert.equal(requests.at(-1)?.model, 'fixture/normal');
+  });
+});
+
+test('Auto rechecks normal Pi turns and persists the switch before the adult reply', async t => {
+  const { studio, settings, dir, requests, state } = await setup(t);
+  settings.update({ openrouter: { apiKey: 'fixture-key', adultAgentModel: 'x-ai/grok-4.20' } });
+  await studio.providers.updateUserSettings({ defaultModels: { text: bare } });
+  const { project } = await studio.store.createProject({ name: 'Test' });
+  const runtime = studio.agentRuntime;
+  await withPromptDirectory(dir, async () => {
+    const session = await runtime.createSession(project.id, { contentRating: 'auto', firstTurn: { models: '' } });
+    assert.equal(session.modelId, modelId);
+    const run = (id: string) => runtime.sendMessage(project.id, id, { content: 'Write a scene', fundingPreview: {} });
+    const normal = await run(session.id);
+    assert.equal(normal.contentRating, 'auto');
+    assert.equal(normal.messages.at(-1)?.modelId, modelId, normal.error);
+    assert.ok(!requests.at(-1)?.tools.some(tool => toolNames.includes(tool.function.name)));
+    const updates: string[] = [];
+    const off = eventBus.subscribe(event => {
+      if (event.type === 'session:updated' && event.sessionId) updates.push(event.sessionId);
+    });
+    t.after(off);
+    const legacy = await runtime.createSession(project.id, { contentRating: 'auto', modelId: bare, firstTurn: { models: '' } });
+    for (const [id, decision] of [[session.id, 'adult'], [legacy.id, '403']]) {
+      state.decision = decision;
+      const result = await run(id);
+      assert.equal((await runtime.getSession(project.id, id))?.contentRating, 'adult');
+      assert.equal(result.messages.at(-1)?.modelId, grok, result.error);
+      assert.equal(result.error, undefined);
+      assert.equal(requests.at(-1)?.model, 'x-ai/grok-4.20');
+      for (const name of toolNames) assert.ok(requests.at(-1)?.tools.some(tool => tool.function.name === name));
+    }
+    assert.deepEqual(updates, [session.id, legacy.id]);
+    for (const contentRating of ['normal', 'adult'] as const) {
+      const manual = await runtime.createSession(project.id, { contentRating, modelId });
+      await run(manual.id);
+    }
+    assert.equal(requests.filter(r => r.model === 'google/gemini-3.5-flash').length, 3);
   });
 });
 
@@ -241,6 +283,42 @@ test('adult Pi requires separate RunPod decisions in automatic mode', { timeout:
   });
 });
 
+test('Home and Canvas keep Auto until the first blocked decision in both languages', async t => {
+  const { executablePath } = browserTestConfig;
+  if (!executablePath) return t.skip('Requires Edge or Chrome');
+  const { studio, settings, fixture, state } = await setup(t);
+  settings.update({ openrouter: { apiKey: 'fixture-key' } });
+  const { url } = await studio.listen(0, '127.0.0.1');
+  const browser = await fixture.launchBrowser({ executablePath, headless: true, args: ['--disable-gpu'] });
+  for (const [locale, auto, adult] of [['en-US', 'Mode: Auto', 'Mode: Adult'], ['zh-CN', '模式：自动', '模式：成人']] as const) {
+    await studio.providers.updateUserSettings({ locale });
+    const page = await browser.newPage();
+    const errors: string[] = [];
+    page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+    page.on('pageerror', e => errors.push(String(e)));
+    page.setDefaultTimeout(12000);
+    state.decision = 'normal';
+    state.reply = 'First reply';
+    await page.goto(url, { waitUntil: 'networkidle2' });
+    const chip = (rating: string) => page.$eval('[data-content-rating="' + rating + '"]', el => el.textContent);
+    assert.equal(await chip('auto'), auto);
+    await page.type('[data-testid="home-composer-input"]', 'First scene');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.body.innerText.includes('First reply'));
+    assert.equal(await chip('auto'), auto);
+    state.decision = '403';
+    state.reply = 'Second reply';
+    await page.type('.otv-agent-composer textarea', 'Next scene');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.body.innerText.includes('Second reply'));
+    assert.equal(await chip('adult'), adult);
+    await page.reload({ waitUntil: 'networkidle2' });
+    assert.equal(await chip('adult'), adult);
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});
+
 test('bilingual home launch carries adult mode to canvas and exposes the model field', async t => {
   const { executablePath } = browserTestConfig;
   if (!executablePath) return t.skip('Requires Edge or Chrome');
@@ -252,12 +330,12 @@ test('bilingual home launch carries adult mode to canvas and exposes the model f
     [name, [{}, {}, { premise: 'Walk' }, { videoNodeId: 'missing', title: 'Edit' }, { scriptNodeId: 'missing' }][index] ?? {}]);
   const { url } = await studio.listen(0, '127.0.0.1');
   const browser = await fixture.launchBrowser({ executablePath, headless: true, args: ['--disable-gpu'] });
-  for (const [locale, normal, adult, field, labels, expected] of [
-    ['en-US', 'Mode: Normal', 'Mode: Adult', 'Adult Agent Chat Model',
+  for (const [locale, auto, normal, adult, field, labels, expected] of [
+    ['en-US', 'Mode: Auto', 'Mode: Normal', 'Mode: Adult', 'Adult Agent Chat Model',
       ['Start RunPod', 'Reconnect 8199', 'Terminate & stop billing'],
       ['Check RunPod GPU status', 'Launch RunPod GPU', 'Terminate RunPod GPU',
         'Search Available LoRAs', 'Search the Pose Library', 'Build Adult Storyboard', 'Update adult shot', 'Expand Prompts and Render Adult Shots in Sequence']],
-    ['zh-CN', '模式：正常', '模式：成人', '成人 Agent 对话模型',
+    ['zh-CN', '模式：自动', '模式：正常', '模式：成人', '成人 Agent 对话模型',
       ['一键开机 RunPod', '重连 8199', '销毁止费'],
       ['查看 RunPod 算力状态', '一键开机 RunPod', '销毁 RunPod 止费',
         '检索可用 LoRA', '检索动作姿势库', '搭建成人分镜画布', '修改成人分镜配置', '扩写并串联生成成人视频']],
@@ -283,9 +361,19 @@ test('bilingual home launch carries adult mode to canvas and exposes the model f
       await page.waitForFunction(label => document.querySelector('[data-content-rating]')?.textContent === label, {}, value);
       assert.doesNotMatch(await page.evaluate(() => document.body.innerText), /\uFFFD/);
     };
-    await check(normal);
-    await page.click('[data-content-rating]');
-    await check(adult);
+    const cycle = async () => {
+      for (const [rating, label] of [['auto', auto], ['normal', normal], ['adult', adult]]) {
+        if (rating !== 'auto') await page.click('[data-content-rating]');
+        await check(label);
+        await page.waitForSelector('[data-content-rating="' + rating + '"]:enabled');
+        for (const width of [960, 1280, 1440, 1920]) {
+          await page.setViewport({ width, height: 900 });
+          assert.ok(await page.$eval('[data-content-rating]', el => el.scrollWidth <= el.clientWidth &&
+            document.documentElement.scrollWidth <= innerWidth), locale + rating + width);
+        }
+      }
+    };
+    await cycle();
     await page.type('[data-testid="home-composer-input"]', 'Make a scene');
     await page.keyboard.press('Enter');
     await page.waitForSelector('[data-testid="agent-output-language"]');
@@ -316,9 +404,7 @@ test('bilingual home launch carries adult mode to canvas and exposes the model f
       }
     }
     await page.click('[data-content-rating]');
-    await check(normal);
-    await page.click('[data-content-rating]');
-    await check(adult);
+    await cycle();
     await page.reload({ waitUntil: 'networkidle2' });
     await check(adult);
     await page.goto(url + '/settings/v2', { waitUntil: 'networkidle2' });

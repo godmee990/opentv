@@ -15,6 +15,10 @@ export interface CreateSessionInput extends AgentContentSettings {
   canvasId?: string;
 }
 
+export function validContentRating(value: unknown): boolean {
+  return value === undefined || value === 'auto' || value === 'normal' || value === 'adult';
+}
+
 export function validFirstTurn(value: unknown): boolean {
   if (value === undefined) return true;
   if (!value || typeof value !== 'object') return false;

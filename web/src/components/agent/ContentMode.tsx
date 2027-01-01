@@ -11,10 +11,12 @@ export function ContentMode({ rating, onChange, disabled }: {
 }) {
   const t = useI18n();
   const adult = rating === 'adult';
+  const next = { auto: 'normal', normal: 'adult', adult: 'auto' } as const;
   return (
     <Button variant="plain" type="button" data-content-rating={rating} disabled={disabled}
       className={adult ? 'otv-mode-status-chip is-confirm' : 'otv-mode-status-chip'}
-      aria-pressed={adult} onClick={() => onChange(adult ? 'normal' : 'adult')}>
+      title={rating === 'auto' ? t.agentStatus.autoTitle : t.agentStatus[next[rating]]}
+      onClick={() => onChange(next[rating])}>
       {t.agentStatus[rating]}
     </Button>
   );
@@ -37,5 +39,5 @@ export function SessionContentMode({ session, projectId, canvasId, agentId, mode
       setSaving(false);
     }
   };
-  return <ContentMode rating={session?.contentRating ?? 'normal'} onChange={change} disabled={saving || !projectId} />;
+  return <ContentMode rating={session?.contentRating ?? 'auto'} onChange={change} disabled={saving || !projectId} />;
 }

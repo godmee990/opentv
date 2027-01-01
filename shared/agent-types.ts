@@ -1,5 +1,5 @@
 export interface AgentContentSettings {
-  contentRating?: 'normal' | 'adult';
+  contentRating?: 'auto' | 'normal' | 'adult';
   manualModel?: boolean;
 }
 

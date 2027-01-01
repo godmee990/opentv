@@ -89,7 +89,7 @@ import {
 import { confirmRun, reviewRun } from './workflows/run-review.ts';
 import type { RunConfirmation } from '../shared/run-review.ts';
 import { type ExpectedVideoSpecs, parseWorkflowScope } from '../shared/workflow-scope.ts';
-import { validFirstTurn, type CreateSessionInput, type UpdateAgentSessionPatch } from '../shared/agent-session-utils.ts';
+import { validContentRating, validFirstTurn, type CreateSessionInput, type UpdateAgentSessionPatch } from '../shared/agent-session-utils.ts';
 import { AgentRuntime, readSwitchedAgentModel, type SendAgentMessageInput } from './agents/runtime.ts';
 import { isRequestAbort, readAgentInput, readStopRequest } from './agents/turn-request.ts';
 import { closeEventStreamOnAbort, emitEvent, eventBus } from './events.ts';
@@ -2729,7 +2729,8 @@ export async function createServer(
 
   api.post('/projects/:id/agent/sessions', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as CreateSessionInput;
-    if (!body || !validFirstTurn(body.firstTurn)) return c.json({ error: 'Invalid first turn.' }, 400);
+    if (!body || !validContentRating(body.contentRating)) return c.json({ error: 'Invalid content rating.' }, 400);
+    if (!validFirstTurn(body.firstTurn)) return c.json({ error: 'Invalid first turn.' }, 400);
     const session = await agentRuntime.createSession(c.req.param('id'), body, c.req.header('X-OpenTV-Account-Scope'), c.req.raw.signal);
     return c.json({ session }, 201);
   });
@@ -2747,11 +2748,8 @@ export async function createServer(
 
   api.patch('/projects/:id/agent/sessions/:sid', async (c) => {
     const body = (await c.req.json().catch(() => ({}))) as UpdateAgentSessionPatch;
-    const session = await agentRuntime.updateSession(
-      c.req.param('id'),
-      c.req.param('sid'),
-      body,
-    );
+    if (!body || !validContentRating(body.contentRating)) return c.json({ error: 'Invalid content rating.' }, 400);
+    const session = await agentRuntime.updateSession(c.req.param('id'), c.req.param('sid'), body);
     if (!session) {
       return c.json({ error: 'Session not found' }, 404);
     }
