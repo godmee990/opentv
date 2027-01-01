@@ -849,6 +849,8 @@ export interface AppState extends ConfirmationState {
     explicitSettings?: AgentExplicitSettings;
     reasoning?: string;
     mode?: AgentExecutionMode;
+    contentRating?: 'normal' | 'adult';
+    manualModel?: boolean;
     permissionMode?: AgentPermissionMode;
     mentions?: MentionItem[];
   }) => Promise<ProjectMetadata>;
@@ -995,16 +997,7 @@ export interface AppState extends ConfirmationState {
   updateAgentSession: (
     projectId: string,
     sessionId: string,
-    patch: {
-      localDraft?: AgentSession['localDraft'] | null;
-      title?: string;
-      pinned?: boolean;
-      agentId?: string;
-      modelId?: string;
-      reasoning?: string;
-      mode?: AgentExecutionMode;
-      permissionMode?: AgentPermissionMode;
-    },
+    patch: import('@shared/agent-session-utils').UpdateAgentSessionPatch,
   ) => Promise<AgentSession | null>;
   deleteAgentSession: (projectId: string, sessionId: string) => Promise<void>;
   startAgentTurn: (
@@ -2129,6 +2122,7 @@ function createAppStore(
         explicitSettings: input.explicitSettings,
         reasoning: input.reasoning,
         mode: effectiveMode,
+        contentRating: input.contentRating, manualModel: input.manualModel,
         permissionMode: effectivePermissionMode,
         mentions: input.mentions?.length ? input.mentions : undefined,
         attachments: uploadedAttachments.length ? uploadedAttachments : undefined,

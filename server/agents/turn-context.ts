@@ -1,4 +1,5 @@
 import { resolvePromptSlot } from '../v2/prompt-registry.ts';
+import { adultSummaries } from './adult-summary.ts';
 import { assessPortraitInput } from '../../shared/portrait-policy.ts';
 import type { AgentExplicitSettings, AgentMessage, CanvasDocument, ProjectMetadata } from '../../shared/types.ts';
 
@@ -10,7 +11,8 @@ function element(name: string, text: string): string {
   return `<${name}>${escaped}</${name}>`;
 }
 
-function workspace(canvas: CanvasDocument, selected: Set<string>) {
+function workspace(canvas: CanvasDocument, selected: Set<string>, dir?: string) {
+  const summarize = adultSummaries(canvas, dir);
   const related = new Set(selected);
   const byId = new Map(canvas.nodes.map(n => [n.id, n]));
   const downstreamEditors = new Set<string>();
@@ -39,6 +41,7 @@ function workspace(canvas: CanvasDocument, selected: Set<string>) {
         id, type, label: data.label?.slice(0, 120), status: data.status, model: data.model,
         providerId: data.providerId, aspectRatio: data.aspectRatio, resolution: data.resolution,
         durationSec: data.durationSec, generateAudio: data.generateAudio, voiceId: data.voiceId,
+        ...summarize(node),
         activeTakeIndex: data.activeTakeIndex, outputAssetIds: data.outputAssets?.slice(0, 4).map(a => a.id),
       };
     }),
@@ -50,6 +53,8 @@ function workspace(canvas: CanvasDocument, selected: Set<string>) {
 export function buildTurnContext(input: {
   project: ProjectMetadata;
   canvas: CanvasDocument;
+  contentRating?: 'normal' | 'adult';
+  adultDir?: string;
   mode: string;
   selectedNodeIds?: string[];
   explicitSettings?: AgentExplicitSettings;
@@ -70,6 +75,7 @@ export function buildTurnContext(input: {
     '<opentv_turn>',
     element('environment', JSON.stringify({
       projectId: project.id, canvasId: canvas.id, canvasName: canvas.name, revision: canvas.revision,
+      ...(input.contentRating === 'adult' && { contentRating: 'adult' }),
       nodeCount: canvas.nodes.length, edgeCount: canvas.edges.length, mode,
     })),
     element('project_context', JSON.stringify({
@@ -92,7 +98,7 @@ export function buildTurnContext(input: {
     })))));
   }
   if (selected.size) {
-    rows.push(element('workspace_context', JSON.stringify(workspace(canvas, selected))));
+    rows.push(element('workspace_context', JSON.stringify(workspace(canvas, selected, input.adultDir))));
     rows.push(element('user_focus', JSON.stringify({ selectedNodeIds: [...selected] })));
     if (selected.size === 1 && canvas.nodes.some(n => n.type === 'stage3d' && selected.has(n.id))) {
       rows.push(element('stage_context', resolvePromptSlot('opentv.agent.stage').effectivePrompt));

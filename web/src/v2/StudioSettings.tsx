@@ -22,6 +22,7 @@ export function StudioSettings() {
   const [civitaiKey, setCivitaiKey] = useState('');
   const [key, setKey] = useState('');
   const [models, setModels] = useState<string[]>([]);
+  const [editingCustom, setEditingCustom] = useState(false);
   const [health, setHealth] = useState<H3Health>();
   const [tab, setTab] = useState<'settings' | 'director' | 'logs' | 'lab' | 'actions' | 'runpod'>('settings');
   const [reference, setReference] = useState<{ assetId: string; lora?: Lora }>();
@@ -53,6 +54,7 @@ export function StudioSettings() {
     setMessage('');
     try {
       const saved = await v2.save(settings, key, savedSettings);
+      setEditingCustom(false);
       setSettings(saved);
       setSavedSettings(saved);
       setKey('');
@@ -83,6 +85,8 @@ export function StudioSettings() {
     }
   }
   const router = settings?.openrouter;
+  const model = router?.adultAgentModel ?? '';
+  const custom = editingCustom || (model !== '' && !t.adultAgentOptions.some(option => option.id === model));
   const h3 = settings?.localH3;
   return <div className="otv-sc-page">
     <div className="otv-sc-page-inner otv-sc-page-inner--wide v2-studio">
@@ -127,7 +131,30 @@ export function StudioSettings() {
                 onChange={e => setSettings({ ...settings, openrouter: { ...router,
                   [name]: numeric ? e.target.valueAsNumber : e.target.value } })} /></label>;
             })}
-            <datalist id="v2-models">{models.map(id => <option key={id} value={id} />)}</datalist>
+            <div className="v2-agent-model">
+              <label>{t.adultAgentModel}
+                <select name="adultAgentModel" value={custom ? '__custom__' : model} aria-describedby="v2-agent-hint"
+                  onChange={e => {
+                    const value = e.target.value;
+                    setEditingCustom(value === '__custom__');
+                    setSettings({ ...settings, openrouter: { ...router, adultAgentModel: value === '__custom__' ? '' : value } });
+                  }}>
+                  <option value="">{t.adultAgentFallback}</option>
+                  <optgroup label={t.adultAgentGroup}>
+                    {t.adultAgentOptions.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+                  </optgroup>
+                  <option value="__custom__">{t.adultAgentCustom}</option>
+                </select>
+              </label>
+              {custom && <input list="v2-models" name="customAdultAgentModel" aria-label={t.adultAgentCustom}
+                placeholder={t.adultAgentCustom} value={model} onChange={e => {
+                  setEditingCustom(true);
+                  setSettings({ ...settings, openrouter: { ...router, adultAgentModel: e.target.value } });
+                }} />}
+              <small id="v2-agent-hint">{t.adultAgentHint}</small>
+            </div>
+            <datalist id="v2-models">{Array.from(new Set([...t.adultAgentOptions.map(option => option.id), ...models]))
+              .map(id => <option key={id} value={id} />)}</datalist>
           </div>
           <div className="v2-actions">
             <Button onClick={() => run('save')}>{t.save}</Button>

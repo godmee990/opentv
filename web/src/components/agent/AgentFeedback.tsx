@@ -129,6 +129,7 @@ export function AgentErrorNotice({ error, partialAnswer, preview }: {
     return <div role="alert">{copy.slow}</div>;
   }
   if (error.code === 'workspace_unavailable') return <div role="alert">{workspaceUnavailable[locale]}</div>;
+  if (error.code === 'openrouter_error') return <div role="alert">{error.message} {copy.routerHint}</div>;
   if (error.code === 'model_unavailable') {
     return <div role="alert">{copy.model}</div>;
   }

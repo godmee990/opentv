@@ -1,3 +1,4 @@
+import { adultAgentOptions } from '../../../shared/v2/adult-agent-models.ts';
 import { canvasAdultZh } from './canvas-adult.ts';
 import { runpodZh } from './runpod.ts';
 import { batchZh } from './batch.ts';
@@ -81,6 +82,12 @@ export const zh = {
     baseUrl: '接口地址',
     defaultModel: '默认多模态模型',
     configured: '已配置', missingKey: '未配置', clearKey: '清除密钥', saveKey: '保存密钥',
+    adultAgentModel: '成人 Agent 对话模型',
+    adultAgentOptions: adultAgentOptions('zh'),
+    adultAgentFallback: '跟随敏感导演模型（留空回落）',
+    adultAgentGroup: '实测推荐（零拒答 + 支持工具调用）',
+    adultAgentCustom: '自定义 OpenRouter 模型 ID…',
+    adultAgentHint: '以上模型均已通过 OpenRouter 工具调用与成年向虚构剧本编排实测。价格按每百万输入/输出 token 计，切换后点击「保存」即生效。',
     sensitiveModel: '敏感内容扩写模型（可选）',
     timeoutMs: '超时（毫秒）',
     maxRetries: '重试次数',
@@ -234,7 +241,7 @@ export const zh = {
   review: { captions: '字幕', version: '版本', download: '下载' },
   exportTask: zhExportTask, editorSave: zhEditorSave, stageActors: zhStageActors,
   editorCaptions: { applyAll: '应用到全部字幕', burnHint: '合成 MP4 时将字幕烧录到画面并生成 .srt 字幕文件' },
-  agentStatus: { output: { zh: '输出：中文', en: '输出：EN' },
+  agentStatus: { normal: '模式：正常', adult: '模式：成人', output: { zh: '输出：中文', en: '输出：EN' },
     step: '逐步确认', auto: '自动放行', change: '点击切换确认策略', unread: (count: number) => `${count} 条未读`,
   },
   scriptShots: scriptShots['zh-CN'],
@@ -250,6 +257,7 @@ export const zh = {
     resume: '继续',
   },
   agentFeedback: {
+    routerHint: '若遇内容限制，可在设置中切换限制较少的成人 Agent 对话模型。',
     dshEmpty: 'DSH 未返回回复，也未完成任何工具调用。请重试。',
     dshPartial: 'DSH 回复不完整。',
     dshFailed: 'DSH 执行失败。请检查命令行工具版本、登录状态和模型配置后重试。',

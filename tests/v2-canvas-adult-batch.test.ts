@@ -105,6 +105,16 @@ test('Dock continuity modes update the script and managed edge without altering 
   }
 });
 
+test('local continuity repair keeps manual links while prioritizing the preceding shot', () => {
+  const { canvas } = fixture();
+  const manual = { id: 'manual', source: 'v1', target: 'v3' };
+  canvas.edges = [...canvas.edges.filter(e => e.target !== 'v3'), manual];
+  const repaired = repairAdultScriptContinuityEdges(canvas, 's', 'v3');
+  assert.ok(repaired.edges.includes(manual));
+  assert.equal(repaired.edges.find(e => e.target === 'v3')?.source, 'v2');
+  assert.equal(repairAdultScriptContinuityEdges(repaired, 's', 'v3'), repaired);
+});
+
 test('rewrite repairs an incorrect video input and a missing script edge', async () => {
   const { canvas, run } = fixture();
   canvas.edges = canvas.edges.filter(e => e.target !== 'v3');

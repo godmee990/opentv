@@ -11,6 +11,7 @@ import workflow from './workflow.json' with { type: 'json' };
 import { auditStore } from './llm-audit-store.ts';
 
 const directory = new AsyncLocalStorage<string>();
+export const promptDirectory = () => directory.getStore();
 export function withPromptDirectory<T>(dir: string, work: () => T) {
   return directory.run(dir, work);
 }
@@ -43,7 +44,7 @@ for (const slotId of Object.keys(info) as Array<keyof typeof info>) {
   }
   definitions.set(slotId, Object.freeze({
     slotId, stageId: stageId as StageId, titleZh, titleEn, sourceRef, baselineText,
-    group: slotId.startsWith('opentv.') ? 'opentv_original'
+    group: slotId === 'opentv.agent.adult' ? 'v2_sensitive' : slotId.startsWith('opentv.') ? 'opentv_original'
       : slotId.endsWith('sensitive_framing') || ['batch_eval', 'action_knowledge', 'rated_director', 'lora_knowledge'].includes(stageId) ? 'v2_sensitive' : 'v2_ref2va',
     triggerEntryPoints: [trigger], inputs, outputContractZh, outputContractEn, impactWarningZh, impactWarningEn,
     purposeZh: copy.using + descriptionZh + '，' + titleZh,

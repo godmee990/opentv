@@ -60,8 +60,22 @@ export function previewToolResult(name: string, value: unknown, chars: number): 
     const catalog = modelPreview(value, chars);
     if (catalog) return catalog;
   }
-  const source = Array.isArray(value) ? { items: value, totalCount: value.length } : record(value);
+  const source: Data = Array.isArray(value) ? { items: value, totalCount: value.length } : { ...record(value) };
   const meta = { partial: true, originalChars: chars };
+  const canvas = record(source.canvas);
+  const node = record(source.node);
+  if (node.adultSummary || (Array.isArray(canvas.nodes) && canvas.nodes.some(n => record(n).adultSummary))) {
+    const compact = (value: unknown) => {
+      const { id, type, data, adultSummary } = record(value);
+      return { id, type, label: record(data).label, adultSummary };
+    };
+    if (node.adultSummary) source.node = compact(node);
+    else {
+      const nodes = (canvas.nodes as unknown[]).map(compact);
+      const priority = (n: typeof nodes[number]) => !n.adultSummary ? 2 : n.type === 'script' ? 0 : 1;
+      source.canvas = { id: canvas.id, revision: canvas.revision, nodes: nodes.sort((a, b) => priority(a) - priority(b)) };
+    }
+  }
   // Keep valid JSON and exact identifiers. Large arrays get progressively
   // smaller previews, while a node's output and job remain independently visible.
   for (const limit of [16, 6, 2, 1]) {

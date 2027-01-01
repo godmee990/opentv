@@ -2,6 +2,7 @@
 .v2-studio fieldset { display: grid; gap: var(--od-space-18); border: 0; padding: 0; margin: 0; min-width: 0; }
 .v2-actions { display: flex; flex-wrap: wrap; gap: var(--od-space-10); align-items: center; }
 .v2-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: var(--od-space-14); align-items: end; }
+.v2-agent-model { display: grid; grid-column: 1 / -1; gap: var(--od-space-6); min-width: 0; color: var(--otv-text-2); }
 .v2-quality { grid-column: span 2; }
 .v2-numbers { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
 .v2-fields label { display: grid; gap: var(--od-space-6); min-width: 0; color: var(--otv-text-2); }

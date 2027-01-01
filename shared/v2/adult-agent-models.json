@@ -1,0 +1,44 @@
+[
+  {
+    "id": "x-ai/grok-4.20",
+    "context": "2M",
+    "price": "$1.25/$2.50",
+    "en": "Recommended default · ~1.0s, no refusals in tests",
+    "zh": "推荐默认 · 实测约 1.0 秒，零拒答"
+  },
+  {
+    "id": "x-ai/grok-4.7",
+    "context": "500K",
+    "price": "$2.00/$6.00",
+    "en": "Flagship reasoning for complex shot sequences",
+    "zh": "旗舰推理 · 复杂多镜编排首选"
+  },
+  {
+    "id": "x-ai/grok-4.3",
+    "context": "1M",
+    "price": "$1.25/$2.50",
+    "en": "Balanced · Long scripts without refusals in tests",
+    "zh": "均衡主力 · 长剧本稳定零拒答"
+  },
+  {
+    "id": "deepseek/deepseek-v4-flash",
+    "context": "1M",
+    "price": "$0.09/$0.18",
+    "en": "Fast, low-cost Chinese writing",
+    "zh": "极速省钱 · 高性价比中文主力"
+  },
+  {
+    "id": "deepseek/deepseek-v4-pro-0813",
+    "context": "1M",
+    "price": "$1.32/$3.96",
+    "en": "Flagship Chinese prose · Adult fiction and tool calling",
+    "zh": "中文文笔旗舰 · 成人剧情与工具调用俱佳"
+  },
+  {
+    "id": "z-ai/glm-5.4",
+    "context": "1M",
+    "price": "$1.40/$4.40",
+    "en": "Chinese alternative · Reliable tool calling, no refusals in tests",
+    "zh": "国产备选 · 中文零拒答，工具调用稳定"
+  }
+]

@@ -570,6 +570,7 @@ const ToolStepRow = React.memo<{
   const openFilePreview = useAppStore((s) => s.openFilePreview);
   const [expanded, setExpanded] = useState(false);
 
+  const titles = useAppStore((s) => getTranslations(s.locale).agentFeedback.toolTitles);
   const ev = msg.toolEvent;
   if (!ev) return null;
 
@@ -579,7 +580,9 @@ const ToolStepRow = React.memo<{
   const summary = msg.actionBlockReason
     ? actionBlockMessage(msg.actionBlockReason, isZh)
     : formatAgentToolSummary(ev, isZh);
-  const localizedLabel = generationLabel(ev, msg.actionBlockReason, isZh) ?? localizeAgentToolLabel(ev.label || ev.tool, isZh);
+  const localizedLabel = ev.tool.startsWith('opentv_v2_') && Object.hasOwn(titles, ev.tool)
+    ? titles[ev.tool as keyof typeof titles]
+    : generationLabel(ev, msg.actionBlockReason, isZh) ?? localizeAgentToolLabel(ev.label || ev.tool, isZh);
   const fileOp = ev.fileOp ?? ev.files?.[0];
 
   const headerContent = (
@@ -1707,6 +1710,9 @@ const TimelineTurnBlock = React.memo<TimelineTurnBlockProps>(
             : assistant.approvalDeclined ? declinedCopy : stripStreamingChoiceCardFence(assistant.content || '');
           return (
             <div key={assistant.id} className="otv-assistant-turn otv-msg-assistant">
+              {assistant.modelId?.startsWith('byok:openrouter:') && (
+                <small className="otv-muted">{assistant.modelId.slice('byok:openrouter:'.length)}</small>
+              )}
               {cleanedText.trim() && (
                 <SimpleMarkdown
                   text={cleanedText}

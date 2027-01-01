@@ -45,6 +45,13 @@ export function repairAdultScriptContinuityEdges(canvas: CanvasDocument, scriptI
     } else if (previous && previous.id !== target) {
       const incoming = edges.filter(e => e.target === target &&
         (e.id === id || nodes.get(e.source)?.type === 'video'));
+      if (onlyVideoId) {
+        const linked = incoming.find(e => e.source === previous.id);
+        const keep = edges.filter(e => e !== linked && !(e.target === target && e.id?.startsWith('continuity-')));
+        if (linked && linked === incoming[0] && keep.length === edges.length - 1) continue;
+        edges = [linked ?? { id, source: previous.id, target }, ...keep];
+        continue;
+      }
       if (incoming.length === 1 && incoming[0].source === previous.id) continue;
       edges = [...edges.filter(e => !incoming.includes(e)), { id, source: previous.id, target }];
     }
@@ -127,7 +134,7 @@ export function syncAdultScript(canvas: CanvasDocument, script: CanvasNode, prev
       loraId: shot.loraId ?? null, loraStrength: (keepStrength ? video.data.adultVideo?.loraStrength : undefined)
         ?? shot.loraStrength ?? resolveRecommendedLoraStrength(style),
       includeTriggerWords: shot.includeTriggerWords ?? true, customTriggerWords: shot.customTriggerWords,
-      qualityPreset: config.qualityPreset, durationSec: shot.durationSec, continuityMode: shot.continuityMode,
+      qualityPreset: shot.qualityPreset ?? config.qualityPreset, durationSec: shot.durationSec, continuityMode: shot.continuityMode,
       ref2vaPromptZh: shot.ref2vaPromptZh ?? '', ref2vaPromptEn: shot.ref2vaPromptEn ?? '',
       expandTraceId: shot.expandTraceId, translateTraceId: shot.translateTraceId, ref2vaZhDirty: false };
     videos.set(video.id, busy || (unchanged && video.data.adultVideo) ? video : { ...video, position: reordered ? positions[index] : video.position,

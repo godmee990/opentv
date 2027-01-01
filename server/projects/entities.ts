@@ -1,3 +1,4 @@
+import { adultModel, framedPrompt } from '../agents/adult-mode.ts';
 import { outputLanguageNames, outputLocale } from '../../shared/output-language.ts';
 import entityCopy from './entity-copy.json' with { type: 'json' };
 import { resolvePromptSlot } from '../v2/prompt-registry.ts';
@@ -29,6 +30,7 @@ export interface ExtractEntitiesOptions {
   conversationKey?: string;
   createCharacterNodes?: boolean;
   createMaterialPresets?: boolean;
+  contentRating?: 'normal' | 'adult';
   model?: string;
 }
 
@@ -226,7 +228,7 @@ export async function extractProjectEntities(
     ? path.join(project.rootDir, '.opentv', 'entity-extraction.json') : undefined;
   const locale = outputLocale(await providers.outputLanguage?.());
   const fingerprint = (entities: StoryEntity[]) => createHash('sha256').update(JSON.stringify([
-    sourceText, locale, opts.model, opts.conversationKey, canvas?.revision, entities,
+    sourceText, locale, opts.contentRating, opts.model, opts.conversationKey, canvas?.revision, entities,
   ])).digest('hex');
   if (receipt && project.entities?.length) {
     const last = await readJsonFile<string>(receipt).catch(() => undefined);
@@ -239,16 +241,17 @@ export async function extractProjectEntities(
   let extracted: StoryEntity[] = [];
   let modelSucceeded = false;
   try {
-    const model = opts.model ? resolveModelAlias(opts.model) : undefined;
+    const sensitive = opts.contentRating === 'adult' && adultModel();
+    const model = sensitive || (opts.model ? resolveModelAlias(opts.model) : undefined);
     opts.signal?.throwIfAborted();
     const llmRes = await providers.generateText({
       beforeDispatch: checkRevision,
       signal: opts.signal,
-      model,
+      model, ...(sensitive && { providerId: 'openrouter' }),
       conversationKey: opts.conversationKey,
       prompt: resolvePromptSlot('opentv.entities.request', { sourceText }).effectivePrompt,
       systemPrompt:
-        resolvePromptSlot('opentv.entities', { language: outputLanguageNames[locale] }).effectivePrompt,
+        framedPrompt(resolvePromptSlot('opentv.entities', { language: outputLanguageNames[locale] }).effectivePrompt, opts.contentRating === 'adult'),
       responseFormatJson: true,
     });
     extracted = normalizeEntities(extractJsonArrayOrObject(llmRes.text));

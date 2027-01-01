@@ -70,7 +70,7 @@ import { recordClientDiagnosticError, type ClientDiagnosticsPayload } from '../d
 
 declare const __OPENTV_MOUNTED__: boolean;
 
-export interface AgentTurnInput {
+export interface AgentTurnInput extends Pick<CreateSessionInput, 'contentRating' | 'manualModel'> {
   singleReference?: string;
   stagePrompt?: string;
   canvasId: string;

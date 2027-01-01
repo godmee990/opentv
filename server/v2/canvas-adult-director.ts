@@ -76,15 +76,16 @@ export async function runCanvasAdultDirectorNode({ dir, send = fetch }: CanvasH3
 }
 
 export async function expandAdultScript(dir: string, send: typeof fetch, store: ProjectStore,
-  input: { projectId: string; canvasId: string; scriptNodeId: string; force?: boolean; shotId?: string }, signal?: AbortSignal) {
+  input: { projectId: string; canvasId: string; scriptNodeId: string; force?: boolean; shotId?: string; expectedRevision?: string; onTrace?: (id: string) => void }, signal?: AbortSignal) {
   const { projectId, canvasId, scriptNodeId } = input;
   const canvas = await store.getCanvas(projectId, canvasId);
+  if (input.expectedRevision && canvas.revision !== input.expectedRevision) throw new LabError('Canvas changed during expansion');
   const script = canvas.nodes.find(n => n.id === scriptNodeId && n.type === 'script' && n.data.contentRating === 'adult');
   const config = script?.data.adultDirector;
   if (!config || !script?.data.scriptShots?.length) throw new LabError('Adult script required');
   if (input.shotId && !script.data.scriptShots.some(s => s.id === input.shotId)) throw new LabError('Shot unavailable');
   const project = await store.getProject(projectId);
-  const writer = directorWriter(dir, send);
+  const writer = directorWriter(dir, send, input.onTrace);
   const bible = bibleSchema.parse(config.storyBible);
   const shots = script.data.scriptShots.map(s => ({ ...newShot({ sessionId: script.id, selectedAssetIds: [] },
     s.index, config.qualityPreset), ...s, shotScript: s.visualPrompt, shotId: s.id }));

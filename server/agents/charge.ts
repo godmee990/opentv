@@ -69,14 +69,15 @@ export type ChargeSnapshot = ReturnType<typeof chargeSnapshot>;
 
 export async function resolveCharge(
   service: ProviderService, account: AccountStatus, canvas: CanvasDocument, tool: string,
-  args: Record<string, unknown>, providers: RequiredProviders,
+  args: Record<string, unknown>, providers: RequiredProviders, extractionModel?: string,
 ) {
   const snapshot = chargeSnapshot(account, canvas, tool, args, providers, !!service.h3Video);
   if (!service.h3Video || snapshot.localOnly) return snapshot;
   if (tool === 'opentv_extract_entities') {
     const model = typeof args.model === 'string' ? resolveModelAlias(args.model) : undefined;
     snapshot.nodes.push(spec({ id: tool, type: 'text', data: {
-      label: tool, nodeType: 'text', status: 'idle', mode: 'llm', model,
+      label: tool, nodeType: 'text', status: 'idle', mode: 'llm', model: extractionModel || model,
+      providerId: extractionModel ? 'openrouter' : undefined,
     } }, providers));
   }
   const exempt = await Promise.all(snapshot.nodes.map(async node => {

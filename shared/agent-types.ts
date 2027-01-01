@@ -1,3 +1,8 @@
+export interface AgentContentSettings {
+  contentRating?: 'normal' | 'adult';
+  manualModel?: boolean;
+}
+
 export type AgentModelOption = {
   id: string;
   label: string;

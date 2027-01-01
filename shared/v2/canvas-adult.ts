@@ -24,6 +24,7 @@ export interface AdultNodeFields {
 }
 
 export interface AdultShotFields {
+  qualityPreset?: QualityPreset;
   visualStyle?: VisualStyle;
   loraId?: string | null;
   loraStrength?: number;

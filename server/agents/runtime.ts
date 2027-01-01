@@ -1,4 +1,5 @@
 import { requiresRunPodApproval } from '../../shared/v2/runpod.ts';
+import { adultChatOverride, adultModel, framedPrompt } from './adult-mode.ts';
 import { outputLocale } from '../../shared/output-language.ts';
 import { resolvePromptSlot } from '../v2/prompt-registry.ts';
 import { inLibrary, mkdir, rmdir, rm, writeFile, mkdtemp, readdir, readFile, stat } from '../projects/project-files.ts';
@@ -1341,6 +1342,7 @@ export class AgentRuntime {
       session.state = 'idle';
       dirty = true;
     }
+    if (session.contentRating !== 'adult') session.contentRating = 'normal';
     if (!session.permissionMode) {
       session.permissionMode = 'auto';
       dirty = true;
@@ -1520,10 +1522,15 @@ export class AgentRuntime {
     const resolvedCanvasId = input.canvasId?.trim() || project.activeCanvasId || project.canvases[0]?.id;
     const target = project.canvases.find(ref => ref.id === resolvedCanvasId);
     if (!target) throw new Error('Canvas not found: ' + resolvedCanvasId);
-    const defaults = !input.permissionMode || (!input.modelId && agentId === NATIVE_AGENT_ID)
+    const autoAdult = agentId === NATIVE_AGENT_ID && input.contentRating === 'adult' && !input.manualModel &&
+      (!input.modelId || input.modelId === 'default');
+    const defaults = !input.permissionMode || autoAdult || (!input.modelId && agentId === NATIVE_AGENT_ID)
       ? await this.providers.getUserSettings()
       : undefined;
-    const modelId = input.modelId || (agentId === NATIVE_AGENT_ID ? defaults?.defaultModels?.text || '' : 'default');
+    const modelId = autoAdult
+      ? adultChatOverride({ contentRating: 'adult', modelId: '' }) ||
+        (defaults?.defaultAgent?.agentId === NATIVE_AGENT_ID && defaults.defaultAgent.modelId) || defaults?.defaultModels?.text || ''
+      : input.modelId || (agentId === NATIVE_AGENT_ID ? defaults?.defaultModels?.text || '' : 'default');
     const first = input.firstTurn;
     if (first && agentId === NATIVE_AGENT_ID && !input.id && !input.textOnlyTarget) {
       if (this.closing) throw new TurnInProgressError('Agent session is closing');
@@ -1542,6 +1549,8 @@ export class AgentRuntime {
       ...(title ? { title, titleCustomized: true } : { title: (await this.projectStore.creationNames(input.locale)).session }),
       agentId,
       modelId,
+      contentRating: input.contentRating === 'adult' ? 'adult' : 'normal',
+      manualModel: input.manualModel === true && modelId !== 'default',
       reasoning: input.reasoning,
       mode: target.agentSourceCanvasId && input.mode !== 'plan' ? 'canvas-only' : input.mode || 'auto',
       permissionMode: input.permissionMode || defaults?.permissionMode || 'auto',
@@ -1573,7 +1582,7 @@ export class AgentRuntime {
     sessionId: string,
     patch: UpdateAgentSessionPatch,
   ): Promise<AgentSession | null> {
-    if (!patch.modelId && !patch.agentId) return this.applySessionPatch(projectId, sessionId, patch);
+    if (!patch.modelId && !patch.agentId && patch.contentRating !== 'adult') return this.applySessionPatch(projectId, sessionId, patch);
     const key = runKey(projectId, sessionId);
     if (this.funding.cancel(key)) await this.starting.get(key);
     if (this.selecting.has(key) || this.starting.has(key) || this.preparing.has(key)) throw new SessionProviderMismatchError();
@@ -1594,7 +1603,13 @@ export class AgentRuntime {
     const modelId = typeof patch.modelId === 'string' ? patch.modelId.trim() : '';
     const agentId = typeof patch.agentId === 'string' ? patch.agentId.trim() : '';
     const nextAgent = agentId ? resolveAgentIdAlias(agentId) : session.agentId;
-    const nextModel = modelId || session.modelId;
+    let nextModel = modelId || session.modelId;
+    if (patch.contentRating === 'adult' && nextAgent === NATIVE_AGENT_ID && !session.textOnly && !session.textTarget &&
+        !session.messages.length && session.state === 'idle' && !modelId && !session.manualModel) {
+      const defaults = await this.providers.getUserSettings();
+      nextModel = adultChatOverride({ ...session, contentRating: 'adult' }, undefined,
+        defaults.defaultAgent?.modelId, defaults.defaultModels?.text) || nextModel;
+    }
     if (session.textOnly && (nextAgent !== NATIVE_AGENT_ID || nextModel !== session.modelId)) {
       throw new SessionProviderMismatchError();
     }
@@ -1617,6 +1632,9 @@ export class AgentRuntime {
     if (typeof patch.mode === 'string') {
       session.mode = patch.mode;
     }
+    if (patch.contentRating === 'adult' || patch.contentRating === 'normal') session.contentRating = patch.contentRating;
+    if (modelId) session.manualModel = modelId !== 'default' && (patch.manualModel ??
+      modelId !== (await this.providers.getUserSettings()).defaultAgent?.modelId);
     if (typeof patch.permissionMode === 'string') {
       session.permissionMode = patch.permissionMode;
     }
@@ -1982,7 +2000,8 @@ export class AgentRuntime {
     const read = async () => {
       const account = await this.providers.getAccountStatus(true);
       const canvas = await this.projectStore.getCanvas(projectId, turnCanvas.id);
-      return { account, canvas, snapshot: await resolveCharge(this.providers, account, canvas, tool, args, providers) };
+      const extraction = session.contentRating === 'adult' && tool === 'opentv_extract_entities' ? adultModel() : undefined;
+      return { account, canvas, snapshot: await resolveCharge(this.providers, account, canvas, tool, args, providers, extraction) };
     };
     let current = await read();
     const original = current.canvas;
@@ -3186,7 +3205,7 @@ export class AgentRuntime {
           createWorkflowProviderAdapter(this.providers),
           projectId,
           {
-            ...options, locale,
+            ...options, locale, contentRating: session.contentRating,
             conversationKey: conversationKey(session),
             text: sourceText || undefined,
             canvasId: defaultCanvasId,
@@ -4582,6 +4601,9 @@ export class AgentRuntime {
     }
     if (resolved.textModelOverride) {
       checkSessionProvider(session, { ...input, modelId: resolved.textModelOverride });
+    } else if (pi && session.contentRating === 'adult' && !session.textOnly) {
+      const defaults = await this.providers.getUserSettings();
+      resolved.textModelOverride = adultChatOverride(session, chosenModel, defaults.defaultAgent?.modelId, defaults.defaultModels?.text);
     }
     let selection: PreparedTurn['selection'];
     if (native && !session.textOnly && !session.messages.length && !session.compactedSummary && !existingRun && !queueId && input.fundingPreview) {
@@ -4655,7 +4677,8 @@ export class AgentRuntime {
     const effectiveMode: AgentExecutionMode = mountedSkills.enforcePlanOnly ? 'plan' : session.mode;
     const project = await this.projectStore.getProject(projectId);
     const buildTurn = (canvas: CanvasDocument) => session.textOnly ? userMsg.content : buildTurnContext({
-      project, canvas, mode: effectiveMode, selectedNodeIds: selected, explicitSettings: input.explicitSettings,
+      adultDir: session.contentRating === 'adult' ? this.executor?.canvasH3.dir : undefined,
+      project, canvas, contentRating: session.contentRating, mode: effectiveMode, selectedNodeIds: selected, explicitSettings: input.explicitSettings,
       decisions, summary, choiceCardResponse: input.choiceCardResponse,
       previousMessages: stdinHistory && !session.threadId ? prior.filter(m => m.role === 'user') : undefined,
       recentHistory: oneShot || leadingReplies.length
@@ -5110,7 +5133,7 @@ export class AgentRuntime {
           prompt: context.turn, prior: context.prior,
           assistantMsg: { id: messageId, role: 'assistant', content: '', createdAt: new Date().toISOString() },
           deps: {
-            compute: this.compute, conversationKey: conversationKey(turn), turn: context.guard, locale: context.language.creationLocale,
+            compute: this.compute, contentRating: turn.contentRating, conversationKey: conversationKey(turn), turn: context.guard, locale: context.language.creationLocale,
             projectStore: this.projectStore, providers: this.providers, templateStore: this.templateStore, skillStore: this.skillStore,
             tracker: this.tracker,
             trackingContext: turnTrackingContext,
@@ -5368,7 +5391,8 @@ export class AgentRuntime {
     let newDigest = summarizeConversationDigest(relevant, 24);
     if (newDigest) {
       try {
-        const targetModel =
+        const sensitive = session.contentRating === 'adult' && adultModel();
+        const targetModel = sensitive ? agentProviderModelId('openrouter', sensitive) :
           session.agentId === NATIVE_AGENT_ID && session.modelId ? session.modelId : DEFAULT_MODEL_BY_MODALITY.text;
         const summaryRes = await this.providers.generateText({
           beforeDispatch: session.accountOwner ? async () => {
@@ -5384,7 +5408,7 @@ export class AgentRuntime {
             {
               role: 'system',
               content:
-                resolvePromptSlot('opentv.agent.summary', { instruction }).effectivePrompt,
+                framedPrompt(resolvePromptSlot('opentv.agent.summary', { instruction }).effectivePrompt, session.contentRating === 'adult'),
             },
             { role: 'user', content: `${existingDigest}${newDigest}` },
           ],

@@ -6,7 +6,7 @@ import type { EditorSubtitleItem, ShotCaption, SubtitleStyleKind } from './edito
 export type { EditorSubtitleItem, SubtitleStyleKind } from './editor-subtitle.ts';
 import type { TelemetryPreferences } from './telemetry-consent.ts';
 import type {
-  AgentApproval, AgentChoiceCard, AgentChoiceCardResponse,
+  AgentContentSettings, AgentApproval, AgentChoiceCard, AgentChoiceCardResponse,
   AgentDiscoveryKind,
   AgentErrorCode,
   AgentFileOperation,
@@ -892,7 +892,7 @@ export interface AgentTextTarget {
   accountAlias: string;
 }
 
-export interface AgentSession {
+export interface AgentSession extends AgentContentSettings {
   textTarget?: AgentTextTarget;
   textOnly?: boolean;
   returnSessionId?: string;

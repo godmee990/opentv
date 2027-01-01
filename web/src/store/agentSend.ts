@@ -246,6 +246,7 @@ async function prepareAgentSend(
       models: draft.content.match(/@model:[^\s,;]+/gi)?.join(' ') ?? '',
       mentions: draft.mentions?.filter(item => item.kind === 'model'),
     } : undefined,
+    contentRating: draft.contentRating, manualModel: draft.manualModel,
     canvasId, agentId, modelId, mode: draft.mode, permissionMode: draft.permissionMode,
     reasoning: draft.reasoning ?? state.userSettings.defaultAgent?.reasoning,
   }, requestSignal)).catch(error => {
@@ -277,6 +278,7 @@ function matchesSessionSnapshot(current: AgentSession | undefined, incoming: Age
     || current.modelId !== incoming.modelId
     || current.canvasId !== incoming.canvasId
     || current.mode !== incoming.mode
+    || current.contentRating !== incoming.contentRating || current.manualModel !== incoming.manualModel
     || current.permissionMode !== incoming.permissionMode
     || current.reasoning !== incoming.reasoning
     || current.accountOwner !== incoming.accountOwner
