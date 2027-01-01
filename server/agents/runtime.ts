@@ -4661,6 +4661,7 @@ export class AgentRuntime {
     const effectiveMode: AgentExecutionMode = mountedSkills.enforcePlanOnly ? 'plan' : session.mode;
     const project = await this.projectStore.getProject(projectId);
     const buildTurn = (canvas: CanvasDocument) => session.textOnly ? userMsg.content : buildTurnContext({
+      adultDir: session.contentRating === 'adult' ? this.executor?.canvasH3.dir : undefined,
       project, canvas, contentRating: session.contentRating, mode: effectiveMode, selectedNodeIds: selected, explicitSettings: input.explicitSettings,
       decisions, summary, choiceCardResponse: input.choiceCardResponse,
       previousMessages: stdinHistory && !session.threadId ? prior.filter(m => m.role === 'user') : undefined,

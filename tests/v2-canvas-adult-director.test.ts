@@ -3,6 +3,7 @@ import { projectQuality, outputSize } from '../shared/v2/quality.ts';
 import { directorWriter, newShot } from '../server/v2/director-writer.ts';
 import { getDirectorBranches } from '../shared/canvas-graph.ts';
 import { createOpenTvAgentTools } from '../server/agents/pi-tools.ts';
+import { buildTurnContext } from '../server/agents/turn-context.ts';
 import { TurnGuard } from '../server/agents/turn-guard.ts';
 import { saveCard } from '../server/v2/card-store.ts';
 import { actionStore } from '../server/v2/action-store.ts';
@@ -298,7 +299,7 @@ test('adult Pi tools search, build, repair, expand once and render serially with
     mode: 'auto', initialNodeIds: [image.id], selectedNodeIds: [], requiredProviderIds: {} }, 'Generate storyboard');
   const adult = { ...deps, contentRating: 'adult' as const, turn: await guard() };
   const tools = createOpenTvAgentTools(adult).filter(v2);
-  assert.equal(tools.length, 4);
+  assert.equal(tools.length, 5);
   assert.ok(tools.every(t => !t.needsConfirm));
   const progress: string[] = [];
   const ctx = { projectId, canvasId, mode: 'auto' as const, confirm: async () => assert.fail('Unexpected confirmation') };
@@ -315,7 +316,7 @@ test('adult Pi tools search, build, repair, expand once and render serially with
   for (const name of [build, render]) assert.ok((await call(name, {}, 'plan')).isError);
   assert.ok((await call(render, {}, 'canvas-only')).isError);
   const { upsert } = labStore(dir);
-  upsert({ fileName: 'discard.safetensors', rating: 'rejected' });
+  const rejected = upsert({ fileName: 'discard.safetensors', rating: 'rejected' });
   upsert({ fileName: 'pika_h3_flex_turbo_8step_hd_ref2va.safetensors' });
   upsert({ fileName: 'NF-22-L-e8.safetensors' });
   saveCard(dir, lora.id, { summaryZh: '', summaryEn: 'Track right', recommendedStrength: null,
@@ -364,6 +365,46 @@ test('adult Pi tools search, build, repair, expand once and render serially with
     assert.equal(data.takeHistory?.[data.activeTakeIndex!].outputAssets?.[0].relativePath, data.outputAssets![0].relativePath);
   }
   assert.deepEqual(progress.slice(0,4), ['Expanding shot 1/2','Expanding shot 2/2','Rendering local H3 shot 1/2','Rendering local H3 shot 2/2']);
+  const update = 'update_adult_shot';
+  const videoNodeId = b.videoNodeId;
+  const other = upsert({ fileName: 'cloud.safetensors', rating: 'good' });
+  assert.ok((await call(update, { videoNodeId, loraId: other.id }, 'plan')).isError);
+  for (const loraId of ['unknown', rejected.id]) assert.ok((await call(update, { videoNodeId, loraId })).isError);
+  assert.ok((await call(update, { videoNodeId: a.videoNodeId, continuityMode: 'prev_last_frame' })).isError);
+  const edited = read(await call(update, { videoNodeId, loraId: other.id, continuityMode: 'none',
+    title: 'Cloud', prompt: 'Turn', durationSec: 6 }, 'canvas-only'));
+  assert.equal(edited.loraStrength, 0.35);
+  assert.equal(edited.needsReexpand, true);
+  const changed = await store.getCanvas(...ids);
+  assert.ok(!changed.edges.some(e => e.id === edge.id));
+  const second = changed.nodes.find(n => n.id === scriptNodeId)!.data.scriptShots![1];
+  assert.equal(second.loraId, other.id);
+  assert.equal(second.expandTraceId, null);
+  assert.equal(second.visualPrompt, 'Turn');
+  assert.equal(changed.nodes.find(n => n.id === videoNodeId)!.data.durationSec, 6);
+  const restored = read(await call(update, { scriptNodeId, shotIndex: 2, loraId: lora.id, continuityMode: 'prev_last_frame' }));
+  assert.equal(restored.loraStrength, 0.35);
+  assert.equal(restored.videoNodeId, videoNodeId);
+  const rerun = read(await call(render, { scriptNodeId, shotIndices: [2], forceExpand: true }));
+  assert.deepEqual(rerun.completed.map((s: { index: number }) => s.index), [2]);
+  assert.equal(payloads.length, 4);
+  assert.equal(forms.length, 3);
+  assert.ok([...forms[2].keys()].some(key => key.endsWith('.jpg')));
+  const after = await store.getCanvas(...ids);
+  assert.ok(after.edges.some(e => e.id === edge.id));
+  assert.deepEqual(after.nodes.find(n => n.id === a.videoNodeId), saved.nodes.find(n => n.id === a.videoNodeId));
+  const context = buildTurnContext({ project: await store.getProject(projectId), canvas: after, selectedNodeIds: [videoNodeId],
+    mode: 'auto', contentRating: 'adult', adultDir: dir, query: 'Inspect', references: [] });
+  assert.match(context, /"hasRef2vaZh":true/);
+  assert.match(context, /"hasPrompts":true/);
+  for (const name of ['opentv_get_canvas', 'opentv_get_node']) {
+    const tool = createOpenTvAgentTools(adult).find(t => t.name === name)!;
+    const result = read(await tool.execute(name.endsWith('node') ? { nodeId: scriptNodeId } : {}, ctx));
+    const summary = (result.node ?? result.canvas.nodes.find((n: { id: string }) => n.id === scriptNodeId)).adultSummary;
+    assert.equal(summary.shots[1].loraName, lora.displayName);
+    assert.equal(summary.shots[1].hasPrompts, true);
+    assert.equal(summary.shots[1].hasVideo, true);
+  }
   assert.ok((await call(render, { scriptNodeId }, 'auto', AbortSignal.abort())).isError);
   const controller = new AbortController();
   const original = executor.canvasH3.send!;
@@ -379,10 +420,24 @@ test('adult Pi tools search, build, repair, expand once and render serially with
   };
   assert.ok((await call(render, { scriptNodeId }, 'auto', controller.signal)).isError);
   assert.equal(interrupted, true);
-  assert.equal(forms.length, 3);
+  assert.equal(forms.length, 4);
   adult.turn = await guard();
   const failed = t.mock.method(executor, 'runNode', async () => { throw new Error('H3 offline'); });
   const error = await call(render, { scriptNodeId });
   assert.match(JSON.stringify(error), /H3 offline/);
   assert.equal(failed.mock.callCount(), 1);
+  adult.turn = new TurnGuard({ ...(await guard()).binding, executionScope: 'selected', selectedNodeIds: [videoNodeId] }, 'Edit');
+  assert.ok((await call(update, { scriptNodeId, shotIndex: 1, title: 'Blocked' })).isError);
+  assert.ok((await call(render, { scriptNodeId, shotIndices: [1] })).isError);
+  const cleared = read(await call(update, { scriptNodeId, shotId: b.shotId, loraId: null, poseId: 'pose',
+    poseImageId: 'angle', visualStyle: 'live_action', loraStrength: 0.7, removeReferenceIds: [image.id] }));
+  assert.equal(cleared.loraId, null);
+  assert.equal(cleared.loraStrength, 0.7);
+  const posed = await store.getCanvas(...ids);
+  assert.ok(!posed.edges.some(e => e.source === image.id && e.target === videoNodeId));
+  assert.ok(posed.nodes.find(n => n.id === videoNodeId)?.data.adultVideo?.references.some(r => r.refId === 'angle'));
+  read(await call(render, { scriptNodeId, mode: 'expand_only', shotIndices: [2] }));
+  assert.equal(JSON.parse(payloads.at(-1)!).loraId, null);
+  read(await call(update, { videoNodeId, poseId: null, addReferenceNodeIds: [image.id] }));
+  assert.ok((await store.getCanvas(...ids)).edges.some(e => e.source === image.id && e.target === videoNodeId));
 });

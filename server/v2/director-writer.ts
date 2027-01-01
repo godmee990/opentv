@@ -158,9 +158,9 @@ export function directorWriter(dir: string, send: typeof fetch, onTrace?: (id: s
   }
 
   async function expand(storyBible: StoryBible, s: DirectorShot, prev?: DirectorShot, polish = false, canvasManifest?: Manifest) {
-    if (!s.loraId || !s.shotScript.trim()) throw new LabError('Choose a LoRA and write a script');
-    const item = labStore(dir).loras.requireActive(s.loraId);
-    if (item.rating === 'rejected') throw new LabError('Rejected LoRA');
+    if ((!s.loraId && !canvasManifest) || !s.shotScript.trim()) throw new LabError('Choose a LoRA and write a script');
+    const item = s.loraId ? labStore(dir).loras.requireActive(s.loraId) : undefined;
+    if (item?.rating === 'rejected') throw new LabError('Rejected LoRA');
     const manifest = canvasManifest ?? buildRef2vaManifest(shotReferences(dir, s, !polish));
     const frame = manifest.find(a => a.id === 'prev_last_frame');
     if (polish && (!frame || !s.continuityFramePath || !s.ref2vaPrompt || !s.ref2vaPromptZh)) {
@@ -169,8 +169,8 @@ export function directorWriter(dir: string, send: typeof fetch, onTrace?: (id: s
     const { data, traceId } = await ask(polish ? 'continuity_polish' : 'sequence_expand', {
       storyBible, 'USER DIRECTION': styleDirection(storyBible.visualStyle), previous: prev && { shotScript: prev.shotScript, transitionNote: prev.transitionNote },
       title: s.title, phase: s.phase, durationSec: s.durationSec, shotScript: s.shotScript, transitionNote: s.transitionNote,
-      loraId: item.id, card: s.useLoraCard ? readCard(dir, item.id) : undefined,
-      triggers: s.includeTriggerWords ? s.customTriggerWords ?? item.triggerWords : '', manifest,
+      loraId: item?.id ?? null, card: item && s.useLoraCard ? readCard(dir, item.id) : undefined,
+      triggers: item && s.includeTriggerWords ? s.customTriggerWords ?? item.triggerWords : '', manifest,
       rolePolicy, referenceRules: manifest.map(referenceGuidance),
       prompts: polish ? { ref2vaPromptZh: s.ref2vaPromptZh, ref2vaPromptEn: s.ref2vaPrompt } : undefined,
     }, polish && frame ? { path: s.continuityFramePath!, refTag: frame.refTag } : undefined);

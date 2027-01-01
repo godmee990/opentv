@@ -36,7 +36,7 @@ const confirmTools = new Set([
 ]);
 
 const canvasWrites = new Set([
-  'opentv_v2_build_adult_storyboard', 'opentv_v2_expand_and_render_adult',
+  'opentv_v2_build_adult_storyboard', 'opentv_v2_update_adult_shot', 'opentv_v2_expand_and_render_adult',
   'opentv_create_canvas', 'opentv_add_node', 'opentv_update_node', 'opentv_delete_node',
   'opentv_connect_nodes', 'opentv_disconnect_nodes', 'opentv_batch_build_workflow',
   'opentv_run_node', 'opentv_run_workflow', 'opentv_instantiate_template', 'opentv_stage_update',

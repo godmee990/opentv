@@ -13,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseWorkflowScope } from '../../shared/workflow-scope.ts';
 import { ensureNonOverlappingLayout } from '../../shared/canvas-graph.ts';
+import { summarizeRead } from '../agents/adult-summary.ts';
 import { rankAgentModels } from '../agents/model-catalog.ts';
 import { canvasWrites, type TurnGuard } from '../agents/turn-guard.ts';
 import { healthVersion } from '../diagnostics.ts';
@@ -1357,13 +1358,10 @@ export const OPENTV_MCP_TOOLS: McpToolDefinition[] = [
       canvasId: z.string().optional(),
     },
     handler: async (args, deps) => {
-      const canvas = await deps.projectStore.getCanvas(
-        String(args.projectId),
-        args.canvasId,
-      );
+      const canvas = await deps.projectStore.getCanvas(String(args.projectId), args.canvasId);
       await normalizeCanvasMedia(deps.providers, canvas.nodes);
       rememberCurrent(deps, canvas.projectId, canvas.id);
-      return { canvas, canvasRevision: canvas.revision };
+      return { canvas: { ...canvas, nodes: summarizeRead(canvas, deps) }, canvasRevision: canvas.revision };
     },
   },
   {
@@ -1392,7 +1390,7 @@ export const OPENTV_MCP_TOOLS: McpToolDefinition[] = [
       const incomingEdges = canvas.edges.filter((e) => e.target === nodeId);
       const outgoingEdges = canvas.edges.filter((e) => e.source === nodeId);
       return {
-        node,
+        node: summarizeRead(canvas, deps, [node])[0],
         incomingEdges,
         outgoingEdges,
         takeCount: node.data.takeHistory?.length ?? 0,

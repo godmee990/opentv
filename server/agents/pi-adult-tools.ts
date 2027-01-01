@@ -1,3 +1,4 @@
+import { updateShot, editShot } from './adult-shot.ts';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { getNodeDimensions } from '../../shared/canvas-graph.ts';
@@ -41,7 +42,7 @@ function define<T extends z.ZodObject>(name: string, description: string, schema
       const args = schema.parse(raw);
       const { projectStore, turn } = ctx.deps;
       const execute = async () => run(args, ctx);
-      return turn ? turn.invoke(projectStore, name, { projectId: ctx.projectId, canvasId: ctx.canvasId }, execute) : execute();
+      return turn ? turn.invoke(projectStore, 'v2_' + name, { projectId: ctx.projectId, canvasId: ctx.canvasId }, execute) : execute();
     } };
 }
 
@@ -69,6 +70,8 @@ export const adultTools = [
           bindings: p.bindings.filter(b => eligible.has(b.loraId)).map(({ loraId, displayName }) => ({ loraId, displayName })) })) };
     }),
   define('build_adult_storyboard', 'Plan an adult storyboard with linked image references, script, videos and editor. Rebuilding requires replaceExisting.', build, storyboard),
+  define('update_adult_shot', 'Edit by videoNodeId or scriptNodeId and 1-based shotIndex or shotId. Repeat per selected shot. Null clears LoRA or pose.', updateShot,
+    async (args, ctx) => editShot(await current(ctx), args, ctx.deps, ctx.signal)),
   define('expand_and_render_adult', 'Expand bilingual six-section prompts and render local H3 shots in order. Shot indices start at 1.', render, sequence),
 ];
 
@@ -146,7 +149,15 @@ async function sequence(args: z.output<typeof render>, ctx: Context) {
   if (!shots?.length || !script?.data.adultDirector) throw new Error('Adult script required');
   if (shotIndices?.some(i => !shots.some(s => s.index === i))) throw new Error('Unknown shot index');
   const selected = shots.filter(s => !shotIndices || shotIndices.includes(s.index)).sort((a,b) => a.index - b.index);
-  const repaired = repairAdultScriptContinuityEdges(canvas, scriptNodeId);
+  const binding = ctx.deps.turn?.binding;
+  if (binding?.executionScope === 'selected' && (args.autoStitch || selected.some(s => !s.videoNodeId || !binding.selectedNodeIds.includes(s.videoNodeId)))) {
+    throw new Error('Only selected videos may be rendered');
+  }
+  let repaired = canvas;
+  for (const shot of selected) {
+    if (!shot.videoNodeId) throw new Error('Missing linked adult video');
+    repaired = repairAdultScriptContinuityEdges(repaired, scriptNodeId, shot.videoNodeId);
+  }
   if (repaired !== canvas) {
     signal?.throwIfAborted();
     canvas = await store.updateCanvas(projectId, canvas.id, { nodes: repaired.nodes, edges: repaired.edges },

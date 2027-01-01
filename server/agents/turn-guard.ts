@@ -60,7 +60,7 @@ const readTools = new Set([
   'interactive_list', 'interactive_get', 'interactive_validate', 'interactive_simulate',
 ]);
 export const canvasWrites: ReadonlySet<string> = new Set([
-  'v2_build_adult_storyboard', 'v2_expand_and_render_adult',
+  'v2_build_adult_storyboard', 'v2_update_adult_shot', 'v2_expand_and_render_adult',
   'create_canvas_node', 'add_node', 'update_canvas_node', 'update_node', 'delete_node',
   'connect_nodes', 'disconnect_nodes', 'batch_build_workflow', 'run_node', 'run_workflow',
   'stage_update', 'import_asset', 'extract_entities',
@@ -420,7 +420,8 @@ export class TurnGuard {
       const issue = this.workflowIssue(args);
       if (issue) throw new Error(typeof issue === 'string' ? actionBlockMessage(issue) : issue.retry);
     }
-    if (b.executionScope === 'selected' && name !== 'run_workflow' && name !== 'cancel_job') {
+    const scopedShot = name === 'v2_update_adult_shot' || name === 'v2_expand_and_render_adult';
+    if (b.executionScope === 'selected' && !scopedShot && name !== 'run_workflow' && name !== 'cancel_job') {
       const target = name === 'import_asset' && !args.createNode ? args.attachToNodeId : args.nodeId;
       if (!['import_asset', 'stage_update', 'update_canvas_node', 'update_node', 'run_node', 'delete_node'].includes(name)
         || typeof target !== 'string' || !b.selectedNodeIds.includes(target)) {

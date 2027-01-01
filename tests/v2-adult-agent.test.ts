@@ -12,7 +12,7 @@ import { promptStore, withPromptDirectory, resolvePromptSlot } from '../server/v
 import { browserTestConfig } from './helpers/browser.ts';
 import { manageOpenDesignFixture } from './opendesign-fixture.ts';
 
-const toolNames = ['search_loras', 'search_poses', 'build_adult_storyboard', 'expand_and_render_adult'].map(n => 'opentv_v2_' + n);
+const toolNames = ['search_loras', 'search_poses', 'build_adult_storyboard', 'update_adult_shot', 'expand_and_render_adult'].map(n => 'opentv_v2_' + n);
 const modelId = 'byok:openrouter:fixture/normal';
 async function setup(t: TestContext) {
   const home = mkdtempSync(join(tmpdir(), 'adult-agent-'));
@@ -34,7 +34,7 @@ async function setup(t: TestContext) {
     if (!body.stream) return Response.json({ choices: [{ message: { content: '[]' } }] });
     if (state.timeline && body.messages.at(-1).role !== 'tool') {
       const tool_calls = toolNames.map((name, index) => ({ index, id: 'call' + index, type: 'function',
-        function: { name, arguments: JSON.stringify([{}, {}, { premise: 'Walk' }, { scriptNodeId: 'missing' }][index]) } }));
+        function: { name, arguments: JSON.stringify([{}, {}, { premise: 'Walk' }, { videoNodeId: 'missing', title: 'Edit' }, { scriptNodeId: 'missing' }][index]) } }));
       const chunk = (delta: object, finish_reason: string | null) => 'data: ' + JSON.stringify({ id: 'fixture', model: body.model,
         choices: [{ index: 0, delta, finish_reason }] }) + '\n\n';
       return new Response(chunk({ role: 'assistant', tool_calls }, null) + chunk({}, 'tool_calls') + 'data: [DONE]\n\n',
@@ -81,7 +81,7 @@ test('adult session routes Pi, summaries and extraction and audits upstream refu
     const last = () => audit.get(audit.list({}).items[0].traceId)!;
     assert.equal(last().rawResponse?.finishReason, 'stop');
     assert.equal(last().promptSlotId, 'opentv.agent.adult');
-    for (const [mode, count] of [['plan', 2], ['canvas-only', 3]] as const) {
+    for (const [mode, count] of [['plan', 2], ['canvas-only', 4]] as const) {
       await runtime.sendMessage(project.id, session.id, { content: 'Inspect the canvas', mode });
       assert.deepEqual(names(), toolNames.slice(0, count));
     }
@@ -136,9 +136,9 @@ test('bilingual home launch carries adult mode to canvas and exposes the model f
   const browser = await fixture.launchBrowser({ executablePath, headless: true, args: ['--disable-gpu'] });
   for (const [locale, normal, adult, field, expected] of [
     ['en-US', 'Mode: Normal', 'Mode: Adult', 'Adult Agent Chat Model',
-      ['Search Available LoRAs', 'Search the Pose Library', 'Build Adult Storyboard', 'Expand Prompts and Render Adult Shots in Sequence']],
+      ['Search Available LoRAs', 'Search the Pose Library', 'Build Adult Storyboard', 'Update adult shot', 'Expand Prompts and Render Adult Shots in Sequence']],
     ['zh-CN', '模式：正常', '模式：成人', '成人 Agent 对话模型',
-      ['检索可用 LoRA', '检索动作姿势库', '搭建成人分镜画布', '扩写并串联生成成人视频']],
+      ['检索可用 LoRA', '检索动作姿势库', '搭建成人分镜画布', '修改成人分镜配置', '扩写并串联生成成人视频']],
   ] as const) {
     await studio.providers.updateUserSettings({ locale });
     const page = await browser.newPage();
