@@ -19,8 +19,10 @@ import {
   type McpToolResultPayload,
 } from '../mcp/tools.ts';
 import type { OpenTvAgentTool, OpenTvToolResult } from './pi-contract.ts';
+import { adultTools } from './pi-adult-tools.ts';
 
 const executionOrExport = new Set([
+  'opentv_v2_expand_and_render_adult',
   'opentv_run_node', 'opentv_run_workflow', 'opentv_cancel_job', 'opentv_stitch_video',
   'opentv_extract_entities', 'opentv_export_project', 'opentv_build_3d_sculta', 'opentv_render_3d_views',
   'opentv_interactive_export',
@@ -34,6 +36,7 @@ const confirmTools = new Set([
 ]);
 
 const canvasWrites = new Set([
+  'opentv_v2_build_adult_storyboard', 'opentv_v2_expand_and_render_adult',
   'opentv_create_canvas', 'opentv_add_node', 'opentv_update_node', 'opentv_delete_node',
   'opentv_connect_nodes', 'opentv_disconnect_nodes', 'opentv_batch_build_workflow',
   'opentv_run_node', 'opentv_run_workflow', 'opentv_instantiate_template', 'opentv_stage_update',
@@ -310,7 +313,7 @@ async function appendPreview(result: OpenTvToolResult, data: Args, deps: McpDeps
 }
 
 export function createOpenTvAgentTools(deps: McpDeps): OpenTvAgentTool[] {
-  return listMcpToolSchemas(Boolean(deps.turn)).filter(tool => !workspaceTools.has(tool.name)).map((tool): OpenTvAgentTool => {
+  const tools = listMcpToolSchemas(Boolean(deps.turn)).filter(tool => !workspaceTools.has(tool.name)).map((tool): OpenTvAgentTool => {
     const { name, description, inputSchema, annotations } = tool;
     // Archive export writes a file despite its MCP read-only hint.
     const readOnly = name === 'opentv_local_h3_status' ||
@@ -395,6 +398,30 @@ export function createOpenTvAgentTools(deps: McpDeps): OpenTvAgentTool[] {
       },
     };
   });
+  if (deps.contentRating !== 'adult') return tools;
+  for (const { name, description, parameters, invoke } of adultTools) {
+    const readOnly = !canvasWrites.has(name);
+    tools.push({ name, description, parameters, readOnly, needsConfirm: confirmTools.has(name),
+      async execute(raw, ctx, update) {
+        if (!readOnly && (ctx.mode === 'plan' || (ctx.mode !== 'auto' && executionOrExport.has(name)))) {
+          return failure('Tool disabled in ' + ctx.mode);
+        }
+        const run = async () => {
+          const sanitize = await resultSanitizer(await deps.projectStore.resolveProjectRoot(ctx.projectId));
+          try {
+            ctx.signal?.throwIfAborted();
+            const value = await invoke(raw, { ...ctx, deps, update });
+            ctx.recordResult?.(name, value);
+            return { canvasChanged: !readOnly, content: [{ type: 'text' as const, text: sanitize(JSON.stringify(value)) }] };
+          } catch (error) {
+            return { ...failure(sanitize(String(error))), canvasChanged: !readOnly };
+          }
+        };
+        return readOnly ? run() : serializeWrite(ctx.projectId, run);
+      },
+    });
+  }
+  return tools;
 }
 
 const PI_EXTRA_NATIVE_TOOLS = new Set([

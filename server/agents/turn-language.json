@@ -1,4 +1,10 @@
 {
+  "adultProgress": {
+    "en-US": { "expand": "Expanding shot {shot}", "render": "Rendering local H3 shot {shot}", "stitch": "Stitching shots" },
+    "zh-CN": { "expand": "正在扩写第 {shot} 镜", "render": "正在本地 H3 渲染第 {shot} 镜", "stitch": "正在合成镜头" },
+    "ja-JP": { "expand": "ショット {shot} のプロンプトを展開中", "render": "ローカル H3 でショット {shot} を生成中", "stitch": "ショットを結合中" },
+    "ko-KR": { "expand": "{shot} 샷 프롬프트 확장 중", "render": "로컬 H3에서 {shot} 샷 렌더링 중", "stitch": "샷 연결 중" }
+  },
   "attachmentPrompts": [
     { "text": "请查看并处理我上传的文件（{files}）。", "separator": "、" },
     { "text": "Please inspect and work with my attached file(s): {files}.", "separator": ", " }

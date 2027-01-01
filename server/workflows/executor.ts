@@ -311,7 +311,7 @@ export class WorkflowExecutor {
   onForget?: (id: string) => void;
 
   private store: ProjectStore;
-  private canvasH3: import('../v2/canvas-adult.ts').CanvasH3;
+  readonly canvasH3: import('../v2/canvas-adult.ts').CanvasH3;
   private providers: ProviderGatewayLike;
   private tracker?: OpenTvTracker;
   private readonly onFailure?: (error: unknown) => void;

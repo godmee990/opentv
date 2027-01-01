@@ -47,6 +47,7 @@ interface PiTurn {
 }
 
 const planTools = new Set([
+  'opentv_v2_search_loras', 'opentv_v2_search_poses',
   'opentv_update_plan', 'opentv_get_project_snapshot', 'opentv_read_canvas_file', 'opentv_list_project_files',
   'opentv_doctor', 'opentv_list_canvases', 'opentv_get_canvas', 'opentv_validate_canvas', 'opentv_get_node',
   'opentv_list_models', 'opentv_list_assets', 'opentv_inspect_media', 'opentv_list_templates',
@@ -55,6 +56,7 @@ const planTools = new Set([
   'opentv_interactive_simulate',
 ]);
 const blockedCanvasTools = new Set([
+  'opentv_v2_expand_and_render_adult',
   'opentv_run_node', 'opentv_run_workflow', 'opentv_stitch_video', 'opentv_cancel_job',
   'opentv_export_project', 'opentv_build_3d_sculta', 'opentv_render_3d_views', 'opentv_extract_entities',
   'opentv_interactive_export',
@@ -312,7 +314,9 @@ async function executeTurn(turn: PiTurn): Promise<void> {
   });
 
   await turn.callbacks.onModelResolved?.(assistantMsg.modelId);
-  const tools = [...createOpenTvAgentTools(deps), ...turn.extraTools].filter((tool) => modeAllows(context.mode, tool.name));
+  const agentDeps = { ...deps, contentRating: session.contentRating };
+  if (session.contentRating === 'adult') agentDeps.locale = turn.language.locale;
+  const tools = [...createOpenTvAgentTools(agentDeps), ...turn.extraTools].filter((tool) => modeAllows(context.mode, tool.name));
   const director = OPENTV_MCP_RESOURCES.find((item) => item.name === 'opentv-director')!;
   const prompt = [turn.systemPrompt,
     resolvePromptSlot('opentv.agent.pi').effectivePrompt,

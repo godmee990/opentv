@@ -1,4 +1,8 @@
 export const enAgentToolTitles = {
+  opentv_v2_search_loras: 'Search Available LoRAs',
+  opentv_v2_search_poses: 'Search the Pose Library',
+  opentv_v2_build_adult_storyboard: 'Build Adult Storyboard',
+  opentv_v2_expand_and_render_adult: 'Expand Prompts and Render Adult Shots in Sequence',
   opentv_write_canvas_file: 'Write or replace a canvas script',
   opentv_build_3d_sculta: 'Run Sculta locally (may download software)',
   opentv_render_3d_views: 'Render 3D views (may download and run Sculta)',
@@ -12,6 +16,10 @@ export const enAgentToolTitles = {
 };
 
 export const zhAgentToolTitles = {
+  opentv_v2_search_loras: '检索可用 LoRA',
+  opentv_v2_search_poses: '检索动作姿势库',
+  opentv_v2_build_adult_storyboard: '搭建成人分镜画布',
+  opentv_v2_expand_and_render_adult: '扩写并串联生成成人视频',
   opentv_write_canvas_file: '写入或覆盖画布脚本',
   opentv_build_3d_sculta: '在本机运行 Sculta（可能下载软件）',
   opentv_render_3d_views: '渲染 3D 视图（可能下载并运行 Sculta）',

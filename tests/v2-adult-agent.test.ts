@@ -12,6 +12,7 @@ import { promptStore, withPromptDirectory, resolvePromptSlot } from '../server/v
 import { browserTestConfig } from './helpers/browser.ts';
 import { manageOpenDesignFixture } from './opendesign-fixture.ts';
 
+const toolNames = ['search_loras', 'search_poses', 'build_adult_storyboard', 'expand_and_render_adult'].map(n => 'opentv_v2_' + n);
 const modelId = 'byok:openrouter:fixture/normal';
 async function setup(t: TestContext) {
   const home = mkdtempSync(join(tmpdir(), 'adult-agent-'));
@@ -21,8 +22,8 @@ async function setup(t: TestContext) {
     OPENTV_V2_DATA_DIR: dir, PATH: browserTestConfig.path, OPENTV_TELEMETRY: '0' });
   const settings = settingsStore(dir);
   settings.update({ openrouter: { adultAgentModel: 'fixture/adult', sensitiveModel: 'fixture/sensitive', defaultModel: 'fixture/normal' } });
-  const requests: { model: string; messages: { content: string }[] }[] = [];
-  const state = { status: 200, finish: 'stop' };
+  const requests: { model: string; tools: { function: { name: string } }[]; messages: { content: string }[] }[] = [];
+  const state = { timeline: false, status: 200, finish: 'stop' };
   t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
     if (!String(url).endsWith('/chat/completions')) return Response.json({ data:
       ['normal', 'adult', 'sensitive'].map(id => ({ id: 'fixture/' + id, modality: 'text' })) });
@@ -31,6 +32,14 @@ async function setup(t: TestContext) {
     if (state.status !== 200) return Response.json({ error: { message: 'Moderation denied. Authorization: Bearer fake-private' } },
       { status: state.status });
     if (!body.stream) return Response.json({ choices: [{ message: { content: '[]' } }] });
+    if (state.timeline && body.messages.at(-1).role !== 'tool') {
+      const tool_calls = toolNames.map((name, index) => ({ index, id: 'call' + index, type: 'function',
+        function: { name, arguments: JSON.stringify([{}, {}, { premise: 'Walk' }, { scriptNodeId: 'missing' }][index]) } }));
+      const chunk = (delta: object, finish_reason: string | null) => 'data: ' + JSON.stringify({ id: 'fixture', model: body.model,
+        choices: [{ index: 0, delta, finish_reason }] }) + '\n\n';
+      return new Response(chunk({ role: 'assistant', tool_calls }, null) + chunk({}, 'tool_calls') + 'data: [DONE]\n\n',
+        { headers: { 'content-type': 'text/event-stream' } });
+    }
     const choices = [{ index: 0, delta: { role: 'assistant', content: 'Director reply' }, finish_reason: state.finish }];
     return new Response('data: ' + JSON.stringify({ id: 'fixture', model: body.model, choices }) + '\n\ndata: [DONE]\n\n',
       { headers: { 'content-type': 'text/event-stream' } });
@@ -53,6 +62,9 @@ test('adult session routes Pi, summaries and extraction and audits upstream refu
     const run = () => runtime.sendMessage(project.id, session.id, { content: 'Write a scene' });
     const normal = await run();
     assert.equal(normal.state, 'idle', normal.error);
+    const names = () => requests.at(-1)!.tools
+      .map(t => t.function.name).filter(n => n.startsWith('opentv_v2_'));
+    assert.deepEqual(names(), []);
     assert.doesNotMatch(JSON.stringify(requests[0]), /sensitive_framing|contentRating/);
     await runtime.updateSession(project.id, session.id, { contentRating: 'adult' });
     const saved = (await runtime.getSession(project.id, session.id))!;
@@ -62,12 +74,17 @@ test('adult session routes Pi, summaries and extraction and audits upstream refu
     const adult = await run();
     assert.equal(adult.messages.at(-1)?.modelId, 'byok:openrouter:fixture/adult', adult.error);
     assert.equal(requests.at(-1)?.model, 'fixture/adult');
+    assert.deepEqual(names(), toolNames);
     assert.match(JSON.stringify(requests.at(-1)), /contentRating.{1,8}adult/);
     assert.match(JSON.stringify(requests.at(-1)), /sensitive_framing/);
     const audit = auditStore(dir);
     const last = () => audit.get(audit.list({}).items[0].traceId)!;
     assert.equal(last().rawResponse?.finishReason, 'stop');
     assert.equal(last().promptSlotId, 'opentv.agent.adult');
+    for (const [mode, count] of [['plan', 2], ['canvas-only', 3]] as const) {
+      await runtime.sendMessage(project.id, session.id, { content: 'Inspect the canvas', mode });
+      assert.deepEqual(names(), toolNames.slice(0, count));
+    }
     const slots = promptStore(dir);
     assert.equal(slots.update('opentv.agent.adult', 'Custom adult rule')?.group, 'v2_sensitive');
     await runtime.updateSession(project.id, session.id, { modelId: 'byok:openrouter:fixture/sensitive' });
@@ -113,12 +130,15 @@ test('adult session routes Pi, summaries and extraction and audits upstream refu
 test('bilingual home launch carries adult mode to canvas and exposes the model field', async t => {
   const { executablePath } = browserTestConfig;
   if (!executablePath) return t.skip('Requires Edge or Chrome');
-  const { studio, fixture } = await setup(t);
+  const { studio, fixture, state } = await setup(t);
+  state.timeline = true;
   const { url } = await studio.listen(0, '127.0.0.1');
   const browser = await fixture.launchBrowser({ executablePath, headless: true, args: ['--disable-gpu'] });
-  for (const [locale, normal, adult, field] of [
-    ['en-US', 'Mode: Normal', 'Mode: Adult', 'Adult Agent Chat Model'],
-    ['zh-CN', '模式：正常', '模式：成人', '成人 Agent 对话模型'],
+  for (const [locale, normal, adult, field, expected] of [
+    ['en-US', 'Mode: Normal', 'Mode: Adult', 'Adult Agent Chat Model',
+      ['Search Available LoRAs', 'Search the Pose Library', 'Build Adult Storyboard', 'Expand Prompts and Render Adult Shots in Sequence']],
+    ['zh-CN', '模式：正常', '模式：成人', '成人 Agent 对话模型',
+      ['检索可用 LoRA', '检索动作姿势库', '搭建成人分镜画布', '扩写并串联生成成人视频']],
   ] as const) {
     await studio.providers.updateUserSettings({ locale });
     const page = await browser.newPage();
@@ -140,6 +160,14 @@ test('bilingual home launch carries adult mode to canvas and exposes the model f
     await check(adult);
     await page.waitForFunction(() => document.body.innerText.includes('Director reply'));
     assert.match(await page.evaluate(() => document.body.innerText), /fixture\/adult/);
+    await page.evaluate(() => document.querySelector<HTMLButtonElement>('.otv-work-summary-btn[aria-expanded=false]')?.click());
+    const labels = await page.evaluate(() => {
+      document.querySelectorAll<HTMLButtonElement>('.otv-prep-group:not([data-open]) button.otv-prep-group-trigger').forEach(b => b.click());
+      return document.querySelectorAll('.otv-work-summary-btn').length;
+    });
+    assert.ok(labels);
+    const titles = await page.evaluate(() => [...document.querySelectorAll('.otv-tool-label')].map(n => n.textContent));
+    for (const label of expected) assert.ok(titles.includes(label), JSON.stringify(titles));
     await page.click('[data-content-rating]');
     await check(normal);
     await page.click('[data-content-rating]');

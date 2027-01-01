@@ -2,6 +2,10 @@ import { resolveRecommendedLoraStrength } from '../shared/v2/visual-style.ts';
 import { projectQuality, outputSize } from '../shared/v2/quality.ts';
 import { directorWriter, newShot } from '../server/v2/director-writer.ts';
 import { getDirectorBranches } from '../shared/canvas-graph.ts';
+import { createOpenTvAgentTools } from '../server/agents/pi-tools.ts';
+import { TurnGuard } from '../server/agents/turn-guard.ts';
+import { saveCard } from '../server/v2/card-store.ts';
+import { actionStore } from '../server/v2/action-store.ts';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -53,7 +57,7 @@ test('anime overrides card and writer strengths only when resolved', async t => 
   }
 });
 
-test('adult plan, edit, expand and render a mixed canvas in dependency order', async t => {
+async function mockDirector(t: TestContext) {
   const { dir, config, lora } = setup(t);
   const { ffmpeg, ffprobe } = await resolveMediaBinaries();
   const clip = join(dir, 'clip.mp4');
@@ -88,6 +92,11 @@ test('adult plan, edit, expand and render a mixed canvas in dependency order', a
   const executor = new WorkflowExecutor(store, createWorkflowProviderAdapter(service), {}, undefined, undefined, { dir, send });
   const input = await store.saveAssetBuffer(project.id, { filename: 'input.png', kind: 'image', buffer: png });
   const { node: image } = await store.addNode(...ids, { type: 'image', data: { status: 'completed', outputAssets: [input] } });
+  return { dir, send, lora, ffmpeg, ffprobe, clip, store, project, canvas, ids, forms, payloads, service, executor, image };
+}
+
+test('adult plan, edit, expand and render a mixed canvas in dependency order', async t => {
+  const { dir, send, ffmpeg, ffprobe, clip, store, project, canvas, ids, forms, payloads, executor, image } = await mockDirector(t);
   const { node: normal } = await store.addNode(...ids, { type: 'text', data: { prompt: 'Normal' } });
   const { node: director } = await store.addNode(...ids, { type: 'director', data: { contentRating: 'adult',
     prompt: 'Walk', selectedEntityIds: [], adultDirector: { ...defaultAdultDirectorConfig(), references: [prop] } } });
@@ -277,4 +286,103 @@ test('a pose-only manifest transfers geometry without preserving mannequin ident
     undefined, false, [{ id: 'pose', refId: 'pose', label: 'Diagram', role: 'pose', source: 'pose_image', refTag: '<Picture 1>' }]);
   assert.match(payloads[0], /<Picture 1>.*attribute_transfer.*camera geometry/);
   assert.doesNotMatch(payloads[0], /fully_preserved/);
+});
+
+test('adult Pi tools search, build, repair, expand once and render serially with a persisted tail frame', async t => {
+  const { dir, lora, ffmpeg, ffprobe, clip, store, ids, forms, payloads, service, executor, image } = await mockDirector(t);
+  const [projectId, canvasId] = ids;
+  const deps = { projectStore: store, providers: service, executor };
+  const v2 = (tool: { name: string }) => tool.name.startsWith('opentv_v2_');
+  assert.equal(createOpenTvAgentTools(deps).filter(v2).length, 0);
+  const guard = async () => new TurnGuard({ projectId, canvasId, revision: (await store.getCanvas(...ids)).revision!,
+    mode: 'auto', initialNodeIds: [image.id], selectedNodeIds: [], requiredProviderIds: {} }, 'Generate storyboard');
+  const adult = { ...deps, contentRating: 'adult' as const, turn: await guard() };
+  const tools = createOpenTvAgentTools(adult).filter(v2);
+  assert.equal(tools.length, 4);
+  assert.ok(tools.every(t => !t.needsConfirm));
+  const progress: string[] = [];
+  const ctx = { projectId, canvasId, mode: 'auto' as const, confirm: async () => assert.fail('Unexpected confirmation') };
+  const call = async (name: string, args: object, mode: 'plan' | 'auto' | 'canvas-only' = 'auto', signal?: AbortSignal) =>
+    tools.find(t => t.name === 'opentv_v2_' + name)!.execute(args, { ...ctx, mode, signal }, msg => progress.push(msg));
+  const read = (result: Awaited<ReturnType<typeof call>>) => {
+    const text = result.content[0];
+    assert.ok(text.type === 'text');
+    assert.ok(!result.isError, text.text);
+    return JSON.parse(text.text);
+  };
+  const build = 'build_adult_storyboard';
+  const render = 'expand_and_render_adult';
+  for (const name of [build, render]) assert.ok((await call(name, {}, 'plan')).isError);
+  assert.ok((await call(render, {}, 'canvas-only')).isError);
+  const { upsert } = labStore(dir);
+  upsert({ fileName: 'discard.safetensors', rating: 'rejected' });
+  upsert({ fileName: 'pika_h3_flex_turbo_8step_hd_ref2va.safetensors' });
+  upsert({ fileName: 'NF-22-L-e8.safetensors' });
+  saveCard(dir, lora.id, { summaryZh: '', summaryEn: 'Track right', recommendedStrength: null,
+    cameraAnglesZh: [], cameraAnglesEn: [], actionVocabZh: [], actionVocabEn: [], pacingBeatsZh: [], pacingBeatsEn: [],
+    soundCuesEn: [], pitfallsZh: [], pitfallsEn: [] }, null, true);
+  actionStore(dir).run(db => {
+    db.exec(`INSERT INTO v2_action_poses(pose_id,system_zh,pose_code,category_zh,category_en,name_zh,name_en)
+      VALUES ('pose','demo','A','demo','demo','Turn','Turn');
+      INSERT INTO v2_action_pose_images(image_id,pose_id,angle_en,local_orig_path,download_status)
+      VALUES ('angle','pose','front','case.png','downloaded')`);
+    db.prepare(`INSERT INTO v2_action_lora_bindings(pose_id,lora_id,matched_terms_json) VALUES ('pose',?,'[]')`).run(lora.id);
+  });
+  const { loras } = read(await call('search_loras', { ratingFilter: 'all' }, 'plan'));
+  assert.equal(loras.length, 1);
+  assert.equal(loras[0].cardSummary, 'Track right');
+  const { poses } = read(await call('search_poses', { query: 'turn' }, 'plan'));
+  assert.equal(poses[0].images[0].imageId, 'angle');
+  assert.equal(poses[0].bindings[0].loraId, lora.id);
+  const plan = read(await call(build, { premise: 'Walk', referenceNodeIds: [image.id],
+    referenceRoles: { [image.id]: 'scene' }, visualStyle: 'anime_2d' }, 'canvas-only'));
+  assert.equal(JSON.parse(payloads[0]).manifest[0].role, 'scene');
+  const { scriptNodeId, editorNodeId, directorNodeId } = plan;
+  const graph = await store.getCanvas(...ids);
+  assert.ok(graph.edges.some(e => e.source === image.id && e.target === directorNodeId));
+  assert.ok(graph.edges.some(e => e.source === directorNodeId && e.target === scriptNodeId));
+  const [a,b] = plan.shots;
+  assert.equal(a.loraStrength, 0.35);
+  assert.ok(graph.edges.some(e => e.source === b.videoNodeId && e.target === editorNodeId));
+  const edge = graph.edges.find(e => e.source === a.videoNodeId && e.target === b.videoNodeId)!;
+  assert.match(edge.id, /^continuity-/);
+  await store.updateCanvas(...ids, { edges: graph.edges.filter(e => e !== edge) });
+  adult.turn = await guard();
+  read(await call(render, { scriptNodeId, mode: 'expand_only' }));
+  assert.ok((await store.getCanvas(...ids)).edges.some(e => e.id === edge.id));
+  assert.equal(payloads.length, 3);
+  if (!ffmpeg || !ffprobe) return t.skip('Requires FFmpeg and FFprobe');
+  await runCommand(ffmpeg, ['-f','lavfi','-i','color=blue:s=64x64:d=1','-pix_fmt','yuv420p',clip]);
+  const result = read(await call(render, { scriptNodeId, shotIndices: [2, 1], autoStitch: true }));
+  assert.equal(result.editorNodeId, editorNodeId);
+  assert.equal(payloads.length, 3);
+  assert.equal(forms.length, 2);
+  assert.ok([...forms[1].keys()].some(key => key.endsWith('.jpg')));
+  const saved = await store.getCanvas(...ids);
+  for (const shot of [a,b]) {
+    const data = saved.nodes.find(n => n.id === shot.videoNodeId)!.data;
+    assert.equal(data.takeHistory?.[data.activeTakeIndex!].outputAssets?.[0].relativePath, data.outputAssets![0].relativePath);
+  }
+  assert.deepEqual(progress.slice(0,4), ['Expanding shot 1/2','Expanding shot 2/2','Rendering local H3 shot 1/2','Rendering local H3 shot 2/2']);
+  assert.ok((await call(render, { scriptNodeId }, 'auto', AbortSignal.abort())).isError);
+  const controller = new AbortController();
+  const original = executor.canvasH3.send!;
+  let interrupted = false;
+  executor.canvasH3.send = async (url, init) => {
+    if (String(url).endsWith('/interrupt')) {
+      interrupted = true;
+      return Response.json({});
+    }
+    const response = await original(url, init);
+    if (init?.body instanceof FormData) setTimeout(() => controller.abort(), 100);
+    return response;
+  };
+  assert.ok((await call(render, { scriptNodeId }, 'auto', controller.signal)).isError);
+  assert.equal(interrupted, true);
+  assert.equal(forms.length, 3);
+  adult.turn = await guard();
+  const failed = t.mock.method(executor, 'runNode', async () => { throw new Error('H3 offline'); });
+  const error = await call(render, { scriptNodeId });
+  assert.match(JSON.stringify(error), /H3 offline/);
+  assert.equal(failed.mock.callCount(), 1);
 });

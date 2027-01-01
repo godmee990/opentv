@@ -53,12 +53,14 @@ interface TurnBinding {
 }
 
 const readTools = new Set([
+  'v2_search_loras', 'v2_search_poses',
   'list_models', 'get_canvas', 'validate_canvas', 'get_node', 'list_assets', 'list_templates', 'get_job', 'list_jobs',
   'get_project_snapshot', 'read_canvas_file', 'list_project_files', 'update_plan',
   'inspect_media', 'doctor', 'account_status', 'list_projects', 'list_canvases', 'read_tool_result',
   'interactive_list', 'interactive_get', 'interactive_validate', 'interactive_simulate',
 ]);
 export const canvasWrites: ReadonlySet<string> = new Set([
+  'v2_build_adult_storyboard', 'v2_expand_and_render_adult',
   'create_canvas_node', 'add_node', 'update_canvas_node', 'update_node', 'delete_node',
   'connect_nodes', 'disconnect_nodes', 'batch_build_workflow', 'run_node', 'run_workflow',
   'stage_update', 'import_asset', 'extract_entities',
@@ -68,6 +70,7 @@ const serializableGraphEdits: ReadonlySet<string> = new Set([
   'delete_node', 'connect_nodes', 'disconnect_nodes',
 ]);
 const executeTools = new Set([
+  'v2_expand_and_render_adult',
   'run_node', 'run_workflow', 'stitch_video_clips', 'stitch_video', 'cancel_job', 'extract_entities', 'build_3d_sculta',
   'render_3d_views', 'local_h3_status',
 ]);

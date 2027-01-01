@@ -65,19 +65,19 @@ export function newShot(base: Base, index: number, preset: QualityPreset): Direc
     shotScript: '', jobType: 'standard', ref2vaPrompt: '', expandTraceId: null, runId: null, status: 'draft' };
 }
 
-function candidates(dir: string, bible: StoryBible) {
+export function directorLoras(dir: string, policy: StoryBible['loraPoolPolicy']) {
   const installed = (a: Lora) => Number(a.installStatus === 'installed');
   const rank = (a: Lora) => a.rating === 'excellent' ? 3 : a.rating === 'good' ? 2 : 1;
   const rows = cardCatalog(dir, labStore(dir).loras.active()).filter(a => a.catalogRole === 'lora' &&
     a.rating !== 'rejected' && a.quality?.pipelineFit !== 'incompatible' &&
-    (bible.loraPoolPolicy !== 'installed_only' || installed(a)));
+    (policy !== 'installed_only' || installed(a)));
   const curated = rows.filter(a => rank(a) > 1 || ['S','A'].includes(a.quality?.qualityTier ?? ''));
-  const pool = bible.loraPoolPolicy === 'curated_first' && curated.length ? curated : rows;
+  const pool = policy === 'curated_first' && curated.length ? curated : rows;
   return pool.sort((a,b) => rank(b) - rank(a) || installed(b) - installed(a)
-    || (b.quality?.qualityScore ?? 0) - (a.quality?.qualityScore ?? 0)).slice(0, 40);
+    || (b.quality?.qualityScore ?? 0) - (a.quality?.qualityScore ?? 0));
 }
 
-export function directorWriter(dir: string, send: typeof fetch) {
+export function directorWriter(dir: string, send: typeof fetch, onTrace?: (id: string) => void) {
   async function ask(name: string, payload: unknown, frame?: { path: string; refTag: string }) {
     const config = settingsStore(dir).read().openrouter;
     const promptSlotId = 'v2.director.' + name;
@@ -89,6 +89,7 @@ export function directorWriter(dir: string, send: typeof fetch) {
         { role: 'user', text: JSON.stringify(payload), attachments: frame && image ? [{ kind: 'image',
           name: 'prev_last_frame.jpg', mimeType: 'image/jpeg', refTag: frame.refTag, byteSize: image.length }] : undefined }],
     }, send, image ? ['data:image/jpeg;base64,' + image.toString('base64')] : []);
+    onTrace?.(result.traceId);
     const reason = result.rawResponse?.finishReason;
     if (reason === 'length' || reason === 'error') throw new LabError('Incomplete response (finishReason: ' + reason + ') · ' + result.traceId, 502);
     if (result.status !== 'ok') throw new LabError((result.upstreamError?.message || 'Screenwriter failed') + ' · ' + result.traceId, 502);
@@ -101,7 +102,7 @@ export function directorWriter(dir: string, send: typeof fetch) {
 
   async function plan(base: Base, storyBible: StoryBible, preset: QualityPreset, shotCountHint?: number, manifest?: Manifest, projectContext?: ProjectContext) {
     const visualStyle = inferProjectVisualStyle({ visualStyle: storyBible.visualStyle, premise: storyBible.premise });
-    const pool = candidates(dir, storyBible);
+    const pool = directorLoras(dir, storyBible.loraPoolPolicy).slice(0, 40);
     if (!pool.length) throw new LabError('No eligible LoRA');
     const poses = actionStore(dir).list(true);
     const catalog = pool.map(({ id, displayName, rating, quality, installStatus, triggerWords, performanceCard: card }) => ({
