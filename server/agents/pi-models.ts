@@ -2,6 +2,7 @@ import { KEY_REQUIRED_PRESETS } from '../../shared/compatible-provider.ts';
 import { DEFAULT_MODEL_BY_MODALITY } from '../../shared/model-defaults.ts';
 import { agentModelRequest } from '../../shared/agent-model-id.ts';
 import { AgentTurnError } from './turn-error.ts';
+import { isConfiguredRouterModel } from './adult-mode.ts';
 import { getBuiltinModels, getBuiltinProviders } from '@earendil-works/pi-ai/providers/all';
 import { SwitchError } from '../agent-models/error.ts';
 import { createLink } from '../agent-models/link.ts';
@@ -72,7 +73,7 @@ export function createVelaModelSource(profile = getAgentLinkProfile(), catalogLo
   };
 }
 
-async function compatibleSources(providers: ProviderService): Promise<AgentModelSource[]> {
+async function compatibleSources(providers: ProviderService, routerPin?: string): Promise<AgentModelSource[]> {
   const configs = await providers.listProviders();
   return configs.filter((p) => p.enabled &&
     ((p.kind === 'atlascloud' && p.hasApiKey) || (p.kind === 'openai-compatible' && p.baseUrl && (p.hasApiKey || !KEY_REQUIRED_PRESETS.has(p.id)))))
@@ -82,13 +83,19 @@ async function compatibleSources(providers: ProviderService): Promise<AgentModel
         id: 'opentv-byok-' + p.id,
         providerId: p.id,
         async listModels(signal?: AbortSignal) {
-          const rows = await providers.listModels({ providerId: p.id, modality: 'text', signal });
+          const pin = p.id === 'openrouter' && routerPin && isConfiguredRouterModel(routerPin) ? routerPin : undefined;
+          const rows = await providers.listModels({ providerId: p.id, modality: 'text', signal }).catch(error => {
+            signal?.throwIfAborted();
+            if (!pin) throw error;
+            return [];
+          });
           const models = rows.filter(row => row.available !== false).map((row) => modelInfo({
             id: row.id, name: row.displayName, default: row.id === p.defaultTextModel,
           }));
           if (p.defaultTextModel && !rows.some(row => row.id === p.defaultTextModel)) {
             models.unshift(modelInfo({ id: p.defaultTextModel, default: true }));
           }
+          if (pin && pin !== p.defaultTextModel && !rows.some(row => row.id === pin)) models.push(modelInfo({ id: pin }));
           return models;
         },
         async baseUrl() { return appendTextPath(new URL(base), p.kind === 'atlascloud' ? 'v1' : '').href; },
@@ -111,7 +118,7 @@ export async function selectAgentModel(
   // model can still resolve to a single local source, but never by list order.
   if (!explicitAccount && (requested || !signedIn)) {
     const matches = [];
-    for (const source of await compatibleSources(providers)) {
+    for (const source of await compatibleSources(providers, providerId === 'openrouter' ? model : undefined)) {
       if (providerId && source.providerId !== providerId) continue;
       signal.throwIfAborted();
       const choices = await source.listModels(signal).catch(() => {

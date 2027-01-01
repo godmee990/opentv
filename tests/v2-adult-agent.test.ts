@@ -6,6 +6,7 @@ import test, { type TestContext } from 'node:test';
 import { createServer } from '../server/index.ts';
 import { callOpenTvMcpTool } from '../server/mcp/tools.ts';
 import { adultChatOverride } from '../server/agents/adult-mode.ts';
+import { selectAgentModel } from '../server/agents/pi-models.ts';
 import { auditStore } from '../server/v2/llm-audit-store.ts';
 import { settingsStore } from '../server/v2/settings.ts';
 import { promptStore, withPromptDirectory, resolvePromptSlot } from '../server/v2/prompt-registry.ts';
@@ -52,6 +53,50 @@ async function setup(t: TestContext) {
   await studio.providers.updateUserSettings({ defaultAgent: { agentId: 'opentv-native', modelId } });
   return { dir, studio, settings, requests, fixture, state };
 }
+
+const bare = 'deepseek-ai/deepseek-v4.1-flash';
+const grok = 'byok:openrouter:x-ai/grok-4.20';
+
+test('signed-out adult Pi turns use OpenRouter for new, switched and persisted default sessions', async t => {
+  const { studio, settings, dir, requests } = await setup(t);
+  settings.update({ openrouter: { adultAgentModel: 'x-ai/grok-4.20' } });
+  await studio.providers.updateUserSettings({ defaultModels: { text: bare } });
+  const { project } = await studio.store.createProject({ name: 'Test' });
+  const runtime = studio.agentRuntime;
+  await withPromptDirectory(dir, async () => {
+    const fresh = await runtime.createSession(project.id, { contentRating: 'adult', firstTurn: { models: '' } });
+    assert.equal(fresh.modelId, grok);
+    const normal = await runtime.createSession(project.id, {});
+    assert.equal(normal.modelId, bare);
+    const switched = await runtime.updateSession(project.id, normal.id, { contentRating: 'adult' });
+    assert.equal(switched?.modelId, grok);
+    const legacy = await runtime.createSession(project.id, { contentRating: 'adult', modelId: bare });
+    assert.equal(legacy.modelId, bare);
+    for (const session of [fresh, switched!, legacy]) {
+      const result = await runtime.sendMessage(project.id, session.id, { content: 'Write a scene', fundingPreview: {} });
+      assert.equal(result.messages.at(-1)?.modelId, grok, result.error);
+      assert.equal(requests.at(-1)?.model, 'x-ai/grok-4.20');
+    }
+    const manual = await runtime.createSession(project.id, { contentRating: 'adult', modelId, manualModel: true });
+    await runtime.sendMessage(project.id, manual.id, { content: 'Write a scene' });
+    assert.equal(requests.at(-1)?.model, 'fixture/normal');
+  });
+});
+
+test('OpenRouter accepts curated and configured pins when the catalog is incomplete or offline', async t => {
+  const { studio, dir } = await setup(t);
+  const select = (id: string) => selectAgentModel(studio.providers, id, new AbortController().signal);
+  await withPromptDirectory(dir, async () => {
+    const result = await select(grok);
+    assert.equal(result.source.providerId, 'openrouter');
+    assert.equal(result.model.id, 'x-ai/grok-4.20');
+    t.mock.method(studio.providers, 'listModels', async () => { throw Error('offline'); });
+    assert.equal((await select('byok:openrouter:fixture/adult')).model.id, 'fixture/adult');
+    await assert.rejects(select('byok:openrouter:fixture/unknown'), { code: 'model_unavailable' });
+    await studio.providers.upsertProvider({ id: 'openrouter', enabled: false });
+    await assert.rejects(select(grok), { code: 'model_unavailable' });
+  });
+});
 
 test('adult session routes Pi, summaries and extraction and audits upstream refusals', async t => {
   const { studio, dir, requests, settings, state } = await setup(t);

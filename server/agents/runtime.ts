@@ -1518,10 +1518,15 @@ export class AgentRuntime {
     const resolvedCanvasId = input.canvasId?.trim() || project.activeCanvasId || project.canvases[0]?.id;
     const target = project.canvases.find(ref => ref.id === resolvedCanvasId);
     if (!target) throw new Error('Canvas not found: ' + resolvedCanvasId);
-    const defaults = !input.permissionMode || (!input.modelId && agentId === NATIVE_AGENT_ID)
+    const autoAdult = agentId === NATIVE_AGENT_ID && input.contentRating === 'adult' && !input.manualModel &&
+      (!input.modelId || input.modelId === 'default');
+    const defaults = !input.permissionMode || autoAdult || (!input.modelId && agentId === NATIVE_AGENT_ID)
       ? await this.providers.getUserSettings()
       : undefined;
-    const modelId = input.modelId || (agentId === NATIVE_AGENT_ID ? defaults?.defaultModels?.text || '' : 'default');
+    const modelId = autoAdult
+      ? adultChatOverride({ contentRating: 'adult', modelId: '' }) ||
+        (defaults?.defaultAgent?.agentId === NATIVE_AGENT_ID && defaults.defaultAgent.modelId) || defaults?.defaultModels?.text || ''
+      : input.modelId || (agentId === NATIVE_AGENT_ID ? defaults?.defaultModels?.text || '' : 'default');
     const first = input.firstTurn;
     if (first && agentId === NATIVE_AGENT_ID && !input.id && !input.textOnlyTarget) {
       if (this.closing) throw new TurnInProgressError('Agent session is closing');
@@ -1573,7 +1578,7 @@ export class AgentRuntime {
     sessionId: string,
     patch: UpdateAgentSessionPatch,
   ): Promise<AgentSession | null> {
-    if (!patch.modelId && !patch.agentId) return this.applySessionPatch(projectId, sessionId, patch);
+    if (!patch.modelId && !patch.agentId && patch.contentRating !== 'adult') return this.applySessionPatch(projectId, sessionId, patch);
     const key = runKey(projectId, sessionId);
     if (this.funding.cancel(key)) await this.starting.get(key);
     if (this.selecting.has(key) || this.starting.has(key) || this.preparing.has(key)) throw new SessionProviderMismatchError();
@@ -1594,7 +1599,13 @@ export class AgentRuntime {
     const modelId = typeof patch.modelId === 'string' ? patch.modelId.trim() : '';
     const agentId = typeof patch.agentId === 'string' ? patch.agentId.trim() : '';
     const nextAgent = agentId ? resolveAgentIdAlias(agentId) : session.agentId;
-    const nextModel = modelId || session.modelId;
+    let nextModel = modelId || session.modelId;
+    if (patch.contentRating === 'adult' && nextAgent === NATIVE_AGENT_ID && !session.textOnly && !session.textTarget &&
+        !session.messages.length && session.state === 'idle' && !modelId && !session.manualModel) {
+      const defaults = await this.providers.getUserSettings();
+      nextModel = adultChatOverride({ ...session, contentRating: 'adult' }, undefined,
+        defaults.defaultAgent?.modelId, defaults.defaultModels?.text) || nextModel;
+    }
     if (session.textOnly && (nextAgent !== NATIVE_AGENT_ID || nextModel !== session.modelId)) {
       throw new SessionProviderMismatchError();
     }
@@ -4582,12 +4593,11 @@ export class AgentRuntime {
       && chosenModel !== resolved.textModelOverride) {
       throw new AgentSettingsConflict('本轮 @ 引用和菜单指定的文本模型不同，请统一后发送。');
     }
-    if (pi && session.contentRating === 'adult' && !session.textOnly && !resolved.textModelOverride) {
-      resolved.textModelOverride = adultChatOverride(session, chosenModel,
-        chosenModel ? (await this.providers.getUserSettings()).defaultAgent?.modelId : undefined);
-    }
     if (resolved.textModelOverride) {
       checkSessionProvider(session, { ...input, modelId: resolved.textModelOverride });
+    } else if (pi && session.contentRating === 'adult' && !session.textOnly) {
+      const defaults = await this.providers.getUserSettings();
+      resolved.textModelOverride = adultChatOverride(session, chosenModel, defaults.defaultAgent?.modelId, defaults.defaultModels?.text);
     }
     let selection: PreparedTurn['selection'];
     if (native && !session.textOnly && !session.messages.length && !session.compactedSummary && !existingRun && !queueId && input.fundingPreview) {
