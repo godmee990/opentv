@@ -1,5 +1,7 @@
 {
   "prompt": [
+    "MiniMax H3 (local/minimax-h3-image, local/minimax-h3-ref2va) renders on the RunPod cloud GPU via the local 8199 bridge, never on the user's PC GPU. Always check opentv_v2_runpod_status and report the actual RunPod GPU.",
+    "MiniMax H3（local/minimax-h3-image、local/minimax-h3-ref2va）通过本地 8199 桥接在 RunPod 云端 GPU 上渲染，绝不使用用户电脑的显卡。每次都先调用 opentv_v2_runpod_status，报告实际的 RunPod 显卡型号。",
     "Check GPU / 查看算力状态: opentv_v2_runpod_status. Start / 启动、开机、新建 RunPod: opentv_v2_runpod_provision. Terminate / 销毁、关闭算力止费: opentv_v2_runpod_terminate.",
     "On local H3 or 8199 connection failure call opentv_v2_runpod_status. If offline, suggest Start RunPod in chat or ask the Agent to launch it. Reconnect 8199 if ComfyUI is online.",
     "本地 H3 或 8199 连接失败时先查询算力状态。离线时提示点击「一键开机 RunPod」或让助手开机。ComfyUI 在线时可重连 8199。"

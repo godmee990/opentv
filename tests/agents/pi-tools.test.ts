@@ -49,6 +49,37 @@ function text(result: OpenTvToolResult) {
   return first.text;
 }
 
+for (const [state, comfyOnline, bridgeOnline, guidance] of [
+  ['ready', true, true, /RunPod cloud GPU.*A100 PCIe.*\$1.25\/h.*pod123.*8199.*ready.*never on the host PC GPU/],
+  ['disconnected', true, false, /8199 bridge is offline.*Reconnect/],
+  ['offline', false, false, /RUNPOD_OFFLINE.*opentv_v2_runpod_provision/],
+] as const) {
+  test('embedded H3 reports RunPod readiness when ' + state, async t => {
+    const { deps, ctx } = await fixture(t);
+    const unexpected = async () => assert.fail('Status must not change compute');
+    deps.compute = {
+      getStatus: async () => ({
+        ...(comfyOnline && { activePodId: 'pod123', activePodGpu: 'A100 PCIe', activePodHourlyUsd: 1.25 }),
+        comfyOnline, bridgeOnline, busy: false, remainingIdleSeconds: 300, idleSeconds: 0, events: [],
+        settings: { apiKeyConfigured: true, maxHourlyPriceUsd: 2, idleShutdownMinutes: 5, idleShutdownEnabled: true },
+      }),
+      provision: unexpected, previewProvision: unexpected, terminate: unexpected, reconnect: unexpected,
+    };
+    const tool = createOpenTvAgentTools(deps).find(tool => tool.name === 'opentv_local_h3_status')!;
+    const output = text(await tool.execute({}, ctx));
+    assert.doesNotMatch(output, /hardware|gpuName|RTX|FreeVideo|canRunLocally/i);
+    const result = JSON.parse(output);
+    assert.equal(result.deploymentMode, 'runpod_remote_bridge');
+    assert.equal(result.runsOnHostGpu, false);
+    assert.equal(result.ready, state === 'ready');
+    assert.equal(result.bridgeOnline, bridgeOnline);
+    assert.equal(result.comfyOnline, comfyOnline);
+    assert.equal(result.gpu, comfyOnline ? 'A100 PCIe' : undefined);
+    assert.equal(typeof result.sculta.available, 'boolean');
+    assert.match(result.summary, guidance);
+  });
+}
+
 test('embedded H3 readiness is read-only in every mode, including forged setup arguments', async t => {
   const { ctx, tool } = await fixture(t);
   const status = tool('local_h3_status');

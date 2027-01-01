@@ -729,7 +729,7 @@ export async function handleMcpHttp(
     adaptService?: AdaptService;
     onProjectCreated?: (projectId: string) => void | Promise<void>;
     skillStore?: SkillStore;
-    agentRuntime?: Pick<AgentRuntime, 'getMcpTurn'>;
+    agentRuntime?: Pick<AgentRuntime, 'getMcpTurn' | 'compute'>;
     tracker?: OpenTvTracker;
   },
 ): Promise<Response> {
@@ -905,7 +905,7 @@ export async function handleMcpHttp(
     ...(serverDeps.adaptService ? { adaptService: serverDeps.adaptService } : {}),
     ...(serverDeps.onProjectCreated ? { onProjectCreated: serverDeps.onProjectCreated } : {}),
     skillStore: serverDeps.skillStore,
-    turn,
+    turn, compute: serverDeps.agentRuntime?.compute,
     // Sessionless hosted requests can come from unrelated accounts.
     state: session?.state ?? (turn || serverDeps.canAccessProject ? {} : fallbackState),
     ...(serverDeps.tracker ? { tracker: serverDeps.tracker } : {}),
