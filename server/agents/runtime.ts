@@ -1,3 +1,4 @@
+import { requiresRunPodApproval } from '../../shared/v2/runpod.ts';
 import { adultChatOverride, adultModel, framedPrompt } from './adult-mode.ts';
 import { outputLocale } from '../../shared/output-language.ts';
 import { resolvePromptSlot } from '../v2/prompt-registry.ts';
@@ -159,6 +160,7 @@ function conversationKey(session: AgentSession): string {
 }
 
 export interface AgentRuntimeDeps {
+  compute?: import('../v2/runpod-manager.ts').RunPodService;
   autoDetect?: () => boolean;
   projectStore: ProjectStore;
   providers?: ProviderService;
@@ -1168,6 +1170,7 @@ type DeletedNode = { canvasId: string; node: CanvasNode; edges: CanvasEdge[] };
 let dshIdleTimeoutSecondsForTests: number | undefined; export function setDshIdleTimeoutForTests(seconds: number | undefined) { dshIdleTimeoutSecondsForTests = seconds; }
 export class AgentRuntime {
   private readonly autoDetect: () => boolean;
+  readonly compute?: AgentRuntimeDeps['compute'];
   readonly projectStore: ProjectStore;
   readonly providers: ProviderService;
   readonly templateStore: TemplateStore;
@@ -1216,6 +1219,7 @@ export class AgentRuntime {
 
   constructor(deps: AgentRuntimeDeps) {
     this.autoDetect = deps.autoDetect ?? (() => true);
+    this.compute = deps.compute;
     this.projectStore = deps.projectStore;
     this.providers = deps.providers ?? getProviderService();
     this.templateStore = deps.templateStore ?? new TemplateStore();
@@ -2073,7 +2077,7 @@ export class AgentRuntime {
     const approvalMeta = typeof meta === 'string' ? { target: meta, tool: meta } : meta;
     const toolName = typeof meta === 'string' ? meta : meta?.target ?? meta?.tool;
     const grants = session.approvalGrants;
-    if (!charge && (grants?.scope === 'all' || (toolName && grants?.tools.includes(toolName)))) return true;
+    if (!requiresRunPodApproval(toolName) && !charge && (grants?.scope === 'all' || (toolName && grants?.tools.includes(toolName)))) return true;
     if (session.permissionMode === 'auto' && !approvalMeta?.target) return true;
 
     const approvalId = `apr-${randomUUID()}`;
@@ -2178,6 +2182,7 @@ export class AgentRuntime {
     if (active.stopped || active.abortController.signal.aborted) return null;
     const session = active.session;
     const tool = session.approvals?.find((a) => a.id === approvalId)?.target;
+    if (requiresRunPodApproval(tool)) alwaysAllow = false;
     const approved = decision === 'approve' || (decision === 'session' && !!tool);
     if (!approved && tool) {
       const paid = mayUseCredits(tool);
@@ -2185,17 +2190,18 @@ export class AgentRuntime {
     }
     const resolversToRun = [{ resolve: resolver, value: approved }];
 
-    if (approved && !mayUseCredits(tool) && session.approvalGrants) {
+    if (approved && !requiresRunPodApproval(tool) && !mayUseCredits(tool) && session.approvalGrants) {
       if (alwaysAllow) session.approvalGrants.scope = 'all';
       else if (decision === 'session' && tool) session.approvalGrants.tools.push(tool);
     }
     if (approved && alwaysAllow) {
       session.permissionMode = 'auto';
       for (const [id, fn] of active.pendingApprovals.entries()) {
+        if (requiresRunPodApproval(session.approvals?.find(a => a.id === id)?.target)) continue;
         active.pendingApprovals.delete(id);
         resolversToRun.push({ resolve: fn, value: true });
       }
-      session.approvals = [];
+      session.approvals = session.approvals?.filter(a => active.pendingApprovals.has(a.id));
     } else {
       session.approvals = session.approvals?.filter((a) => a.id !== approvalId);
     }
@@ -5127,7 +5133,7 @@ export class AgentRuntime {
           prompt: context.turn, prior: context.prior,
           assistantMsg: { id: messageId, role: 'assistant', content: '', createdAt: new Date().toISOString() },
           deps: {
-            contentRating: turn.contentRating, conversationKey: conversationKey(turn), turn: context.guard, locale: context.language.creationLocale,
+            compute: this.compute, contentRating: turn.contentRating, conversationKey: conversationKey(turn), turn: context.guard, locale: context.language.creationLocale,
             projectStore: this.projectStore, providers: this.providers, templateStore: this.templateStore, skillStore: this.skillStore,
             tracker: this.tracker,
             trackingContext: turnTrackingContext,

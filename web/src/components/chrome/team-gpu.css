@@ -92,3 +92,18 @@
 @media (max-width: 1199px) { .gpu-health { display: none; } }
 @media (max-width: 940px) { .gpu-name { display: none; } }
 @media (max-width: 760px) { .team-gpu > .gpu-controls { display: none; } }
+
+.gpu-chat {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--od-space-4);
+  padding-block: var(--od-space-4);
+  min-width: 0;
+}
+.gpu-chat > .gpu-controls { display: flex; flex-wrap: wrap; margin-inline-start: auto; }
+.gpu-chat [data-gpu="status"] { max-width: 100%; min-width: 0; }
+.gpu-chat .gpu-name { display: block; }
+.gpu-chat .gpu-health { display: inline; }
+.gpu-chat .gpu-notice { top: auto; bottom: 100%; max-width: 100%; }

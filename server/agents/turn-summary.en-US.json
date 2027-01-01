@@ -1,4 +1,6 @@
 {
+  "conflict": "The canvas changed during this turn (revision conflict). Writes stopped to protect your edits. Stop editing the canvas and send “continue”.",
+  "offline": "Local H3 / RunPod is offline. Click “Start RunPod” in chat or ask the Agent to start RunPod, then retry.",
   "noAnswer": "No final summary was received. Check the current progress before assuming completion.",
   "limit": "Stopped after {rounds} tool rounds. Check the current progress to confirm completion.",
   "created": "Created {nodes} nodes and {edges} connections on the canvas.",

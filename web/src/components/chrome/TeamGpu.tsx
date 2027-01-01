@@ -24,7 +24,7 @@ function explain(job: NonNullable<TeamStatus['job']>, t: Copy) {
   return code ? hint + ' · ' + code : hint;
 }
 
-export default function TeamGpu() {
+export default function TeamGpu({ chat = false }: { chat?: boolean }) {
   const t = useI18n().v2.runpod;
   const [snapshot, setSnapshot] = useState<{ state: TeamStatus; at: number }>();
   const [now, setNow] = useState(Date.now);
@@ -82,6 +82,7 @@ export default function TeamGpu() {
       setPending(false);
     }
   }
+  if (chat && offline) return null;
   if (!snapshot) return offline ? <small role="status">{t.unavailable}</small> : null;
   const { state, at } = snapshot;
   const { activePodId: id, job, settings, comfyOnline, bridgeOnline } = state;
@@ -99,31 +100,31 @@ export default function TeamGpu() {
   const reconnect = id && comfyOnline && !bridgeOnline;
   const interrupt = decision && 'pod' in decision && (decision.busy || state.busy);
   const controls = running ? null : id ? <>
-    <Button size="xs" variant="plain" disabled={pending || offline} data-gpu="reset" onClick={() => run(async () => {
+    {!chat && <Button size="xs" variant="plain" disabled={pending || offline} data-gpu="reset" onClick={() => run(async () => {
       await api.touch();
       await refresh();
       notify(t.timerReset);
-    })}>{t.reset}</Button>
+    })}>{t.reset}</Button>}
     {reconnect && <Button size="xs" disabled={pending || offline} data-gpu="reconnect"
-      onClick={() => run(async () => { await api.reconnect(); await refresh(); })}>{t.reconnect}</Button>}
+      onClick={() => run(async () => { await api.reconnect(); await refresh(); })}>{chat ? t.chatReconnect : t.reconnect}</Button>}
     <Button size="xs" variant="plain" className="gpu-end" data-gpu="end" disabled={pending || offline}
       onClick={() => run(async () => {
         const current = await refresh();
         if (current.activePodId !== id) return notify(t.changed);
         acknowledge(false);
         decide({ pod: id, busy: current.busy !== false });
-      })}>{t.endGpu}</Button>
+      })}>{chat ? t.chatEnd : t.endGpu}</Button>
   </> : <Button size="xs" disabled={pending || offline || !settings.apiKeyConfigured} data-gpu="start"
-    onClick={() => run(async () => decide({ offer: await api.offers() }), t.noOffer)}>{failed ? t.retry : t.startGpu}</Button>;
-  return <div className="otv-header-pill team-gpu" title={title} data-status={color}>
+    onClick={() => run(async () => decide({ offer: await api.offers() }), t.noOffer)}>{chat ? t.chatStart : failed ? t.retry : t.startGpu}</Button>;
+  return <div className={chat ? "team-gpu gpu-chat" : "otv-header-pill team-gpu"} title={title} data-status={color}>
     <LazyStyle id="team-gpu" css={styles} />
     <Popover triggerMode="click">
       <PopoverTrigger render={<Button size="xs" variant="plain" data-gpu="status" aria-label={title}>
         <span className="gpu-light" data-running={running} />
         {offline ? t.unavailable : running && job ? <>{t[job.phase]} · {job.elapsedSeconds + elapsed}{t.seconds}</> : <>
-          <span className="gpu-name">{id ? model + rate(state.activePodHourlyUsd) : t.gpuOffline}</span>
-          {id && <><span className="gpu-health" data-up={comfyOnline}>{comfy}</span>
-            <span className="gpu-health" data-up={bridgeOnline}>{bridge}</span><span title={t.idle}>{clock}</span></>}
+          <span className="gpu-name">{id ? model + rate(state.activePodHourlyUsd) : chat ? t.chatOffline : t.gpuOffline}</span>
+          {id && <>{(!chat || !comfyOnline) && <span className="gpu-health" data-up={comfyOnline}>{comfy}</span>}
+            {!chat && <span className="gpu-health" data-up={bridgeOnline}>{bridge}</span>}<span title={t.idle}>{chat && t.remaining + " "}{clock}</span></>}
           {failed && <span className="gpu-end">{t.failed}</span>}
         </>}
       </Button>} />
@@ -148,7 +149,7 @@ export default function TeamGpu() {
         <strong>{decision.offer.gpuTypeId}{rate(decision.offer.hourlyUsd)}</strong>
         <p>{t.warning}</p>
       </> : <>
-        <strong>{decision.pod}</strong><p>{t.endNote}</p>
+        <strong>{decision.pod} · {model}{rate(state.activePodHourlyUsd)}</strong><p>{t.endNote}</p>
         {interrupt && <><p role="alert">{t.interrupt}</p><label><input type="checkbox" checked={ack}
           onChange={e => acknowledge(e.target.checked)} /> {t.acknowledge}</label></>}
       </>}

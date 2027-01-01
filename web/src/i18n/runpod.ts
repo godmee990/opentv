@@ -1,4 +1,5 @@
 export const runpodEn = {
+  chatReconnect: 'Reconnect 8199', chatStart: 'Start RunPod', chatEnd: 'Terminate & stop billing', chatOffline: 'RunPod offline', remaining: 'Remaining',
   h3Image: 'MiniMax H3 Image (Local)',
   title: 'RunPod Compute', restricted: 'Only admins can change the RunPod policy. Use the home toolbar for team controls.',
   gpuOffline: 'GPU Offline', startGpu: 'Start GPU', endGpu: 'Terminate', timerReset: 'Timer reset', retry: 'Retry start',
@@ -34,6 +35,7 @@ export const runpodEn = {
   failed: 'Failed', history: 'Recent activity', unsaved: 'Save preferences before checking stock or provisioning.',
 };
 export const runpodZh: typeof runpodEn = {
+  chatReconnect: '重连 8199', chatStart: '一键开机 RunPod', chatEnd: '销毁止费', chatOffline: 'RunPod 未启动', remaining: '剩余',
   h3Image: 'MiniMax H3 生图（本地）',
   title: 'RunPod 算力调度', restricted: '仅管理员可修改算力策略。团队成员可在创作页顶栏操作算力。',
   gpuOffline: '算力离线', startGpu: '一键开机', endGpu: '销毁', timerReset: '计时已重置', retry: '重试开机',

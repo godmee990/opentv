@@ -9,7 +9,7 @@ import type { CanvasDocument, ProjectMetadata, CanvasNode, CanvasNodeData, Model
 import type { VideoGenerationRequest } from '../providers/video-request.ts';
 import type { CatalogQuery } from '../providers/catalog-query.ts';
 import { saveLocalMedia } from '../providers/local-media-save.ts';
-import { bridge, bridgeUrl } from './h3-render.ts';
+import { bridge, bridgeUrl, h3Request } from './h3-render.ts';
 import { settingsStore } from './settings.ts';
 import { canvasVideoBinding, videoBinding, providerId, ref, fl } from './video-binding.ts';
 
@@ -122,7 +122,7 @@ export class H3Video {
     const signal = req.signal ? AbortSignal.any([req.signal, timeout]) : timeout;
     const options = { redirect: 'error' as const, signal };
     await req.beforeDispatch?.();
-    let response = await send(url, { ...options, method: 'POST', body: form });
+    let response = await h3Request(send, url, { ...options, method: 'POST', body: form });
     for (;;) {
       if (!response.ok) throw new Error('H3 bridge HTTP ' + response.status);
       const job = await response.json();
@@ -133,9 +133,9 @@ export class H3Video {
       }
       await req.onProgress?.('rendering');
       await delay(2000, undefined, { signal });
-      response = await send(url, options);
+      response = await h3Request(send, url, options);
     }
-    const result = await send(url + '/result.mp4', options);
+    const result = await h3Request(send, url + '/result.mp4', options);
     const buffer = Buffer.from(await result.arrayBuffer());
     if (!result.ok || buffer.toString('ascii', 4, 8) !== 'ftyp') throw new Error('Invalid H3 result');
     const media = await saveLocalMedia({ providerId, modelId: mode === 'fl2va' ? fl : ref, estimatedCostUsd: 0,

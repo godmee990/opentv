@@ -101,10 +101,63 @@ test('browser confirms and aborts real embedded turns over HTTP and SSE', { time
   page.setDefaultTimeout(7000);
   await page.setRequestInterception(true);
   const changes: string[] = [];
+  const gpuErrors: string[] = [];
+  page.on('pageerror', error => gpuErrors.push(String(error)));
+  page.on('console', message => { if (message.type() === 'error') gpuErrors.push(message.text()); });
+  let online = false;
+  let canvasSaves = 0;
+  const gpuActions: unknown[] = [];
+  const offer = { gpuTypeId: 'A40', hourlyUsd: 1.25, memoryInGb: 48, minRamGb: 32, stockStatus: 'High' };
+  async function checkGpu(start: string, end: string) {
+    const selector = (id: string) => '.gpu-chat [data-gpu="' + id + '"]';
+    await page.waitForSelector(selector('start'), { visible: true });
+    assert.equal(await page.$eval(selector('start'), el => el.textContent?.trim()), start);
+    await page.click(selector('start'));
+    await page.waitForSelector(selector('confirm'), { visible: true });
+    assert.match(await page.$eval('.gpu-chat dialog', el => el.innerText), /A40.*\$1.25/);
+    assert.equal(online, false);
+    await page.click(selector('confirm'));
+    await page.waitForSelector(selector('end'), { visible: true });
+    assert.equal(await page.$eval(selector('end'), el => el.textContent?.trim()), end);
+    for (const width of [960, 1280, 1440, 1920]) {
+      await page.setViewport({ width, height: 900 });
+      const state = await page.$eval('.gpu-chat', el => ({
+        text: (el as HTMLElement).innerText, overflow: el.scrollWidth > el.clientWidth ||
+          document.documentElement.scrollWidth > innerWidth,
+      }));
+      assert.match(state.text, /A40.*\$1.25/);
+      assert.doesNotMatch(state.text, /\uFFFD|Ã.|â€/);
+      assert.equal(state.overflow, false, String(width));
+    }
+    await page.setViewport({ width: 1440, height: 900 });
+    await page.click(selector('end'));
+    await page.waitForSelector(selector('confirm'), { visible: true });
+    assert.equal(online, true);
+    await page.click(selector('confirm'));
+    await page.waitForSelector(selector('start'), { visible: true });
+    assert.deepEqual(gpuActions.splice(0), [
+      { confirmed: true, gpuTypeId: 'A40', hourlyUsd: 1.25 },
+      { confirmed: true, podId: 'pod123', confirmInterrupt: false },
+    ]);
+    assert.deepEqual(gpuErrors, []);
+  }
   let sessionUrl = '';
   page.on('request', (req) => {
     const { origin, pathname } = new URL(req.url());
-    if (origin !== url) return req.abort();
+    if (origin !== url) return req.respond({ status: 204 });
+    if (req.method() === 'PUT' && pathname.includes('/canvases/')) canvasSaves++;
+    if (pathname.startsWith('/api/v2/runpod/')) {
+      const action = pathname.split('/').at(-1);
+      if (req.method() === 'POST') {
+        gpuActions.push(JSON.parse(req.postData()!));
+        online = action === 'provision';
+      }
+      return req.respond({ contentType: 'application/json', body: JSON.stringify(action === 'offers' ? offer : {
+        settings: { apiKeyConfigured: true, idleShutdownEnabled: true }, activePodId: online ? 'pod123' : undefined,
+        activePodGpu: 'A40', activePodHourlyUsd: 1.25, busy: false, comfyOnline: online, bridgeOnline: online,
+        events: [], remainingIdleSeconds: 295,
+      }) });
+    }
     if (pathname.endsWith('/turn')) {
       sessionUrl = req.url().slice(0, -'/turn'.length);
       changes.push('turn');
@@ -137,6 +190,8 @@ test('browser confirms and aborts real embedded turns over HTTP and SSE', { time
   };
   const visible = (text: string) => page.waitForFunction((s) => document.body.innerText.includes(s), {}, text);
   await visible('Delete Canvas Node');
+  assert.equal(canvasSaves, 0);
+  await checkGpu('Start RunPod', 'Terminate & stop billing');
   await page.waitForSelector('.otv-approval-dock [role="timer"]', { visible: true });
   await page.click('[aria-label="Collapse panel"]');
   await page.waitForSelector('[data-testid="reopen-agent-btn"][aria-label="Awaiting approval"]');
@@ -217,6 +272,7 @@ test('browser confirms and aborts real embedded turns over HTTP and SSE', { time
   assert.equal((await sendDirect('opendesign:director')).status, 409);
   missing = false;
 
+  gpuErrors.length = 0;
   await page.goto(url + '/?lang=zh-CN', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('[data-testid="home-agent-picker"][data-value="opendesign:director"]');
   await page.keyboard.press('Escape');
@@ -224,6 +280,7 @@ test('browser confirms and aborts real embedded turns over HTTP and SSE', { time
   await page.keyboard.press('Enter');
   await page.waitForSelector('.otv-approval-dock [role="timer"]', { visible: true, timeout: 12_000 });
   await visible('运行画布节点');
+  await checkGpu('一键开机 RunPod', '销毁止费');
   assert.doesNotMatch(await page.$eval('.otv-approval-dock', el => (el as HTMLElement).innerText), /opentv_run_node/);
   await visible('本次操作可能扣费');
   await click('拒绝', 'approve');

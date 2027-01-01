@@ -77,7 +77,7 @@ const executeTools = new Set([
 
 export function isConflictBlockedTool(name: string): boolean {
   const norm = name.replace(/^opentv_/, '');
-  return !readTools.has(norm) && norm !== 'cancel_job';
+  return !readTools.has(norm) && norm !== 'cancel_job' && norm !== 'create_story_entity';
 }
 
 type EditHistory = { before: CanvasDocument; after: CanvasDocument };
@@ -431,7 +431,7 @@ export class TurnGuard {
     if (name === 'create_project' || (name === 'open_project' && args.rootDir)) {
       throw new Error('A Studio turn is bound to one canvas. Create or switch canvases in Studio first.');
     }
-    if (name === 'cancel_job') {
+    if (name === 'cancel_job' || name === 'create_story_entity') {
       await this.checkLogin?.();
       this.assertActive();
       return run();

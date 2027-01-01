@@ -158,8 +158,8 @@ export interface McpSessionState {
 }
 
 export interface McpDeps {
-  // Pass the saved snapshot to the guard without adding it to the MCP response.
-  onCanvasCommit?: (canvas: CanvasDocument) => void;
+  compute?: import('../v2/runpod-manager.ts').RunPodService;
+  onCanvasCommit?: (canvas: CanvasDocument) => void; // Guard snapshot excluded from MCP responses.
   studioOrigin?: string;
   dshPanel?: boolean;
   onFailure?: (error: unknown) => void;

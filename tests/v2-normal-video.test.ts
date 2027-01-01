@@ -100,3 +100,14 @@ test('v2 video catalog and Agent execution use only H3, including legacy cloud n
     routes.length = 0;
   }
 });
+
+test('H3 transport reports an offline GPU for unreachable bridges and upstream gateway failures', async () => {
+  const { h3Request } = await import('../server/v2/h3-render.ts');
+  for (const status of [0, 502, 503]) {
+    const send = async () => {
+      if (!status) throw new TypeError('fetch failed');
+      return new Response(null, { status });
+    };
+    await assert.rejects(h3Request(send, 'http://127.0.0.1:1', {}), /RUNPOD_OFFLINE.*一键开机 RunPod.*Start RunPod/);
+  }
+});
