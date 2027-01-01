@@ -12,6 +12,7 @@ export interface V2Settings {
     baseUrl: string;
     defaultModel: string;
     sensitiveModel: string;
+    adultAgentModel?: string;
     timeoutMs: number;
     maxRetries: number;
   };

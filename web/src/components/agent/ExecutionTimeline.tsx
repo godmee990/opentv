@@ -1705,6 +1705,9 @@ const TimelineTurnBlock = React.memo<TimelineTurnBlockProps>(
             : assistant.approvalDeclined ? declinedCopy : stripStreamingChoiceCardFence(assistant.content || '');
           return (
             <div key={assistant.id} className="otv-assistant-turn otv-msg-assistant">
+              {assistant.modelId?.startsWith('byok:openrouter:') && (
+                <small className="otv-muted">{assistant.modelId.slice('byok:openrouter:'.length)}</small>
+              )}
               {cleanedText.trim() && (
                 <SimpleMarkdown
                   text={cleanedText}

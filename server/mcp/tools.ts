@@ -163,7 +163,7 @@ export interface McpDeps {
   dshPanel?: boolean;
   onFailure?: (error: unknown) => void;
   canAccessProject?: (id: string) => boolean;
-  /** Host-owned scope for calls originating in an embedded agent turn. */
+  contentRating?: 'normal' | 'adult';
   conversationKey?: string;
   /** The embedded agent may only inspect this project and export through the host. */
   projectScope?: {
@@ -2865,7 +2865,7 @@ export const OPENTV_MCP_TOOLS: McpToolDefinition[] = [
           expectedRevision: args.expectedRevision,
           signal: deps.signal,
           conversationKey: deps.conversationKey,
-          locale: deps.locale, text: sourceText || undefined,
+          contentRating: deps.contentRating, locale: deps.locale, text: sourceText || undefined,
           canvasId: args.canvasId,
           createCharacterNodes: args.createCharacterNodes,
           createMaterialPresets: args.createMaterialPresets,

@@ -1,3 +1,4 @@
+import { SessionContentMode } from './ContentMode';
 import { BRAND } from '@shared/brand';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '@/store/useI18n';
@@ -699,6 +700,7 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
       if (switchingModelRef.current) return;
       if (next.agentId !== 'opentv-native') void rememberAgentSelection(next);
       const ctx = latestCtxRef.current;
+      const picked = { ...next, manualModel: next.modelId !== userSettings.defaultAgent?.modelId };
       const switchingEngine = next.agentId !== ctx.currentAgentId;
       const safeAgent = normalizeTrackingAgentId(next.agentId);
       const safeModel = normalizeTrackingModelId(next.modelId);
@@ -725,7 +727,7 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
         try {
           await saveAgentSelection(activeProjectId, activeCanvasId, undefined, next, async () => {
             const session = await createSession(activeProjectId, {
-              ...next, canvasId: activeCanvasId, mode: ctx.currentMode, permissionMode: ctx.currentPermissionMode,
+              ...picked, canvasId: activeCanvasId, mode: ctx.currentMode, permissionMode: ctx.currentPermissionMode,
             });
             moveBlockedDraft(ctx.draftKey, session);
             ctx.setInput('');
@@ -762,15 +764,10 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
           (id) =>
             id
               ? updateAgentSession(ctx.activeProjectId!, id, {
-                  agentId: next.agentId,
-                  modelId: next.modelId,
-                  reasoning: next.reasoning ?? '',
+                  ...picked, reasoning: next.reasoning ?? '',
                 })
               : createSession(ctx.activeProjectId!, {
-                  agentId: next.agentId,
-                  modelId: next.modelId,
-                  reasoning: next.reasoning,
-                  mode: ctx.currentMode,
+                  ...picked, mode: ctx.currentMode,
                   permissionMode: ctx.currentPermissionMode,
                   canvasId: ctx.activeCanvasId ?? undefined,
                 }),
@@ -785,9 +782,7 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
         }
       } else if (ctx.activeProjectId && ctx.activeSession) {
         await updateAgentSession(ctx.activeProjectId, ctx.activeSession.id, {
-          agentId: next.agentId,
-          modelId: next.modelId,
-          reasoning: next.reasoning ?? '',
+          ...picked, reasoning: next.reasoning ?? '',
         });
         if (switchingEngine && ctx.activeSession.messages.length > 0) {
           pushToast(
@@ -799,16 +794,13 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
         }
       } else if (ctx.activeProjectId) {
         await createSession(ctx.activeProjectId, {
-          agentId: next.agentId,
-          modelId: next.modelId,
-          reasoning: next.reasoning,
-          mode: ctx.currentMode,
+          ...picked, mode: ctx.currentMode,
           permissionMode: ctx.currentPermissionMode,
           canvasId: ctx.activeCanvasId ?? undefined,
         });
       }
     },
-    [updateAgentSession, createSession, pushToast, rememberAgentSelection],
+    [updateAgentSession, createSession, pushToast, rememberAgentSelection, userSettings.defaultAgent?.modelId],
   );
 
   const handleQuickSwitchAgent = useCallback(
@@ -2100,6 +2092,8 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
               <RiShieldCheckLine size={11} />
               <span>{currentPermissionMode === 'on-request' ? t.agentStatus.step : t.agentStatus.auto}</span>
             </PopoverTrigger>
+            <SessionContentMode session={activeSession} projectId={activeProjectId} canvasId={activeCanvasId}
+              agentId={currentAgentId} modelId={currentModelId} />
             {currentAgentId === 'opentv-native' && (
               <Button variant="plain" type="button" className="otv-mode-status-chip" data-testid="agent-output-language"
                 onClick={() => void updateUserSettings({ outputLanguage: userSettings.outputLanguage === 'en' ? 'zh' : 'en' })}>

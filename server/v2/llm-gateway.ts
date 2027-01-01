@@ -4,7 +4,7 @@ import type { auditStore } from './llm-audit-store.ts';
 
 type Router = V2Settings['openrouter'];
 
-function redact(value: string, key: string) {
+export function redact(value: string, key: string) {
   return (key ? value.replaceAll(key, '[redacted]') : value)
     .replace(/data:[^\s,"']*,[^\s"']+/gi, '[data omitted]')
     .replace(/\bBearer\s+[^\s"',]+|\bsk-[\w-]+/gi, '[redacted]')

@@ -32,7 +32,7 @@ const defaults: V2Settings = {
   civitai: { apiKey: '' },
   openrouter: {
     apiKey: '', baseUrl: 'https://openrouter.ai/api/v1', defaultModel: 'google/gemini-3.5-flash',
-    sensitiveModel: '', timeoutMs: 60_000, maxRetries: 1,
+    sensitiveModel: '', adultAgentModel: '', timeoutMs: 60_000, maxRetries: 1,
   },
   localH3: {
     bridgeUrl: 'http://127.0.0.1:8199', comfyUrl: 'https://k3zz17fthmdff4-8188.proxy.runpod.net',
@@ -54,7 +54,7 @@ const schema = z.object({
       const url = new URL(value);
       return url.protocol === 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
     }),
-    defaultModel: z.string().trim().min(1), sensitiveModel: z.string().trim(),
+    defaultModel: z.string().trim().min(1), sensitiveModel: z.string().trim(), adultAgentModel: z.string().trim().default(''),
     timeoutMs: positive.max(300_000), maxRetries: z.int().min(0).max(5),
   }),
   localH3: z.object({
@@ -72,7 +72,7 @@ const schema = z.object({
 const patchSchema = z.object({
   runpodAuto: z.record(z.string(), z.unknown()).optional(),
   civitai: z.object({ apiKey: z.string().trim().optional(), clearApiKey: z.boolean().optional() }).optional(),
-  openrouter: schema.shape.openrouter.partial().optional(),
+  openrouter: schema.shape.openrouter.partial().extend({ adultAgentModel: z.string().trim().optional() }).optional(),
   localH3: schema.shape.localH3.partial().extend({
     defaults: schema.shape.localH3.shape.defaults.partial().optional(),
   }).optional(),

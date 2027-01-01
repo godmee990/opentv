@@ -120,7 +120,7 @@ export function StudioSettings() {
           <div className="v2-fields">
             <label>{t.key}<input type="password" autoComplete="new-password" value={key}
               placeholder={router.hasApiKey ? '••••' + router.last4 : ''} onChange={e => setKey(e.target.value)} /></label>
-            {(['baseUrl', 'defaultModel', 'sensitiveModel', 'timeoutMs', 'maxRetries'] as const).map(name => {
+            {(['baseUrl', 'defaultModel', 'sensitiveModel', 'adultAgentModel', 'timeoutMs', 'maxRetries'] as const).map(name => {
               const numeric = typeof router[name] === 'number';
               return <label key={name}>{t[name]}<input type={numeric ? 'number' : 'text'} value={router[name]}
                 list={name.endsWith('Model') ? 'v2-models' : undefined}

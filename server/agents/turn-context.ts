@@ -50,6 +50,7 @@ function workspace(canvas: CanvasDocument, selected: Set<string>) {
 export function buildTurnContext(input: {
   project: ProjectMetadata;
   canvas: CanvasDocument;
+  contentRating?: 'normal' | 'adult';
   mode: string;
   selectedNodeIds?: string[];
   explicitSettings?: AgentExplicitSettings;
@@ -70,6 +71,7 @@ export function buildTurnContext(input: {
     '<opentv_turn>',
     element('environment', JSON.stringify({
       projectId: project.id, canvasId: canvas.id, canvasName: canvas.name, revision: canvas.revision,
+      ...(input.contentRating === 'adult' && { contentRating: 'adult' }),
       nodeCount: canvas.nodes.length, edgeCount: canvas.edges.length, mode,
     })),
     element('project_context', JSON.stringify({

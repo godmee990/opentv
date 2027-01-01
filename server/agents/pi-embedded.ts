@@ -1,4 +1,5 @@
-import { resolvePromptSlot } from '../v2/prompt-registry.ts';
+import { auditPiResponse } from './pi-audit.ts';
+import { promptDirectory, resolvePromptSlot } from '../v2/prompt-registry.ts';
 import { amrHeaders } from '../providers/amr-request.ts';
 import { activeCharge } from './charge.ts';
 import { mayUseCredits } from '../../shared/agent-action.ts';
@@ -260,6 +261,8 @@ async function executeTurn(turn: PiTurn): Promise<void> {
   const model = runtime.getModel(source.id, info.id);
   if (!model) throw new AgentTurnError('model_unavailable', 'Model unavailable.');
   assistantMsg.modelId = source.providerId ? agentProviderModelId(source.providerId, model.id) : 'opendesign:' + model.id;
+  const dir = source.providerId === 'openrouter' ? promptDirectory() : undefined;
+  const audits: Promise<AgentTurnError | undefined>[] = [];
   let failure: AgentTurnError | undefined;
   // Pi formats provider errors as text. Capture structured billing fields before that conversion.
   const stream = runtime.streamSimple.bind(runtime);
@@ -292,7 +295,14 @@ async function executeTurn(turn: PiTurn): Promise<void> {
       if (source.id === 'opentv-vela') {
         for (const [name, value] of Object.entries(amrHeaders(url))) headers.set(name, value);
       }
-      const response = await fetch(input, { ...init, headers, redirect: 'error' });
+      const start = Date.now();
+      let response: Response | undefined;
+      try {
+        response = await fetch(input, { ...init, headers, redirect: 'error' });
+      } finally {
+        if (dir) audits.push(auditPiResponse(dir, response?.clone(), model.id, key, session.contentRating === 'adult', start)
+          .catch(() => new AgentTurnError('openrouter_error', 'Could not write OpenRouter audit.')));
+      }
       if (!response.ok) {
         failure = await responseError(response, source.id === 'opentv-vela');
         if (source.id === 'opentv-vela') failure.linkStatus = response.status;
@@ -306,6 +316,7 @@ async function executeTurn(turn: PiTurn): Promise<void> {
   const director = OPENTV_MCP_RESOURCES.find((item) => item.name === 'opentv-director')!;
   const prompt = [turn.systemPrompt,
     resolvePromptSlot('opentv.agent.pi').effectivePrompt,
+    session.contentRating === 'adult' && resolvePromptSlot('opentv.agent.adult').effectivePrompt,
     await director.read(deps), turn.language.instruction].filter(Boolean).join('\n\n');
   let updateError: Error | undefined;
   let updates = Promise.resolve();
@@ -416,8 +427,13 @@ async function executeTurn(turn: PiTurn): Promise<void> {
     await pi.bindExtensions({});
     signal.throwIfAborted();
     signal.addEventListener('abort', abort, { once: true });
-    await pi.prompt(turn.prompt, { expandPromptTemplates: false });
-    await pi.waitForIdle();
+    try {
+      await pi.prompt(turn.prompt, { expandPromptTemplates: false });
+      await pi.waitForIdle();
+    } catch (error) {
+      throw (await Promise.all(audits)).at(-1) ?? error;
+    }
+    failure = (await Promise.all(audits)).at(-1) ?? failure;
     await updates;
     if (updateError) throw updateError;
     if (reasoning && !signal.aborted) await callbacks.onReasoningComplete(reasoningId, reasoning);

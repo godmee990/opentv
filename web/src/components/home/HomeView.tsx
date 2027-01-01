@@ -1,3 +1,4 @@
+import { ContentMode } from '../agent/ContentMode';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import RiAddLine from 'open-design-ui/icons/add-line';
 import RiArrowUpLine from 'open-design-ui/icons/arrow-up-line';
@@ -135,10 +136,11 @@ export function HomeView() {
   const [composerDragging, setComposerDragging] = useState(false);
   const [isImportDragOver, setIsImportDragOver] = useState(false);
   const [executionMode, setExecutionMode] = useState<AgentExecutionMode>('auto');
-  const [localPermissionMode, setLocalPermissionMode] = useState<AgentPermissionMode | null>(null);
+  const [localPermissionMode, setPermissionMode] = useState<AgentPermissionMode | null>(null);
+  const [contentRating, setContentRating] = useState<'normal' | 'adult'>('normal');
+  const [manualModel, setManualModel] = useState(false);
   const userPermissionMode = useAppStore((s) => s.userSettings.permissionMode);
   const permissionMode: AgentPermissionMode = localPermissionMode ?? userPermissionMode ?? 'auto';
-  const setPermissionMode = setLocalPermissionMode;
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>(() => defaultAspectRatio);
   const [references, updateReferences] = useState<Record<string, MentionItem[]>>({});
   const mentions = references[scope] ?? [];
@@ -235,11 +237,8 @@ export function HomeView() {
           ...(safeModel ? { model_id: safeModel } : {}),
         });
       }
-      void rememberAgentSelection({
-        agentId: targetId,
-        modelId: next.modelId,
-        reasoning: next.reasoning,
-      });
+      setManualModel(next.modelId !== selectedModelId);
+      void rememberAgentSelection({ ...next, agentId: targetId });
     },
     [rememberAgentSelection, selectedAgentId, selectedModelId],
   );
@@ -529,8 +528,7 @@ export function HomeView() {
       lastAgentSelection && lastAgentSelection.agentId === selectedAgentId
         ? {
             agentId: selectedAgentId,
-            modelId:
-              lastAgentSelection.modelId === selectedModelId ? selectedModelId : undefined,
+            modelId: lastAgentSelection.modelId === selectedModelId ? selectedModelId : undefined,
           }
         : undefined;
     const { userSettings } = useAppStore.getState();
@@ -545,7 +543,7 @@ export function HomeView() {
             kind: 'home-launch',
             draftId,
             draft: {
-              content: trimmedPrompt,
+              content: trimmedPrompt, contentRating, manualModel,
               mode: executionMode,
               permissionMode: effectivePermissionMode,
               reasoning: effectiveReasoning,
@@ -593,7 +591,7 @@ export function HomeView() {
         initialPrompt: trimmedPrompt,
         draftId,
         initialFiles: filesToUpload.length ? filesToUpload : undefined,
-        launchAgent: true,
+        launchAgent: true, contentRating, manualModel,
         agentId: selectedAgentId,
         modelId: selectedModelId || 'default',
         explicitSettings,
@@ -863,6 +861,7 @@ export function HomeView() {
                   <RiShieldCheckLine size={11} />
                   <span>{permissionMode === 'on-request' ? t.agentStatus.step : t.agentStatus.auto}</span>
                 </Button>
+                <ContentMode rating={contentRating} onChange={setContentRating} />
                 {executionMode !== 'auto' && (
                   <Button
                     variant="plain"

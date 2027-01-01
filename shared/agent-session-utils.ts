@@ -1,6 +1,6 @@
-import type { AgentExecutionMode, AgentPermissionMode, AgentSession, AgentTaskSummary, MentionItem } from './types.ts';
+import type { AgentContentSettings, AgentExecutionMode, AgentPermissionMode, AgentSession, AgentTaskSummary, MentionItem } from './types.ts';
 
-export interface CreateSessionInput {
+export interface CreateSessionInput extends AgentContentSettings {
   locale?: string;
   firstTurn?: { models: string; mentions?: MentionItem[] };
   textOnlyTarget?: string;
@@ -25,7 +25,7 @@ export function validFirstTurn(value: unknown): boolean {
       (item.modality === undefined || typeof item.modality === 'string'))));
 }
 
-export interface UpdateAgentSessionPatch {
+export interface UpdateAgentSessionPatch extends AgentContentSettings {
   localDraft?: AgentSession['localDraft'] | null;
   title?: string;
   pinned?: boolean;

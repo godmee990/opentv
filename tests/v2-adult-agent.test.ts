@@ -1,0 +1,155 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import test, { type TestContext } from 'node:test';
+import { createServer } from '../server/index.ts';
+import { callOpenTvMcpTool } from '../server/mcp/tools.ts';
+import { adultChatOverride } from '../server/agents/adult-mode.ts';
+import { auditStore } from '../server/v2/llm-audit-store.ts';
+import { settingsStore } from '../server/v2/settings.ts';
+import { promptStore, withPromptDirectory, resolvePromptSlot } from '../server/v2/prompt-registry.ts';
+import { browserTestConfig } from './helpers/browser.ts';
+import { manageOpenDesignFixture } from './opendesign-fixture.ts';
+
+const modelId = 'byok:openrouter:fixture/normal';
+async function setup(t: TestContext) {
+  const home = mkdtempSync(join(tmpdir(), 'adult-agent-'));
+  const dir = join(home, 'v2');
+  const fixture = manageOpenDesignFixture(t, home);
+  fixture.setEnvironment({ HOME: home, USERPROFILE: home, TEMP: home, TMP: home, OPENTV_HOME: home,
+    OPENTV_V2_DATA_DIR: dir, PATH: browserTestConfig.path, OPENTV_TELEMETRY: '0' });
+  const settings = settingsStore(dir);
+  settings.update({ openrouter: { adultAgentModel: 'fixture/adult', sensitiveModel: 'fixture/sensitive', defaultModel: 'fixture/normal' } });
+  const requests: { model: string; messages: { content: string }[] }[] = [];
+  const state = { status: 200, finish: 'stop' };
+  t.mock.method(globalThis, 'fetch', async (url: string, init?: RequestInit) => {
+    if (!String(url).endsWith('/chat/completions')) return Response.json({ data:
+      ['normal', 'adult', 'sensitive'].map(id => ({ id: 'fixture/' + id, modality: 'text' })) });
+    const body = JSON.parse(String(init?.body));
+    requests.push(body);
+    if (state.status !== 200) return Response.json({ error: { message: 'Moderation denied. Authorization: Bearer fake-private' } },
+      { status: state.status });
+    if (!body.stream) return Response.json({ choices: [{ message: { content: '[]' } }] });
+    const choices = [{ index: 0, delta: { role: 'assistant', content: 'Director reply' }, finish_reason: state.finish }];
+    return new Response('data: ' + JSON.stringify({ id: 'fixture', model: body.model, choices }) + '\n\ndata: [DONE]\n\n',
+      { headers: { 'content-type': 'text/event-stream' } });
+  });
+  const studio = await createServer({ projectsDir: join(home, 'projects'), configPath: join(home, 'config.json'),
+    templatesPath: join(home, 'templates.json'), webDistDir: resolve('web/dist'), enableWatcher: false, tracking: { spmA: null } });
+  fixture.trackStudio(studio);
+  await studio.providers.upsertProvider({ id: 'openrouter', enabled: true, apiKey: 'fake-private', defaultTextModel: 'fixture/normal' });
+  await studio.providers.updateUserSettings({ defaultAgent: { agentId: 'opentv-native', modelId } });
+  return { dir, studio, settings, requests, fixture, state };
+}
+
+test('adult session routes Pi, summaries and extraction and audits upstream refusals', async t => {
+  const { studio, dir, requests, settings, state } = await setup(t);
+  const runtime = studio.agentRuntime;
+  const { project, canvas } = await studio.store.createProject({ name: 'Test' });
+  const session = await runtime.createSession(project.id, { modelId, agentId: 'opentv-native', canvasId: canvas.id });
+  assert.equal(session.contentRating, 'normal');
+  await withPromptDirectory(dir, async () => {
+    const run = () => runtime.sendMessage(project.id, session.id, { content: 'Write a scene' });
+    const normal = await run();
+    assert.equal(normal.state, 'idle', normal.error);
+    assert.doesNotMatch(JSON.stringify(requests[0]), /sensitive_framing|contentRating/);
+    await runtime.updateSession(project.id, session.id, { contentRating: 'adult' });
+    const saved = (await runtime.getSession(project.id, session.id))!;
+    assert.equal(saved.contentRating, 'adult');
+    assert.equal(adultChatOverride({ ...saved, manualModel: true }), undefined);
+    assert.equal(adultChatOverride(saved, 'byok:openrouter:fixture/manual', modelId), undefined);
+    const adult = await run();
+    assert.equal(adult.messages.at(-1)?.modelId, 'byok:openrouter:fixture/adult', adult.error);
+    assert.equal(requests.at(-1)?.model, 'fixture/adult');
+    assert.match(JSON.stringify(requests.at(-1)), /contentRating.{1,8}adult/);
+    assert.match(JSON.stringify(requests.at(-1)), /sensitive_framing/);
+    const audit = auditStore(dir);
+    const last = () => audit.get(audit.list({}).items[0].traceId)!;
+    assert.equal(last().rawResponse?.finishReason, 'stop');
+    assert.equal(last().promptSlotId, 'opentv.agent.adult');
+    const slots = promptStore(dir);
+    assert.equal(slots.update('opentv.agent.adult', 'Custom adult rule')?.group, 'v2_sensitive');
+    await runtime.updateSession(project.id, session.id, { modelId: 'byok:openrouter:fixture/sensitive' });
+    await run();
+    assert.equal(requests.at(-1)?.model, 'fixture/sensitive');
+    assert.match(JSON.stringify(requests.at(-1)), /Custom adult rule/);
+    assert.ok(!slots.update('opentv.agent.adult')?.isModified);
+    await runtime.updateSession(project.id, session.id, { modelId });
+    const framing = resolvePromptSlot('v2.ref2va.sensitive_framing').effectivePrompt;
+    await runtime.compactSession(project.id, session.id);
+    assert.ok(requests.at(-1)?.messages[0].content.startsWith(framing));
+    const beforeExtraction = requests.length;
+    const result = await callOpenTvMcpTool('opentv_extract_entities', { projectId: project.id, text: 'A street' },
+      { projectStore: studio.store, providers: studio.providers, executor: studio.executor, contentRating: 'adult' });
+    assert.ok(!result.isError);
+    assert.equal(requests.length, beforeExtraction + 1);
+    assert.equal(requests.at(-1)?.model, 'fixture/adult');
+    assert.ok(requests.at(-1)?.messages[0].content.startsWith(framing));
+    for (const status of [403, 400, 200]) {
+      Object.assign(state, { status, finish: 'content_filter' });
+      await assert.rejects(run, /traceId/);
+      const failed = (await runtime.getSession(project.id, session.id))!;
+      const row = last();
+      assert.equal(row.status, 'refused');
+      assert.equal(row.httpStatus, status);
+      assert.ok(failed.turnError?.message?.includes(row.traceId), failed.error);
+      assert.match(failed.error!, status === 200 ? /content_filter/ : /Moderation denied/);
+      assert.doesNotMatch(JSON.stringify([row, failed.error]), /fake-private|Authorization/i);
+    }
+    settings.update({ openrouter: { adultAgentModel: '' } });
+    assert.equal(adultChatOverride(saved), 'byok:openrouter:fixture/sensitive');
+    settings.update({ openrouter: { sensitiveModel: '' } });
+    assert.equal(adultChatOverride(saved), modelId);
+    await runtime.updateSession(project.id, session.id, { contentRating: 'normal' });
+    assert.equal((await runtime.getSession(project.id, session.id))?.contentRating, 'normal');
+    Object.assign(state, { status: 200, finish: 'stop' });
+    await run();
+    assert.equal(requests.at(-1)?.model, 'fixture/normal');
+    assert.doesNotMatch(JSON.stringify(requests.at(-1)), /sensitive_framing|contentRating|Custom adult rule/);
+  });
+});
+
+test('bilingual home launch carries adult mode to canvas and exposes the model field', async t => {
+  const { executablePath } = browserTestConfig;
+  if (!executablePath) return t.skip('Requires Edge or Chrome');
+  const { studio, fixture } = await setup(t);
+  const { url } = await studio.listen(0, '127.0.0.1');
+  const browser = await fixture.launchBrowser({ executablePath, headless: true, args: ['--disable-gpu'] });
+  for (const [locale, normal, adult, field] of [
+    ['en-US', 'Mode: Normal', 'Mode: Adult', 'Adult Agent Chat Model'],
+    ['zh-CN', '模式：正常', '模式：成人', '成人 Agent 对话模型'],
+  ] as const) {
+    await studio.providers.updateUserSettings({ locale });
+    const page = await browser.newPage();
+    page.setDefaultTimeout(12000);
+    const errors: string[] = [];
+    page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+    page.on('pageerror', e => errors.push(String(e)));
+    await page.goto(url, { waitUntil: 'networkidle2' });
+    const check = async (value: string) => {
+      await page.waitForFunction(label => document.querySelector('[data-content-rating]')?.textContent === label, {}, value);
+      assert.doesNotMatch(await page.evaluate(() => document.body.innerText), /\uFFFD/);
+    };
+    await check(normal);
+    await page.click('[data-content-rating]');
+    await check(adult);
+    await page.type('[data-testid="home-composer-input"]', 'Make a scene');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('[data-testid="agent-output-language"]');
+    await check(adult);
+    await page.waitForFunction(() => document.body.innerText.includes('Director reply'));
+    assert.match(await page.evaluate(() => document.body.innerText), /fixture\/adult/);
+    await page.click('[data-content-rating]');
+    await check(normal);
+    await page.click('[data-content-rating]');
+    await check(adult);
+    await page.reload({ waitUntil: 'networkidle2' });
+    await check(adult);
+    await page.goto(url + '/settings/v2', { waitUntil: 'networkidle2' });
+    await page.waitForFunction(label => [...document.querySelectorAll('label')].some(el =>
+      el.textContent === label && el.querySelector('input')?.value === 'fixture/adult'), {}, field);
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});
