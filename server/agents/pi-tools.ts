@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { lstat, readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import type { AgentFileOperation, AgentPlanEntry, AspectRatio, CanvasNode } from '../../shared/types.ts';
+import { runPodTools } from './pi-runpod-tools.ts';
 import { previewToolResult } from './turn-progress.ts';
 import { storedAsset } from '../projects/asset-paths.ts';
 import { createLocalPathRedactor } from '../projects/archive.ts';
@@ -310,7 +311,7 @@ async function appendPreview(result: OpenTvToolResult, data: Args, deps: McpDeps
 }
 
 export function createOpenTvAgentTools(deps: McpDeps): OpenTvAgentTool[] {
-  return listMcpToolSchemas(Boolean(deps.turn)).filter(tool => !workspaceTools.has(tool.name)).map((tool): OpenTvAgentTool => {
+  const tools = listMcpToolSchemas(Boolean(deps.turn)).filter(tool => !workspaceTools.has(tool.name)).map((tool): OpenTvAgentTool => {
     const { name, description, inputSchema, annotations } = tool;
     // Archive export writes a file despite its MCP read-only hint.
     const readOnly = name === 'opentv_local_h3_status' ||
@@ -395,6 +396,8 @@ export function createOpenTvAgentTools(deps: McpDeps): OpenTvAgentTool[] {
       },
     };
   });
+  if (deps.compute) tools.push(...runPodTools(deps.compute));
+  return tools;
 }
 
 const PI_EXTRA_NATIVE_TOOLS = new Set([

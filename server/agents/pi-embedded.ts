@@ -1,3 +1,4 @@
+import { requiresRunPodApproval } from '../../shared/v2/runpod.ts';
 import { resolvePromptSlot } from '../v2/prompt-registry.ts';
 import { amrHeaders } from '../providers/amr-request.ts';
 import { activeCharge } from './charge.ts';
@@ -20,6 +21,7 @@ import { resolveOpenTvHome } from '../mcp/runtime-state.ts';
 import { OPENTV_MCP_RESOURCES, OPENTV_MCP_TOOL_MAP, type McpDeps } from '../mcp/tools.ts';
 import type { OpenTvAgentTool, OpenTvToolContext } from './pi-contract.ts';
 import { AgentTurnError } from './turn-error.ts';
+import { runPodPrompt } from './pi-runpod-tools.ts';
 import { TurnSummary } from './turn-summary.ts';
 import { resolvePiTransport, selectAgentModel } from './pi-models.ts';
 import { requiresConfirmation } from './turn-policy.ts';
@@ -51,12 +53,12 @@ const planTools = new Set([
   'opentv_list_models', 'opentv_list_assets', 'opentv_inspect_media', 'opentv_list_templates',
   'opentv_get_job', 'opentv_list_jobs', 'opentv_read_tool_result', 'opentv_local_h3_status',
   'opentv_interactive_list', 'opentv_interactive_get', 'opentv_interactive_validate',
-  'opentv_interactive_simulate',
+  'opentv_interactive_simulate', 'opentv_v2_runpod_status',
 ]);
 const blockedCanvasTools = new Set([
   'opentv_run_node', 'opentv_run_workflow', 'opentv_stitch_video', 'opentv_cancel_job',
   'opentv_export_project', 'opentv_build_3d_sculta', 'opentv_render_3d_views', 'opentv_extract_entities',
-  'opentv_interactive_export',
+  'opentv_interactive_export', 'opentv_v2_runpod_provision', 'opentv_v2_runpod_terminate',
 ]);
 
 function modeAllows(mode: OpenTvToolContext['mode'], name: string, input?: Record<string, unknown>): boolean {
@@ -77,13 +79,13 @@ function resources(
   turn?: McpDeps['turn'],
 ): ResourceLoader {
   const path = '<inline:opentv>';
-  let declined = false;
+  let declinedReason: string | undefined;
   const deny = (reason = ctx.blockMessage?.()) => {
-    declined = true;
-    return { block: true, terminate: true, reason: reason ?? 'Could not verify approval. The action did not run.' };
+    declinedReason ??= reason ?? 'Could not verify approval. The action did not run.';
+    return { block: true, terminate: true, reason: declinedReason };
   };
   const beforeTool = async (raw: unknown) => {
-    if (declined) return deny();
+    if (declinedReason !== undefined) return deny(declinedReason);
     const { toolCallId, toolName, input: supplied } = raw as ToolCallEvent;
     const input: Record<string, unknown> = supplied;
     const tool = tools.find((item) => item.name === toolName);
@@ -99,7 +101,7 @@ function resources(
       if (issue) return deny(issue);
     }
     if (tool.prepare && !await tool.prepare(input, ctx, toolCallId)) return deny();
-    if (!tool.needsConfirm || (!ctx.askBeforeExecution && !requiresConfirmation(toolName, input))) return;
+    if (requiresRunPodApproval(toolName) || !tool.needsConfirm || (!ctx.askBeforeExecution && !requiresConfirmation(toolName, input))) return;
     const explicit = !!ctx.authorized?.(toolName, input);
     const paid = mayUseCredits(toolName);
     if (!paid && explicit) return;
@@ -227,7 +229,6 @@ export async function runPiTurn(turn: PiTurn): Promise<void> {
 async function executeTurn(turn: PiTurn): Promise<void> {
   const { context, deps, assistantMsg, session, cwd } = turn;
   const progress = new TurnSummary(turn.language.copy);
-  const toolContext = { ...context, recordResult: progress.record.bind(progress) };
   const { signal, projectId, canvasId } = context;
   const sessionId = session.id;
   const messageId = assistantMsg.id;
@@ -304,24 +305,24 @@ async function executeTurn(turn: PiTurn): Promise<void> {
   await turn.callbacks.onModelResolved?.(assistantMsg.modelId);
   const tools = [...createOpenTvAgentTools(deps), ...turn.extraTools].filter((tool) => modeAllows(context.mode, tool.name));
   const director = OPENTV_MCP_RESOURCES.find((item) => item.name === 'opentv-director')!;
-  const prompt = [turn.systemPrompt,
+  const prompt = [turn.systemPrompt, deps.compute && runPodPrompt,
     resolvePromptSlot('opentv.agent.pi').effectivePrompt,
     await director.read(deps), turn.language.instruction].filter(Boolean).join('\n\n');
   let updateError: Error | undefined;
   let updates = Promise.resolve();
+  const toolContext = {
+    ...context, recordResult: progress.record.bind(progress),
+    async confirm(request: Parameters<typeof context.confirm>[0]) {
+      await updates;
+      if (updateError) throw updateError;
+      signal.throwIfAborted();
+      return context.confirm(request);
+    },
+  };
   const { session: pi } = await createAgentSession({
     cwd, agentDir: path.join(resolveOpenTvHome(), 'pi-agent'), modelRuntime: runtime, model, noTools: 'builtin',
     customTools: tools.map((tool) => customTool(tool, { ...turn, context: toolContext })),
-    resourceLoader: resources(prompt, tools, {
-      ...context,
-      async confirm(request) {
-        // Finish tool-start callbacks before publishing the waiting snapshot.
-        await updates;
-        if (updateError) throw updateError;
-        signal.throwIfAborted();
-        return context.confirm(request);
-      },
-    }, deps.turn),
+    resourceLoader: resources(prompt, tools, toolContext, deps.turn),
     settingsManager: SettingsManager.inMemory({
       retry: { enabled: false, provider: { maxRetries: 0 } }, compaction: { enabled: false },
     }),

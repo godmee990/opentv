@@ -90,3 +90,7 @@ export type TeamStatus = Omit<ComputeStatus, 'settings'> & {
   settings: Pick<PublicCompute, 'apiKeyConfigured' | 'idleShutdownEnabled' | 'idleShutdownMinutes' | 'maxHourlyPriceUsd'>;
 };
 export type GpuOffer = { gpuTypeId: string; hourlyUsd: number; memoryInGb: number; minRamGb: number; stockStatus: string };
+
+export function requiresRunPodApproval(tool?: string) {
+  return tool === 'opentv_v2_runpod_provision' || tool === 'opentv_v2_runpod_terminate';
+}

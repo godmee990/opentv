@@ -147,6 +147,6 @@ test('v2 defaults to H3 Image for canvas, Agent and MCP, retains an explicit Ope
     assert.ok(runtime(dir).lastActivityAt! > 1);
   }
   offline = true;
-  await assert.rejects(providers.generateImage({ prompt: 'Tree' }), /8199.*OpenRouter/);
+  await assert.rejects(providers.generateImage({ prompt: 'Tree' }), /RUNPOD_OFFLINE.*一键开机 RunPod.*8199.*OpenRouter/);
   assert.ok(!renderingNow(dir));
 });

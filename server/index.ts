@@ -383,8 +383,9 @@ export async function createServer(
   let startupMcpReady: Promise<void> = Promise.resolve();
   let failedMcpHosts: string[] = [];
   let newMcpHosts: string[] = [];
+  const { app, studio, mountAuth, compute } = studioApp(v2Dir, path.dirname(providers.configPath), env, store);
   const agentRuntime = new AgentRuntime({
-    autoDetect,
+    autoDetect, compute,
     projectStore: store,
     providers,
     executor,
@@ -394,7 +395,6 @@ export async function createServer(
     mcpUrl: localMcpUrl(host, configuredPort || DEFAULT_OPENTV_PORT),
     repoRoot: REPO_ROOT,
   });
-  const { app, studio, mountAuth, compute } = studioApp(v2Dir, path.dirname(providers.configPath), env, store);
   const { server, mountStream } = await createVoiceHttpServer(app, env, !!options.canAccessProject);
   boot?.watch(server);
   const http = httpShutdown(server);

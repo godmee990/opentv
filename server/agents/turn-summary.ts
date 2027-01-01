@@ -14,6 +14,7 @@ export class TurnSummary {
   private connected = false;
   private updated = new Set<string>();
   private blocked = new Map<string, string>();
+  private hints = new Set<string>();
   private errors = new Set<string>();
 
   record(name: string, result: unknown, nodeId?: unknown) {
@@ -21,6 +22,14 @@ export class TurnSummary {
     const tool = name.replace(/^opentv_/, '');
     const data = result as Record<string, unknown>;
     if (typeof data.error === 'string') {
+      if (/canvas[ _]revision[ _]conflict/i.test(data.error) || data.code === 'CANVAS_REVISION_CONFLICT') {
+        this.hints.add(this.copy.conflict);
+        return;
+      }
+      if (data.error.includes('RUNPOD_OFFLINE')) {
+        this.hints.add(this.copy.offline);
+        return;
+      }
       const target = typeof nodeId === 'string' ? ` (${nodeId})` : '';
       const code = classifyAgentErrorCode(data.error);
       this.errors.add(`${tool}${target} ${this.copy.error}${code === 'UNKNOWN' ? '' : ` (${code})`}`);
@@ -69,7 +78,7 @@ export class TurnSummary {
     const sanitize = await resultSanitizer(projectDir);
     const clean = (value: string) => sanitize(value).replace(/\s+/g, ' ').replace(/[`<>[\]]/g, '').slice(0, 300);
     const { copy } = this;
-    const lines = [roundLimit ? copy.limit.replace('{rounds}', String(roundLimit)) : copy.noAnswer];
+    const lines = this.hints.size ? [...this.hints] : [roundLimit ? copy.limit.replace('{rounds}', String(roundLimit)) : copy.noAnswer];
     if (this.created || this.edges.size) {
       const graph = this.connected ? copy.connected : copy.created;
       lines.push(graph.replace('{nodes}', String(this.created)).replace('{edges}', String(this.edges.size)));
@@ -80,7 +89,7 @@ export class TurnSummary {
       for (const [id, reason] of this.blocked) lines.push(`- \`${clean(id)}\` ${clean(reason)}`);
     }
     for (const error of this.errors) lines.push(`- ${clean(error)}`);
-    lines.push(this.blocked.size || this.errors.size ? copy.resolve : copy.resume);
+    if (!this.hints.size) lines.push(this.blocked.size || this.errors.size ? copy.resolve : copy.resume);
     return lines.join('\n\n');
   }
 }

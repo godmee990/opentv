@@ -133,6 +133,24 @@ test('embedded OpenDesign TV agent with loopback Link', { timeout: 45000 }, asyn
         { id: 'deny', index: 0, type: 'function', function: { name: 'opentv_delete_node', arguments: '{"nodeId":"scene"}' } },
         { id: 'write', index: 1, type: 'function', function: { name: 'opentv_add_node', arguments: '{"type":"text"}' } },
       ] }, 'tool_calls');
+    } else if (last.tool_call_id === 'edit1') {
+      send({ tool_calls: ['add_node', 'get_canvas'].map((name, index) => ({
+        id: 'retry' + index, index, type: 'function', function: {
+          name: 'opentv_' + name, arguments: JSON.stringify(index ? {} : { id: 'blocked2', type: 'text', label: 'Retry' }),
+        },
+      })) }, 'tool_calls');
+    } else if (input === 'external edit') {
+      await handle.store.addNode(project.id, canvas.id, { id: 'external', type: 'text', data: { label: 'External' } });
+      send({ tool_calls: ['create_story_entity', 'add_node'].map((name, index) => ({
+        id: 'edit' + index, index, type: 'function', function: {
+          name: 'opentv_' + name, arguments: JSON.stringify(index === 0 ? { kind: 'prop', name: 'Hat', description: 'Red' }
+            : { id: 'blocked' + index, type: 'text', label: 'Blocked' }),
+        },
+      })) }, 'tool_calls');
+    } else if (input.startsWith('gpu ')) {
+      send({ tool_calls: [{ id: 'gpu', index: 0, type: 'function', function: {
+        name: 'opentv_v2_runpod_' + input.slice(4), arguments: '{}',
+      } }] }, 'tool_calls');
     } else if (input === 'multiple') {
       send({ tool_calls: ['one', 'two'].map((id, index) => ({
         id, index, type: 'function', function: {
@@ -1047,6 +1065,68 @@ test('embedded OpenDesign TV agent with loopback Link', { timeout: 45000 }, asyn
     assert.match(ref, /^assets\//);
     assert.equal(await readFile(path.join(project.rootDir, ref), 'utf8'), 'first take');
     assert.ok(!JSON.stringify(requests.at(-1)?.messages).includes(local));
+  });
+
+  await t.test('project entity survives external edits and a real conflict preserves its cause', async () => {
+    const fresh = await handle.agentRuntime.createSession(project.id);
+    const response = await post('messages?wait=1', { content: 'external edit', locale: 'en-US' }, undefined, fresh.id);
+    const last = (await response.json()).session.messages.at(-1);
+    assert.equal(last.toolCalls[0].status, 'completed');
+    assert.ok((await handle.store.getProject(project.id)).entities?.some(entity => entity.name === 'Hat'));
+    assert.match(last.toolCalls[1].error, /canvas[ _]revision[ _]conflict/i);
+    assert.match(last.toolCalls[2].error, /Canvas revision conflict/);
+    assert.equal(last.toolCalls[3].name, 'opentv_get_canvas');
+    assert.equal(last.toolCalls[3].error, last.toolCalls[2].error);
+    assert.doesNotMatch(JSON.stringify(last), /Could not verify approval/);
+    assert.match(last.content, /revision conflict.*continue/);
+    assert.ok(!(await handle.store.getCanvas(project.id, canvas.id)).nodes.some(n => n.id.startsWith('blocked')));
+  });
+
+  await t.test('RunPod cards require individual decisions even after allow-all in auto mode', async t => {
+    const fresh = await handle.agentRuntime.createSession(project.id, { permissionMode: 'auto' });
+    const compute = handle.agentRuntime.compute!;
+    let online = false;
+    let connected = false;
+    const settings = { apiKeyConfigured: true, maxHourlyPriceUsd: 2, idleShutdownMinutes: 5, idleShutdownEnabled: true };
+    t.mock.method(compute, 'getStatus', async () => ({
+      activePodId: online ? 'pod123' : undefined, activePodGpu: 'A40', activePodHourlyUsd: 1.25,
+      comfyOnline: online, bridgeOnline: connected, remainingIdleSeconds: 300, idleSeconds: 0, settings,
+      events: [], job: online ? { phase: 'ready', elapsedSeconds: 1, message: 'Ready' } : undefined,
+    }));
+    t.mock.method(compute, 'previewProvision', async () => ({ gpuTypeId: 'A40', hourlyUsd: 1.25, memoryInGb: 48, minRamGb: 32 }));
+    const launch = t.mock.method(compute, 'provision', async () => { online = connected = true; });
+    const reconnect = t.mock.method(compute, 'reconnect', async () => { connected = true; });
+    const stop = t.mock.method(compute, 'terminate', async () => { online = connected = false; });
+    const send = async (action: string) => {
+      const response = await post('messages?wait=1', { content: 'gpu ' + action }, undefined, fresh.id);
+      return (await response.json()).session.messages.at(-1).toolCalls[0].resultSummary;
+    };
+    assert.match(await send('status'), /apiKeyConfigured/);
+    assert.match(await send('terminate'), /alreadyStopped/);
+    const deny = next('agent:confirm');
+    const declined = send('provision');
+    await handle.agentRuntime.approveAction(project.id, fresh.id, String((await deny).payload?.requestId), 'deny');
+    await declined;
+    assert.equal(launch.mock.callCount(), 0);
+    for (const action of ['provision', 'terminate']) {
+      const confirmation = next('agent:confirm');
+      const result = send(action);
+      const request = (await confirmation).payload!;
+      assert.match(String(request.detail), /A40.*\$1.25/);
+      if (action === 'terminate') assert.match(String(request.detail), /pod123/);
+      assert.equal(online, action === 'terminate');
+      await handle.agentRuntime.approveAction(project.id, fresh.id, String(request.requestId), 'approve', true);
+      assert.match(await result, /pod123/);
+      if (action === 'provision') {
+        assert.match(await send(action), /alreadyReady/);
+        connected = false;
+        assert.match(await send(action), /ready/);
+      }
+    }
+    assert.equal(launch.mock.callCount(), 1);
+    assert.equal(reconnect.mock.callCount(), 1);
+    assert.equal(stop.mock.callCount(), 1);
+    assert.equal(online, false);
   });
 
   await t.test('legacy flag and no pi disk state', async () => {

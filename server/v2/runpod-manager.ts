@@ -21,7 +21,7 @@ interface Options extends BridgeOptions {
 
 export const healthTimeoutMs = 18_000;
 
-function reason(error: unknown) {
+export function computeReason(error: unknown) {
   // Only expose controlled diagnostics. Subprocess output and response bodies may contain credentials.
   if (error instanceof ComputeError) {
     const detail = error.message.split(/authorization|bearer|token|api[_ -]?key\s*[=:]|password|secret|https?:|[\r\n]/i)[0];
@@ -172,7 +172,7 @@ export function runPodManager(dir: string, send: typeof fetch, options: Options 
         const names = await discover(localH3, send);
         syncCatalog(dir, options.configDir ?? dir, localH3, names);
       } catch (error) {
-        throw new ComputeError('LoRA sync failed: ' + reason(error));
+        throw new ComputeError('LoRA sync failed: ' + computeReason(error));
       }
     } finally {
       lockShutdown(dir, false);
@@ -247,7 +247,7 @@ export function runPodManager(dir: string, send: typeof fetch, options: Options 
       if (signal.aborted) step('cancelled', 'Cancelled. Check active pods.');
       else {
         const failedPhase = job?.phase;
-        const diagnostic = reason(error);
+        const diagnostic = computeReason(error);
         const detail = config.apiKey ? diagnostic.replaceAll(config.apiKey, '[redacted]') : diagnostic;
         const prefix = failedPhase === 'switching_bridge'
           ? 'Pod ready and billing. Local 8199 connection failed. Retry reconnect: ' : failedPhase + ': ';
@@ -269,16 +269,57 @@ export function runPodManager(dir: string, send: typeof fetch, options: Options 
       remainingIdleSeconds: Math.max(0, config.idleShutdownMinutes * 60 - idleSeconds),
       job: task && job ? { ...job, elapsedSeconds: Math.floor((now() - started) / 1000) } : job };
   }
-  api.onError((error, c) => {
-    if (error instanceof ComputeError) return c.json({ error: reason(error) }, error.status);
-    if (error instanceof z.ZodError || error instanceof SyntaxError) return c.json({ error: 'Invalid RunPod input' }, 400);
-    return c.json({ error: 'RunPod: ' + reason(error) }, 502);
-  });
-  api.get('/status', async c => {
+  async function getStatus({ teamView = false } = {}) {
     const current = await status();
-    return c.json(memberRequest() ? teamStatus(current) : current);
+    return teamView ? teamStatus(current) : current;
+  }
+  async function previewProvision() {
+    const config = prefs();
+    if (!config.apiKey) throw new ComputeError('Configure a RunPod API key first');
+    return runPodClient(config, send).offer();
+  }
+  async function provision(input: z.infer<typeof command> & { confirmed: true }) {
+    if (!input.confirmed) throw new ComputeError('Confirmation required');
+    if (runtime(dir).activePodId) {
+      const current = await status();
+      if (current.activePodId && current.comfyOnline && current.bridgeOnline) {
+        return { alreadyReady: true, podId: current.activePodId };
+      }
+    }
+    launch(prefs(), input);
+    return { job };
+  }
+  async function terminate({ confirmed, podId = runtime(dir).activePodId, force = false }:
+    { confirmed: true; podId?: string; force?: boolean }) {
+    if (!confirmed) throw new ComputeError('Confirmation required');
+    if (podId !== runtime(dir).activePodId) throw new ComputeError('Active pod changed', 409);
+    if (!podId) return { alreadyStopped: true };
+    await shutdown(podId, 'terminate', false, false, force);
+    return { terminatedPodId: podId };
+  }
+  async function reconnect(checkOnline = true) {
+    const state = runtime(dir);
+    if (!state.activePodId) throw new ComputeError('No active pod', 409);
+    proxy(state.activePodId);
+    if (checkOnline) {
+      const current = await status();
+      if (current.activePodId !== state.activePodId || !current.comfyOnline || current.bridgeOnline) {
+        throw new ComputeError('Reconnect requires an online pod and disconnected bridge', 409);
+      }
+    }
+    const local = settings.read().localH3;
+    launch(prefs(), {}, undefined, { id: state.activePodId, name: state.activePodName ?? '',
+      networkVolumeId: local.podId === state.activePodId ? local.networkVolumeId : undefined,
+      gpu: state.activePodGpu ?? '', hourlyUsd: state.activePodHourlyUsd ?? 0, status: 'RUNNING' });
+    return { job };
+  }
+  api.onError((error, c) => {
+    if (error instanceof ComputeError) return c.json({ error: computeReason(error) }, error.status);
+    if (error instanceof z.ZodError || error instanceof SyntaxError) return c.json({ error: 'Invalid RunPod input' }, 400);
+    return c.json({ error: 'RunPod: ' + computeReason(error) }, 502);
   });
-  api.get('/offers', async c => c.json(await runPodClient(prefs(), send).offer()));
+  api.get('/status', async c => c.json(await getStatus({ teamView: memberRequest() })));
+  api.get('/offers', async c => c.json(await previewProvision()));
   api.get('/settings', c => c.json(publicCompute(prefs())));
   api.put('/settings', async c => c.json(settings.update({ runpodAuto: await c.req.json() }).runpodAuto));
   api.post('/catalog', async c => c.json(await runPodClient(prefs(), send).catalog()));
@@ -290,8 +331,8 @@ export function runPodManager(dir: string, send: typeof fetch, options: Options 
     }
     if (!input.confirmed) throw new ComputeError('Confirmation required');
     const { confirmed, gpuTypeId, hourlyUsd } = input;
-    launch(prefs(), memberRequest() ? { confirmed, gpuTypeId, hourlyUsd } : input);
-    return c.json({ job }, 202);
+    const result = await provision(memberRequest() ? { confirmed, gpuTypeId, hourlyUsd } : { ...input, confirmed });
+    return c.json(result, 202);
   });
   api.post('/touch', c => {
     if (!runtime(dir).activePodId) throw new ComputeError('No active pod', 409);
@@ -301,26 +342,10 @@ export function runPodManager(dir: string, send: typeof fetch, options: Options 
   api.post('/terminate', async c => {
     const input = z.object({ podId: z.string(), confirmed: z.literal(true), confirmInterrupt: z.boolean().optional() })
       .parse(await c.req.json());
-    if (input.podId !== runtime(dir).activePodId) throw new ComputeError('Active pod changed', 409);
-    await shutdown(input.podId, 'terminate', false, false, input.confirmInterrupt);
+    await terminate({ confirmed: true, podId: input.podId, force: input.confirmInterrupt });
     return c.json({ ok: true });
   });
-  api.post('/reconnect', async c => {
-    const state = runtime(dir);
-    if (!state.activePodId) throw new ComputeError('No active pod', 409);
-    proxy(state.activePodId);
-    if (memberRequest()) {
-      const current = await status();
-      if (current.activePodId !== state.activePodId || !current.comfyOnline || current.bridgeOnline) {
-        throw new ComputeError('Reconnect requires an online pod and disconnected bridge', 409);
-      }
-    }
-    const local = settings.read().localH3;
-    launch(prefs(), {}, undefined, { id: state.activePodId, name: state.activePodName ?? '',
-      networkVolumeId: local.podId === state.activePodId ? local.networkVolumeId : undefined,
-      gpu: state.activePodGpu ?? '', hourlyUsd: state.activePodHourlyUsd ?? 0, status: 'RUNNING' });
-    return c.json({ job });
-  });
+  api.post('/reconnect', async c => c.json(await reconnect(memberRequest())));
   api.post('/provision/cancel', async c => {
     const input = await body(c);
     if (!task) throw new ComputeError('No active provision', 409);
@@ -346,9 +371,9 @@ export function runPodManager(dir: string, send: typeof fetch, options: Options 
     touch();
     return c.json({ ok: true });
   });
-  return { api, status, tick,
+  return { api, status, tick, getStatus, previewProvision, provision, terminate, reconnect,
     start() {
-      timer ??= setInterval(() => void tick().catch(error => log('Idle check: ' + reason(error))), 60_000).unref();
+      timer ??= setInterval(() => void tick().catch(error => log('Idle check: ' + computeReason(error))), 60_000).unref();
     },
     close() {
       clearInterval(timer);
@@ -356,3 +381,6 @@ export function runPodManager(dir: string, send: typeof fetch, options: Options 
     },
   };
 }
+
+export type RunPodService = Pick<ReturnType<typeof runPodManager>,
+  'getStatus' | 'previewProvision' | 'provision' | 'terminate' | 'reconnect'>;

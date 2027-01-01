@@ -65,3 +65,16 @@ test('English summaries handle bilingual provider names and Chinese-only catalog
   assert.match(text, /ark. .+settings/i);
   assert.doesNotMatch(text, /\p{Script=Han}/u);
 });
+
+test('fallback gives recovery instructions for conflicts and unreachable GPUs', async () => {
+  for (const locale of ['zh-CN', 'en-US'] as const) {
+    const summary = new TurnSummary(turnLanguage(locale).copy);
+    summary.record('add_node', { error: 'CANVAS_REVISION_CONFLICT' });
+    summary.record('get_canvas', { error: 'Canvas revision conflict' });
+    summary.record('run_node', { error: 'RUNPOD_OFFLINE' });
+    const text = await summary.fallback(tmpdir());
+    assert.match(text, locale === 'zh-CN' ? /版本冲突.*继续/ : /revision conflict.*continue/);
+    assert.match(text, locale === 'zh-CN' ? /一键开机 RunPod/ : /Start RunPod/);
+    assert.doesNotMatch(text, /get_canvas|tool history|工具记录/);
+  }
+});

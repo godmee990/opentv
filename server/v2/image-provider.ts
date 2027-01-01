@@ -8,7 +8,7 @@ import { h3ImageBinding, h3ImageId, h3ImageSize } from '../../shared/v2/h3-image
 import type { ImageGenerationRequest } from '../providers/image-request.ts';
 import { saveLocalMedia } from '../providers/local-media-save.ts';
 import { validateProviderMediaInput } from '../media/validate-media.ts';
-import { bridgeUrl } from './h3-render.ts';
+import { bridgeUrl, h3Request } from './h3-render.ts';
 import { beginRender } from './runpod-activity.ts';
 import { settingsStore } from './settings.ts';
 
@@ -57,10 +57,7 @@ export async function generateH3Image(dir: string, req: ImageGenerationRequest) 
   const signal = req.signal ? AbortSignal.any([req.signal, timeout]) : timeout;
   const send = globalThis.fetch;
   async function request(url: string, init: RequestInit = {}) {
-    const response = await send(url, { redirect: 'error', signal, ...init }).catch(error => {
-      signal.throwIfAborted();
-      throw new Error(offline, { cause: error });
-    });
+    const response = await h3Request(send, url, { redirect: 'error', signal, ...init });
     if (!response.ok) throw new Error(offline + ' HTTP ' + response.status);
     return response;
   }

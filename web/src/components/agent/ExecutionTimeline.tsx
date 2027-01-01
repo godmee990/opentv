@@ -1,6 +1,7 @@
 import { BRAND } from '@shared/brand';
 import { visibleInterval } from '@/utils/visibleInterval';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { requiresRunPodApproval } from '@shared/v2/runpod';
 import { actionBlockMessage, generationLabel, mayUseCredits } from '@shared/agent-action';
 import { getTranslations } from '@/i18n';
 import { AgentErrorNotice } from './AgentFeedback';
@@ -1252,6 +1253,7 @@ export const ApprovalCard = React.memo<ApprovalCardProps>(({
     Object.hasOwn(titles, approval.target)
       ? titles[approval.target as keyof typeof titles]
       : undefined;
+  const singleUse = requiresRunPodApproval(approval.target);
   const paid = !approval.charge?.localOnly && mayUseCredits(approval.target);
   const approveAgentAction = useAppStore((s) => s.approveAgentAction);
   const [busy, setBusy] = useState(false);
@@ -1322,7 +1324,7 @@ export const ApprovalCard = React.memo<ApprovalCardProps>(({
             ? copy.chargeWorkspace + approval.charge.workspace : copy.charge}</strong>}
           {paid && <p className="otv-approval-summary">{copy.sessionCharge}</p>}
           <p className="otv-approval-summary">
-            {display.summary}
+            {singleUse ? approval.detail : display.summary}
           </p>
         </div>
       </div>
@@ -1356,16 +1358,16 @@ export const ApprovalCard = React.memo<ApprovalCardProps>(({
           <RiCheckLine size={14} />
           <span>{copy.approve}</span>
         </Button>
-        {!paid && approval.target && (
+        {!singleUse && !paid && approval.target && (
           <Button variant="secondary" size="sm" type="button" className="otv-approval-btn"
             disabled={busy || sending} onClick={() => void act('session')}>
             {copy.session}
           </Button>
         )}
-        <Button variant="secondary" size="sm" type="button" className="otv-approval-btn"
+        {!singleUse && <Button variant="secondary" size="sm" type="button" className="otv-approval-btn"
           disabled={busy || sending} onClick={() => void act('approve', true)}>
           {copy.allowAll}
-        </Button>
+        </Button>}
         <Button variant="secondary" size="sm" type="button" className="otv-approval-btn" data-quiet="true"
           disabled={busy || sending} onClick={() => void act('deny', false)}>
           {copy.deny}

@@ -1,3 +1,4 @@
+import copy from '../../shared/v2/h3-image-copy.json' with { type: 'json' };
 import { openAsBlob, readFileSync, existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, extname } from 'node:path';
@@ -11,6 +12,15 @@ import { LabError } from './lab-store.ts';
 
 type H3 = V2Settings['localH3'];
 
+export async function h3Request(send: typeof fetch, url: string, options: RequestInit) {
+  const response = await send(url, options).catch(() => {
+    options.signal?.throwIfAborted();
+    throw new LabError(copy.runpodOffline, 502);
+  });
+  if (response.status === 502 || response.status === 503) throw new LabError(copy.runpodOffline, 502);
+  return response;
+}
+
 export function bridgeUrl(config: H3) {
   const url = new URL(config.bridgeUrl);
   if (url.hostname !== '127.0.0.1' || url.protocol !== 'http:') throw new LabError('Expected local H3 bridge on 127.0.0.1');
@@ -18,8 +28,8 @@ export function bridgeUrl(config: H3) {
 }
 
 export async function bridge(config: H3, send: typeof fetch) {
-  const res = await send(bridgeUrl(config), { redirect: 'error', signal: AbortSignal.timeout(12000) });
-  if (!res.ok) throw new LabError('H3 bridge unavailable', 502);
+  const res = await h3Request(send, bridgeUrl(config), { redirect: 'error', signal: AbortSignal.timeout(12000) });
+  if (!res.ok) throw new LabError(copy.runpodOffline, 502);
   const info = await res.json();
   if (info.origin !== new URL(config.comfyUrl).origin) throw new LabError('H3 origin mismatch', 502);
   return info;
@@ -31,7 +41,7 @@ export async function discover(config: H3, send: typeof fetch) {
 }
 
 async function liveNames(config: H3, send: typeof fetch) {
-  const res = await send(config.comfyUrl + '/models/loras', { redirect: 'error', signal: AbortSignal.timeout(30000) });
+  const res = await h3Request(send, config.comfyUrl + '/models/loras', { redirect: 'error', signal: AbortSignal.timeout(30000) });
   if (!res.ok) throw new LabError('ComfyUI LoRA discovery failed', 502);
   return [...new Set(z.array(z.string().min(1)).parse(await res.json()))];
 }
@@ -118,7 +128,7 @@ export async function submission(config: H3, configDir: string, dir: string, sen
 export async function renderStep(config: H3, dir: string, send: typeof fetch, run: LoraRun, body?: FormData, publish?: () => void) {
   const url = bridgeUrl(config) + '/' + run.runId;
   const options = { redirect: 'error' as const, signal: AbortSignal.timeout(300000) };
-  const res = await send(url, { ...options, method: body ? 'POST' : 'GET', body });
+  const res = await h3Request(send, url, { ...options, method: body ? 'POST' : 'GET', body });
   const data = await res.json();
   if (!res.ok || data.id !== run.runId || typeof data.prompt_id !== 'string') {
     throw new LabError('H3 HTTP ' + res.status + (data.error ? ' · ' + String(data.error).slice(0, 200) : ''), 502);
@@ -130,7 +140,7 @@ export async function renderStep(config: H3, dir: string, send: typeof fetch, ru
   if (data.url !== new URL(url).pathname + '/result.mp4') throw new LabError('Invalid H3 result URL', 502);
   stage(run, 'downloading');
   publish?.();
-  const video = await send(url + '/result.mp4', options);
+  const video = await h3Request(send, url + '/result.mp4', options);
   if (!video.ok) throw new LabError('Cannot download H3 result', 502);
   const bytes = Buffer.from(await video.arrayBuffer());
   if (bytes.toString('ascii', 4, 8) !== 'ftyp') throw new LabError('Invalid H3 MP4', 502);

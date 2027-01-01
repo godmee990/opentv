@@ -1,3 +1,4 @@
+import TeamGpu from '../chrome/TeamGpu';
 import { BRAND } from '@shared/brand';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '@/store/useI18n';
@@ -1597,7 +1598,6 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
         </div>
       )}
 
-      {/* Composer */}
       {isolated && activeSession && activeCanvasId ? (
         <TextService key={activeSession.id} session={activeSession} canvasId={activeCanvasId} isZh={isZh}
           paused={paused} switchTo={switching ? serviceChoice.modelId : undefined}
@@ -1607,6 +1607,7 @@ export const AgentPanel: React.FC<{ dock: 'sidebar' | 'floating' }> = ({ dock })
             ? () => setActiveSession(activeProjectId, activeSession.returnSessionId!, activeCanvasId) : undefined} />
       ) : (
       <div ref={composerRef} className="otv-agent-composer">
+        <TeamGpu chat />
         {blocked && currentAgentId === 'opentv-native' && blocked.modelId === currentModelId && (
           <DirectorFundingNotice preview={{
             disabled: sending || updating || switchingModel || uploadingFiles || (!input.trim() && !attachments.length),
