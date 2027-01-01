@@ -81,7 +81,7 @@ const workspaceTools = new Set([
   'opentv_adapt_get_source', 'opentv_adapt_draft_script', 'opentv_adapt_build_workflow',
 ]);
 const projectDescriptions: Record<string, string> = {
-  opentv_local_h3_status: 'Inspect local MiniMax H3 and Sculta readiness (status only).',
+  opentv_local_h3_status: 'Inspect MiniMax H3 and Sculta readiness (status only). In RunPod mode this checks the cloud GPU and local 8199 bridge, never the host PC GPU. Prefer opentv_v2_runpod_status in that mode.',
   opentv_export_project: 'Save a new ZIP archive in this project’s exports folder.',
   opentv_import_asset: 'Attach an existing project asset by assetRelativePath or create a media node for it.',
   opentv_inspect_media: 'Probe an existing project asset by relativePath or a node’s outputs by nodeId.',

@@ -16,7 +16,7 @@ import { ensureNonOverlappingLayout } from '../../shared/canvas-graph.ts';
 import { rankAgentModels } from '../agents/model-catalog.ts';
 import { canvasWrites, type TurnGuard } from '../agents/turn-guard.ts';
 import { healthVersion } from '../diagnostics.ts';
-import { REPO_ROOT, skillResourcesRoot } from '../paths.ts';
+import { skillResourcesRoot } from '../paths.ts';
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
 import * as z from 'zod';
@@ -58,7 +58,6 @@ import { assertValidMediaInputs } from '../media/validate-media.ts';
 import {
   buildScultaAsset,
   type BuildScultaOptions,
-  getScultaStatus,
   renderScultaGlbView,
   SCULTA_PRESETS,
 } from '../media/sculta.ts';
@@ -86,8 +85,7 @@ import {
 import { TemplateStore } from '../projects/templates.ts';
 import { ADAPTATION_GUIDE, buildSkillResourceUri, isBundledOnlySkillKey } from '../../shared/skill-catalog.ts';
 import { getSkillStore, SkillStore } from '../skills/store.ts';
-import { cancelLocalH3, getLocalH3LaunchStatus, startLocalH3 } from '../providers/h3-install.ts';
-import { runLocalH3Doctor } from '../providers/local-video.ts';
+import { h3Status } from './h3-status.ts';
 import { createWorkflowProviderAdapter, getProviderService, ProviderService } from '../providers/store.ts';
 import { CancelledNodeRun, WorkflowExecutor } from '../workflows/executor.ts';
 import { normalizeTrackingHostId } from '../../shared/tracking-config.ts';
@@ -3228,32 +3226,7 @@ export const OPENTV_MCP_TOOLS: McpToolDefinition[] = [
         .optional()
         .describe('Local H3 engine override when action="start" (defaults to "auto").'),
     },
-    handler: async (args, deps) => {
-      const action = args.action;
-      const cancelled = action === 'cancel' ? cancelLocalH3() : undefined;
-      let startedResult: Awaited<ReturnType<typeof startLocalH3>> | undefined;
-      if (action === 'start') {
-        startedResult = startLocalH3(deps.providers, {
-          mirror: args.mirror === 'cn' ? 'cn' : 'default',
-          engine:
-            args.engine === 'freevideo' || args.engine === 'comfyui' || args.engine === 'h3c' || args.engine === 'h3-ncnn'
-              ? args.engine
-              : 'auto',
-        });
-      }
-      const [localH3, launch, sculta] = await Promise.all([
-        runLocalH3Doctor(REPO_ROOT, { refresh: Boolean(args.refresh || action === 'start') }),
-        getLocalH3LaunchStatus(),
-        getScultaStatus(),
-      ]);
-      return {
-        ...(cancelled !== undefined ? { cancelled } : {}),
-        ...(startedResult ? { startResult: startedResult } : {}),
-        localH3,
-        launch,
-        sculta,
-      };
-    },
+    handler: h3Status,
   },
   {
     name: 'opentv_stage_update',
