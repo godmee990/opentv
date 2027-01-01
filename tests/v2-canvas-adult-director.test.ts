@@ -422,10 +422,15 @@ test('adult Pi tools search, build, repair, expand once and render serially with
   assert.equal(interrupted, true);
   assert.equal(forms.length, 4);
   adult.turn = await guard();
-  const failed = t.mock.method(executor, 'runNode', async () => { throw new Error('H3 offline'); });
-  const error = await call(render, { scriptNodeId });
-  assert.match(JSON.stringify(error), /H3 offline/);
-  assert.equal(failed.mock.callCount(), 1);
+  executor.canvasH3.send = async () => new Response(null, { status: 503 });
+  const runNode = createOpenTvAgentTools(adult).find(tool => tool.name === 'opentv_run_node')!;
+  for (const invoke of [() => call(render, { scriptNodeId }), () => runNode.execute({ nodeId: a.videoNodeId }, ctx)]) {
+    adult.turn = await guard();
+    const error = await invoke();
+    assert.ok(error.isError, JSON.stringify(error));
+    assert.match(JSON.stringify(error), /RUNPOD_OFFLINE.*一键开机 RunPod.*Start RunPod/);
+  }
+  executor.canvasH3.send = original;
   adult.turn = new TurnGuard({ ...(await guard()).binding, executionScope: 'selected', selectedNodeIds: [videoNodeId] }, 'Edit');
   assert.ok((await call(update, { scriptNodeId, shotIndex: 1, title: 'Blocked' })).isError);
   assert.ok((await call(render, { scriptNodeId, shotIndices: [1] })).isError);
